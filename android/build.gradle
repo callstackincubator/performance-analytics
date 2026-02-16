@@ -32,6 +32,10 @@ apply plugin: "kotlin-android"
 
 apply plugin: "com.facebook.react"
 
+def analyticsLoggingEnabled = (project.findProperty("margeloAnalyticsSdkEnableLogging") ?: "false")
+  .toString()
+  .toBoolean()
+
 android {
   namespace "com.margeloanalyticssdk"
 
@@ -40,6 +44,11 @@ android {
   defaultConfig {
     minSdkVersion getExtOrDefault("minSdkVersion")
     targetSdkVersion getExtOrDefault("targetSdkVersion")
+    buildConfigField(
+      "boolean",
+      "ANALYTICS_LOGGING_ENABLED",
+      analyticsLoggingEnabled ? "true" : "false"
+    )
   }
 
   buildFeatures {

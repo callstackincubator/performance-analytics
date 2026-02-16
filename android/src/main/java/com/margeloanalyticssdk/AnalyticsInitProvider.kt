@@ -10,6 +10,7 @@ import android.net.Uri
 class AnalyticsInitProvider : ContentProvider() {
   override fun onCreate(): Boolean {
     val app = context?.applicationContext as? Application ?: return false
+    AnalyticsLogger.i("AnalyticsInitProvider created.")
     AnalyticsSDK.onEarlyInit(app, System.nanoTime())
 
     app.registerActivityLifecycleCallbacks(
@@ -21,6 +22,7 @@ class AnalyticsInitProvider : ContentProvider() {
 
         override fun onActivityStarted(activity: Activity) {
           if (startedActivities == 0 && !isChangingConfiguration) {
+            AnalyticsLogger.d("Lifecycle transition to foreground from ${activity.javaClass.simpleName}")
             AnalyticsSDK.onAppForeground()
           }
           startedActivities += 1
@@ -36,6 +38,7 @@ class AnalyticsInitProvider : ContentProvider() {
           startedActivities -= 1
           if (startedActivities <= 0 && !isChangingConfiguration) {
             startedActivities = 0
+            AnalyticsLogger.d("Lifecycle transition to background from ${activity.javaClass.simpleName}")
             AnalyticsSDK.onAppBackground()
           }
         }
@@ -46,6 +49,7 @@ class AnalyticsInitProvider : ContentProvider() {
       }
     )
 
+    AnalyticsLogger.d("ActivityLifecycleCallbacks registered for analytics.")
     return true
   }
 

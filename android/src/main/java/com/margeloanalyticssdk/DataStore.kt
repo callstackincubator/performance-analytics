@@ -24,14 +24,18 @@ class DataStore(filesDir: File) {
     inMemorySamples.addAll(samples)
   }
 
-  fun promoteStaleCurrentSessions(activeSessionId: String?) {
+  fun promoteStaleCurrentSessions(activeSessionId: String?): Int {
     val activeFileName = activeSessionId?.let { sessionFileName(it) }
+    var movedFiles = 0
     currentDir.listFiles { file ->
       file.isFile && file.extension == "json" && file.name != activeFileName
     }?.forEach { file ->
       file.copyTo(File(pendingDir, file.name), overwrite = true)
       file.delete()
+      movedFiles += 1
+      AnalyticsLogger.d("Promoted completed session file to pending: ${file.name}")
     }
+    return movedFiles
   }
 
   fun flushCurrentSessionToDisk(sessionId: String, device: JSONObject): File? {
@@ -60,23 +64,30 @@ class DataStore(filesDir: File) {
 
     currentSessionFile.writeText(payload.toString())
     inMemorySamples.removeAll(samplesSnapshot)
+    AnalyticsLogger.d(
+      "Flushed ${samplesSnapshot.size} samples to ${currentSessionFile.name} (total ${mergedSamples.size})"
+    )
     return currentSessionFile
   }
 
   fun pendingPayloadFiles(): List<File> {
-    return pendingDir.listFiles { file -> file.isFile && file.extension == "json" }?.toList().orEmpty()
+    return pendingDir.listFiles { file -> file.isFile && file.extension == "json" }?.toList().orEmpty().also {
+      AnalyticsLogger.d("Pending upload files: ${it.size}")
+    }
   }
 
   fun readPayload(file: File): String? {
     return try {
       file.readText()
     } catch (_: Throwable) {
+      AnalyticsLogger.w("Failed to read payload file: ${file.absolutePath}")
       null
     }
   }
 
   fun deletePayload(file: File) {
     file.delete()
+    AnalyticsLogger.d("Deleted uploaded payload: ${file.name}")
   }
 
   private fun sessionFileName(sessionId: String): String {

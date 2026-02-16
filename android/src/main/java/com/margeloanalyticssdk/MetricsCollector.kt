@@ -38,13 +38,15 @@ object MetricsCollector {
   fun collectCpu(): Map<String, Double> {
     val statText = try {
       File("/proc/self/stat").readText()
-    } catch (_: Throwable) {
+    } catch (error: Throwable) {
+      AnalyticsLogger.w("Failed to read /proc/self/stat.", error)
       ""
     }
     val cpuFields = parseProcSelfStat(statText)
     val threadCount = try {
       File("/proc/self/task").list()?.size?.toDouble() ?: 0.0
-    } catch (_: Throwable) {
+    } catch (error: Throwable) {
+      AnalyticsLogger.w("Failed to read /proc/self/task thread count.", error)
       0.0
     }
 
@@ -57,11 +59,13 @@ object MetricsCollector {
 
   private fun parseProcSelfStat(statText: String): Pair<Double, Double> {
     if (statText.isBlank()) {
+      AnalyticsLogger.w("Empty /proc/self/stat contents.")
       return 0.0 to 0.0
     }
 
     val closingParenIndex = statText.lastIndexOf(')')
     if (closingParenIndex == -1 || closingParenIndex + 2 >= statText.length) {
+      AnalyticsLogger.w("Unexpected /proc/self/stat format.")
       return 0.0 to 0.0
     }
 

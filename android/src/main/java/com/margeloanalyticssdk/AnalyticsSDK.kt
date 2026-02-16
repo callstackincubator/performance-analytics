@@ -37,7 +37,10 @@ object AnalyticsSDK {
       if (sessionId == null) {
         sessionId = UUID.randomUUID().toString()
       }
-      dataStore?.promoteStaleCurrentSessions(sessionId)
+      val movedSessions = dataStore?.promoteStaleCurrentSessions(sessionId) ?: 0
+      AnalyticsLogger.i(
+        "Early init complete. sessionId=$sessionId appStartNanos=$appStartNanos promoted=$movedSessions"
+      )
     }
   }
 
@@ -59,7 +62,11 @@ object AnalyticsSDK {
       if (sessionId == null) {
         sessionId = UUID.randomUUID().toString()
       }
-      dataStore?.promoteStaleCurrentSessions(sessionId)
+      val movedSessions = dataStore?.promoteStaleCurrentSessions(sessionId) ?: 0
+      AnalyticsLogger.i(
+        "Setup received. sampleIntervalMs=${this.sampleIntervalMs} backgroundSampling=$enableBackgroundSampling " +
+          "tokenPresent=${apiToken.isNotBlank()} promoted=$movedSessions"
+      )
 
       if (inForeground) {
         ensureSessionLocked()
@@ -71,9 +78,12 @@ object AnalyticsSDK {
   fun onAppForeground() {
     synchronized(lock) {
       inForeground = true
+      AnalyticsLogger.d("App entered foreground.")
       if (!apiToken.isNullOrBlank()) {
         ensureSessionLocked()
         startSamplingLocked()
+      } else {
+        AnalyticsLogger.d("Foreground ignored: setup() not called yet.")
       }
     }
   }
@@ -81,6 +91,7 @@ object AnalyticsSDK {
   fun onAppBackground() {
     synchronized(lock) {
       inForeground = false
+      AnalyticsLogger.d("App entered background.")
       if (!enableBackgroundSampling) {
         stopSamplingLocked()
       }
@@ -90,6 +101,7 @@ object AnalyticsSDK {
   }
 
   fun flushNow(context: Context? = null) {
+    AnalyticsLogger.i("flushNow() requested from JS.")
     synchronized(lock) {
       context?.applicationContext?.let { appContextRef = WeakReference(it) }
       if (context != null && dataStore == null) {
@@ -99,12 +111,16 @@ object AnalyticsSDK {
         ensureSessionLocked()
         collectAndBufferSampleLocked()
         flushToDiskLocked()
+      } else {
+        AnalyticsLogger.w("flushNow() skipped: setup() has not provided an API token yet.")
       }
     }
-    uploadPending(context ?: appContextRef?.get())
+    val uploadResult = uploadPending(context ?: appContextRef?.get())
+    AnalyticsLogger.i("flushNow() uploadPending result=$uploadResult")
   }
 
   fun uploadPending(context: Context?): Boolean {
+    AnalyticsLogger.d("uploadPending() called.")
     val localStore = synchronized(lock) {
       if (dataStore == null && context != null) {
         dataStore = DataStore(context.applicationContext.filesDir)
@@ -112,12 +128,15 @@ object AnalyticsSDK {
       dataStore
     } ?: return false
 
-    return BackgroundTransport.uploadPending(localStore, apiToken)
+    val result = BackgroundTransport.uploadPending(localStore, apiToken)
+    AnalyticsLogger.i("uploadPending() finished result=$result")
+    return result
   }
 
   private fun ensureSessionLocked() {
     if (sessionId == null) {
       sessionId = UUID.randomUUID().toString()
+      AnalyticsLogger.i("Created sessionId=$sessionId")
     }
 
     if (deviceInfo != null) {
@@ -128,6 +147,7 @@ object AnalyticsSDK {
     deviceInfo = DeviceInfo.collect(currentContext).apply {
       put("appStartNanos", appStartNanos)
     }
+    AnalyticsLogger.d("Device info captured for sessionId=$sessionId")
   }
 
   private fun startSamplingLocked() {
@@ -145,11 +165,13 @@ object AnalyticsSDK {
         TimeUnit.MILLISECONDS
       )
     }
+    AnalyticsLogger.i("Sampling started with intervalMs=$sampleIntervalMs")
   }
 
   private fun stopSamplingLocked() {
     scheduler?.shutdownNow()
     scheduler = null
+    AnalyticsLogger.i("Sampling stopped.")
   }
 
   private fun collectAndBufferSampleLocked() {
@@ -163,12 +185,18 @@ object AnalyticsSDK {
         MetricSample("cpu", timestamp, MetricsCollector.collectCpu())
       )
     )
+    AnalyticsLogger.d("Collected memory+cpu samples at ts=$timestamp for sessionId=$sessionId")
   }
 
   private fun flushToDiskLocked() {
     val currentSessionId = sessionId ?: return
     val currentDeviceInfo = deviceInfo ?: return
     val currentDataStore = dataStore ?: return
-    currentDataStore.flushCurrentSessionToDisk(currentSessionId, currentDeviceInfo)
+    val file = currentDataStore.flushCurrentSessionToDisk(currentSessionId, currentDeviceInfo)
+    if (file != null) {
+      AnalyticsLogger.d("Session flush complete: ${file.absolutePath}")
+    } else {
+      AnalyticsLogger.d("Session flush skipped: no buffered samples.")
+    }
   }
 }

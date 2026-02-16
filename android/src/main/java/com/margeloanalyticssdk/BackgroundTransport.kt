@@ -16,6 +16,7 @@ object BackgroundTransport {
   private const val ENDPOINT = "https://api.margelo.com/mobile-analytics/sessions"
 
   fun schedule(context: Context) {
+    AnalyticsLogger.d("Scheduling background upload work.")
     val constraints = Constraints.Builder()
       .setRequiredNetworkType(NetworkType.CONNECTED)
       .build()
@@ -26,22 +27,27 @@ object BackgroundTransport {
 
     WorkManager.getInstance(context)
       .enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, request)
+    AnalyticsLogger.i("Background upload work enqueued: $WORK_NAME")
   }
 
   fun uploadPending(dataStore: DataStore, apiToken: String?): Boolean {
     val payloadFiles = dataStore.pendingPayloadFiles()
     if (payloadFiles.isEmpty()) {
+      AnalyticsLogger.d("No pending payload files to upload.")
       return true
     }
 
     payloadFiles.forEach { file ->
+      AnalyticsLogger.d("Uploading payload file: ${file.name}")
       val payload = dataStore.readPayload(file) ?: return false
       if (!sendPayload(payload, apiToken)) {
+        AnalyticsLogger.w("Upload failed for payload file: ${file.name}")
         return false
       }
       dataStore.deletePayload(file)
     }
 
+    AnalyticsLogger.i("Uploaded ${payloadFiles.size} payload file(s).")
     return true
   }
 
@@ -64,8 +70,10 @@ object BackgroundTransport {
 
       val code = connection.responseCode
       connection.disconnect()
+      AnalyticsLogger.d("Upload HTTP status: $code")
       code in 200..299
-    } catch (_: Throwable) {
+    } catch (error: Throwable) {
+      AnalyticsLogger.e("Upload request failed.", error)
       false
     }
   }
@@ -75,9 +83,12 @@ class AnalyticsUploadWorker(context: Context, workerParams: WorkerParameters) :
   Worker(context, workerParams) {
 
   override fun doWork(): Result {
+    AnalyticsLogger.i("AnalyticsUploadWorker started.")
     return if (AnalyticsSDK.uploadPending(applicationContext)) {
+      AnalyticsLogger.i("AnalyticsUploadWorker succeeded.")
       Result.success()
     } else {
+      AnalyticsLogger.w("AnalyticsUploadWorker will retry.")
       Result.retry()
     }
   }
