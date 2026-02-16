@@ -1,0 +1,127 @@
+package com.margeloanalyticssdk
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+
+data class MetricSample(
+  val type: String,
+  val timestamp: Long,
+  val metrics: Map<String, Double>
+)
+
+class DataStore(filesDir: File) {
+  private val inMemorySamples = CopyOnWriteArrayList<MetricSample>()
+  private val currentDir: File = File(filesDir, "margelo-analytics/current").apply {
+    mkdirs()
+  }
+  private val pendingDir: File = File(filesDir, "margelo-analytics/pending").apply {
+    mkdirs()
+  }
+
+  fun addSamples(samples: List<MetricSample>) {
+    inMemorySamples.addAll(samples)
+  }
+
+  fun promoteStaleCurrentSessions(activeSessionId: String?) {
+    val activeFileName = activeSessionId?.let { sessionFileName(it) }
+    currentDir.listFiles { file ->
+      file.isFile && file.extension == "json" && file.name != activeFileName
+    }?.forEach { file ->
+      file.copyTo(File(pendingDir, file.name), overwrite = true)
+      file.delete()
+    }
+  }
+
+  fun flushCurrentSessionToDisk(sessionId: String, device: JSONObject): File? {
+    val samplesSnapshot = inMemorySamples.toList()
+    if (samplesSnapshot.isEmpty()) {
+      return null
+    }
+
+    val currentSessionFile = File(currentDir, sessionFileName(sessionId))
+    val mergedSamples = readSamplesFromPayload(currentSessionFile).toMutableList()
+    mergedSamples.addAll(samplesSnapshot)
+
+    val payload = JSONObject().apply {
+      put("sessionId", sessionId)
+      put("device", device)
+      put("samples", JSONArray().apply {
+        mergedSamples.forEach { sample ->
+          put(JSONObject().apply {
+            put("type", sample.type)
+            put("timestamp", sample.timestamp)
+            put("metrics", JSONObject(sample.metrics))
+          })
+        }
+      })
+    }
+
+    currentSessionFile.writeText(payload.toString())
+    inMemorySamples.removeAll(samplesSnapshot)
+    return currentSessionFile
+  }
+
+  fun pendingPayloadFiles(): List<File> {
+    return pendingDir.listFiles { file -> file.isFile && file.extension == "json" }?.toList().orEmpty()
+  }
+
+  fun readPayload(file: File): String? {
+    return try {
+      file.readText()
+    } catch (_: Throwable) {
+      null
+    }
+  }
+
+  fun deletePayload(file: File) {
+    file.delete()
+  }
+
+  private fun sessionFileName(sessionId: String): String {
+    return "session-$sessionId.json"
+  }
+
+  private fun readSamplesFromPayload(file: File): List<MetricSample> {
+    if (!file.exists()) {
+      return emptyList()
+    }
+
+    val rawPayload = try {
+      file.readText()
+    } catch (_: Throwable) {
+      return emptyList()
+    }
+
+    val payload = try {
+      JSONObject(rawPayload)
+    } catch (_: Throwable) {
+      return emptyList()
+    }
+
+    val samples = payload.optJSONArray("samples") ?: return emptyList()
+    val parsedSamples = mutableListOf<MetricSample>()
+
+    for (index in 0 until samples.length()) {
+      val sampleJson = samples.optJSONObject(index) ?: continue
+      val metricsJson = sampleJson.optJSONObject("metrics") ?: JSONObject()
+      val metrics = mutableMapOf<String, Double>()
+      val keys = metricsJson.keys()
+      while (keys.hasNext()) {
+        val key = keys.next()
+        metrics[key] = metricsJson.optDouble(key, 0.0)
+      }
+
+      parsedSamples.add(
+        MetricSample(
+          type = sampleJson.optString("type", ""),
+          timestamp = sampleJson.optLong("timestamp", 0L),
+          metrics = metrics
+        )
+      )
+    }
+
+    return parsedSamples
+  }
+}

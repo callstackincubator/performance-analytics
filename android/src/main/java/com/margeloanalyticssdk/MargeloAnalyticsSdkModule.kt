@@ -5,8 +5,21 @@ import com.facebook.react.bridge.ReactApplicationContext
 class MargeloAnalyticsSdkModule(reactContext: ReactApplicationContext) :
   NativeMargeloAnalyticsSdkSpec(reactContext) {
 
-  override fun multiply(a: Double, b: Double): Double {
-    return a * b
+  override fun setup(
+    apiToken: String,
+    sampleIntervalMs: Double,
+    enableBackgroundSampling: Boolean
+  ) {
+    AnalyticsSDK.setup(
+      context = reactApplicationContext,
+      apiToken = apiToken,
+      sampleIntervalMs = sampleIntervalMs.toLong(),
+      enableBackgroundSampling = enableBackgroundSampling
+    )
+  }
+
+  override fun flushNow() {
+    AnalyticsSDK.flushNow(reactApplicationContext)
   }
 
   companion object {
