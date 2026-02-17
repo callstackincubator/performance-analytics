@@ -41,8 +41,14 @@ type RegisterNavigationContainerInput =
   | null
   | undefined;
 
+export type ReactNavigationLogger = (
+  message: string,
+  context?: Record<string, unknown>
+) => void;
+
 export type ReactNavigationIntegrationOptions = {
   trackInitialRoute?: boolean;
+  logger?: ReactNavigationLogger;
 };
 
 export type ReactNavigationIntegration = {
@@ -112,17 +118,15 @@ function getCurrentRoute(
   }
 
   const state = navigationContainer.getState();
-  if (!state || state.routes.length === 0) {
+  const routes = state?.routes;
+  if (!Array.isArray(routes) || routes.length === 0) {
     return null;
   }
 
   const currentIndex =
-    typeof state.index === 'number' ? state.index : state.routes.length - 1;
-  const safeIndex = Math.min(
-    Math.max(currentIndex, 0),
-    state.routes.length - 1
-  );
-  return state.routes[safeIndex] ?? null;
+    typeof state?.index === 'number' ? state.index : routes.length - 1;
+  const safeIndex = Math.min(Math.max(currentIndex, 0), routes.length - 1);
+  return routes[safeIndex] ?? null;
 }
 
 function toRouteIdentity(route: NavigationRoute | null): RouteIdentity | null {
@@ -130,9 +134,18 @@ function toRouteIdentity(route: NavigationRoute | null): RouteIdentity | null {
     return null;
   }
 
+  if (typeof route.name !== 'string' || route.name.length === 0) {
+    return null;
+  }
+
+  const routeKey =
+    typeof route.key === 'string' && route.key.length > 0
+      ? route.key
+      : route.name;
+
   return {
     name: route.name,
-    key: route.key,
+    key: routeKey,
   };
 }
 
@@ -140,6 +153,18 @@ export function reactNavigationIntegration(
   options: ReactNavigationIntegrationOptions = {}
 ): ReactNavigationIntegration {
   const trackInitialRoute = options.trackInitialRoute ?? true;
+  const logger = options.logger;
+  const log: ReactNavigationLogger = (message, context) => {
+    if (typeof logger !== 'function') {
+      return;
+    }
+
+    try {
+      logger(message, context);
+    } catch {
+      // Logging is best-effort and must never change app behavior.
+    }
+  };
 
   let removeStateListener: (() => void) | null = null;
   let registeredContainer: NavigationContainerRef | null = null;
@@ -150,11 +175,13 @@ export function reactNavigationIntegration(
     registerNavigationContainer(ref: RegisterNavigationContainerInput): void {
       const performanceApi = getPerformanceApi();
       if (performanceApi === null) {
+        log(MISSING_PERFORMANCE_API_ERROR);
         throw new Error(MISSING_PERFORMANCE_API_ERROR);
       }
 
       const navigationContainer = resolveNavigationContainer(ref);
       if (navigationContainer === null) {
+        log(INVALID_NAVIGATION_CONTAINER_ERROR);
         throw new Error(INVALID_NAVIGATION_CONTAINER_ERROR);
       }
 
@@ -162,6 +189,7 @@ export function reactNavigationIntegration(
         registeredContainer === navigationContainer &&
         removeStateListener !== null
       ) {
+        log('Navigation container already registered');
         return;
       }
 
@@ -174,15 +202,22 @@ export function reactNavigationIntegration(
       previousRoute = null;
       hasTrackedRoute = false;
 
+      log('Registered navigation container');
+
       const trackRouteChange = (): void => {
         const currentRoute = toRouteIdentity(
           getCurrentRoute(navigationContainer)
         );
         if (currentRoute === null) {
+          log('No current route available');
           return;
         }
 
         if (previousRoute !== null && previousRoute.key === currentRoute.key) {
+          log('Route key unchanged, skipping measurement', {
+            routeName: currentRoute.name,
+            routeKey: currentRoute.key,
+          });
           return;
         }
 
@@ -190,6 +225,10 @@ export function reactNavigationIntegration(
         if (isInitialRoute && !trackInitialRoute) {
           previousRoute = currentRoute;
           hasTrackedRoute = true;
+          log('Skipping initial route due to trackInitialRoute=false', {
+            routeName: currentRoute.name,
+            routeKey: currentRoute.key,
+          });
           return;
         }
 
@@ -205,6 +244,14 @@ export function reactNavigationIntegration(
         performanceApi.measure(ROUTE_CHANGE_MEASURE_NAME, {
           start: performanceApi.now(),
           detail,
+        });
+
+        log('Route change measured', {
+          routeName: currentRoute.name,
+          routeKey: currentRoute.key,
+          isInitialRoute,
+          previousRouteName: previousRoute?.name,
+          previousRouteKey: previousRoute?.key,
         });
 
         previousRoute = currentRoute;

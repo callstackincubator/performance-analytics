@@ -1,13 +1,13 @@
 export type NavigationRoute = {
-  name: string;
-  key: string;
+  name?: string;
+  key?: string;
   params?: unknown;
   state?: NavigationState;
 };
 
 export type NavigationState = {
   index?: number;
-  routes: NavigationRoute[];
+  routes?: NavigationRoute[];
 };
 
 export type NavigationContainerRef = {

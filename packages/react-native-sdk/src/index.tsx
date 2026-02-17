@@ -27,11 +27,24 @@ export const PerformanceAnalytics = {
   },
 };
 
-export type { AnalyticsConfig, DebugPayloadFile, DebugStoredPayloadFiles } from './types';
+export type {
+  AnalyticsConfig,
+  DebugPayloadFile,
+  DebugStoredPayloadFiles,
+} from './types';
 export { reactNavigationIntegration } from './integrations/reactNavigationIntegration';
 export type {
   ReactNavigationIntegration,
   ReactNavigationIntegrationOptions,
+  ReactNavigationLogger,
 } from './integrations/reactNavigationIntegration';
+export { wrapExpoRouter } from './integrations/expoRouterIntegration';
+export type {
+  ExpoRouter,
+  ExpoRouterHref,
+  ExpoRouterIntegrationOptions,
+  ExpoRouterLogger,
+  ExpoRouterSanitizeContext,
+} from './integrations/expoRouterIntegration';
 
 export default PerformanceAnalytics;
