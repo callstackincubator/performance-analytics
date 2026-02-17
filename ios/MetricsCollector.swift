@@ -1,9 +1,6 @@
 import Foundation
 import Darwin
 
-@_silgen_name("MargeloAnalyticsGetJSHeapInfo")
-private func nativeMargeloAnalyticsGetJSHeapInfo() -> NSDictionary
-
 enum MetricsCollector {
   private static let microsecondsPerMillisecond = 1_000.0
 
@@ -25,7 +22,7 @@ enum MetricsCollector {
     let physicalFootprint = Double(vmInfo.phys_footprint)
     let memoryFootprint = physicalFootprint > 0 ? physicalFootprint : residentSize
     let totalMemoryBytes = Double(ProcessInfo.processInfo.physicalMemory)
-    var metrics: [String: Double] = [
+    return [
       "processMemoryFootprintBytes": memoryFootprint,
       "processResidentBytes": residentSize,
       "processResidentPeakBytes": Double(vmInfo.resident_size_peak),
@@ -35,13 +32,6 @@ enum MetricsCollector {
       "systemTotalMemoryBytes": totalMemoryBytes,
       "systemAvailableMemoryBytes": Double(max(0, Int64(totalMemoryBytes) - Int64(memoryFootprint))),
     ]
-
-    let jsHeapInfo = nativeMargeloAnalyticsGetJSHeapInfo() as? [String: NSNumber] ?? [:]
-    for (key, value) in jsHeapInfo {
-      metrics[key] = value.doubleValue
-    }
-
-    return metrics
   }
 
   static func collectCPU() -> [String: Double] {

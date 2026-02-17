@@ -1,5 +1,10 @@
 import Foundation
 
+@_silgen_name("MargeloAnalyticsGetJSHeapInfoAsync")
+private func nativeMargeloAnalyticsGetJSHeapInfoAsync(
+  _ callback: @escaping @convention(block) (NSDictionary) -> Void
+)
+
 @objc public final class AnalyticsSDK: NSObject {
   @objc public static let shared = AnalyticsSDK()
 
@@ -7,6 +12,7 @@ import Foundation
   private var apiToken: String?
   private var sampleIntervalMs: Double = 10_000
   private var enableBackgroundSampling: Bool = false
+  private var isForeground: Bool = false
   private var appStartEpochMs: Int64 = 0
   private var sessionId: String?
   private var deviceInfo: [String: Any]?
@@ -33,6 +39,7 @@ import Foundation
   @objc(handleDidBecomeActive)
   public func handleDidBecomeActive() {
     queue.async {
+      self.isForeground = true
       guard self.apiToken != nil else {
         return
       }
@@ -44,6 +51,7 @@ import Foundation
   @objc(handleDidEnterBackground)
   public func handleDidEnterBackground() {
     queue.async {
+      self.isForeground = false
       if !self.enableBackgroundSampling {
         self.stopSampling()
       }
@@ -71,9 +79,10 @@ import Foundation
         return
       }
       self.ensureSession()
-      self.collectAndBufferSample()
-      self.flushToDisk()
-      _ = BackgroundTransport.shared.flushPending(dataStore: self.dataStore, apiToken: self.apiToken)
+      self.collectAndBufferSample {
+        self.flushToDisk()
+        _ = BackgroundTransport.shared.flushPending(dataStore: self.dataStore, apiToken: self.apiToken)
+      }
     }
   }
 
@@ -118,10 +127,46 @@ import Foundation
     timer = nil
   }
 
-  private func collectAndBufferSample() {
-    let timestamp = Int64(Date().timeIntervalSince1970 * 1000)
-    dataStore.addSample(type: "memory", timestamp: timestamp, metrics: MetricsCollector.collectMemory())
-    dataStore.addSample(type: "cpu", timestamp: timestamp, metrics: MetricsCollector.collectCPU())
+  private func collectAndBufferSample(onComplete: (() -> Void)? = nil) {
+    getJSHeapInfoAsync { [weak self] jsHeapInfo in
+      guard let self else {
+        onComplete?()
+        return
+      }
+
+      let timestamp = Int64(Date().timeIntervalSince1970 * 1000)
+      var memoryMetrics = MetricsCollector.collectMemory()
+      for (key, value) in jsHeapInfo {
+        memoryMetrics[key] = value
+      }
+      dataStore.addSample(type: "memory", timestamp: timestamp, metrics: memoryMetrics)
+      dataStore.addSample(type: "cpu", timestamp: timestamp, metrics: MetricsCollector.collectCPU())
+
+      if !isForeground && !enableBackgroundSampling {
+        flushToDisk()
+      }
+
+      onComplete?()
+    }
+  }
+
+  private func getJSHeapInfoAsync(completion: @escaping ([String: Double]) -> Void) {
+    nativeMargeloAnalyticsGetJSHeapInfoAsync { [weak self] heapInfo in
+      let heapInfoMap = heapInfo as? [String: NSNumber] ?? [:]
+      var metrics: [String: Double] = [:]
+      metrics.reserveCapacity(heapInfoMap.count)
+      for (key, value) in heapInfoMap {
+        metrics[key] = value.doubleValue
+      }
+
+      guard let self else {
+        completion(metrics)
+        return
+      }
+      self.queue.async {
+        completion(metrics)
+      }
+    }
   }
 
   private func flushToDisk() {

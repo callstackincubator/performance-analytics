@@ -22,9 +22,10 @@
 @end
 #endif
 
-NSDictionary<NSString *, NSNumber *> *MargeloAnalyticsGetJSHeapInfo(void) {
+namespace {
+
 #ifdef RCT_NEW_ARCH_ENABLED
-  auto heapInfo = margelo::analytics::getJSHeapInfoSnapshot();
+NSDictionary<NSString *, NSNumber *> *serializeHeapInfo(const margelo::analytics::JSHeapInfo& heapInfo) {
   NSMutableDictionary<NSString *, NSNumber *> *result =
       [NSMutableDictionary dictionaryWithCapacity:heapInfo.size()];
 
@@ -37,8 +38,35 @@ NSDictionary<NSString *, NSNumber *> *MargeloAnalyticsGetJSHeapInfo(void) {
   }
 
   return result;
+}
+#endif
+
+} // namespace
+
+NSDictionary<NSString *, NSNumber *> *MargeloAnalyticsGetJSHeapInfo(void) {
+#ifdef RCT_NEW_ARCH_ENABLED
+  return serializeHeapInfo(margelo::analytics::getJSHeapInfoSnapshot());
 #else
   return @{};
+#endif
+}
+
+void MargeloAnalyticsGetJSHeapInfoAsync(MargeloAnalyticsHeapInfoCallback callback) {
+  if (callback == nil) {
+    return;
+  }
+
+#ifdef RCT_NEW_ARCH_ENABLED
+  MargeloAnalyticsHeapInfoCallback callbackCopy = [callback copy];
+  const bool scheduled = margelo::analytics::getJSHeapInfoAsync(
+      [callbackCopy](margelo::analytics::JSHeapInfo heapInfo) {
+        callbackCopy(serializeHeapInfo(heapInfo));
+      });
+  if (!scheduled) {
+    callbackCopy(@{});
+  }
+#else
+  callback(@{});
 #endif
 }
 
