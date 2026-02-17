@@ -1,10 +1,5 @@
 import Foundation
 
-@_silgen_name("MargeloAnalyticsGetJSHeapInfoAsync")
-private func nativeMargeloAnalyticsGetJSHeapInfoAsync(
-  _ callback: @escaping @convention(block) (NSDictionary) -> Void
-)
-
 @objc public final class AnalyticsSDK: NSObject {
   @objc public static let shared = AnalyticsSDK()
 
@@ -19,6 +14,7 @@ private func nativeMargeloAnalyticsGetJSHeapInfoAsync(
   private var timer: DispatchSourceTimer?
   private let dataStore = DataStore()
   private var didRegisterBackgroundTask = false
+  private var didRecordStartupTiming = false
 
   private override init() {}
 
@@ -30,6 +26,7 @@ private func nativeMargeloAnalyticsGetJSHeapInfoAsync(
       }
       if self.sessionId == nil {
         self.sessionId = UUID().uuidString
+        self.didRecordStartupTiming = false
       }
       self.dataStore.promoteStaleCurrentSessions(activeSessionId: self.sessionId)
       self.registerBackgroundTasksIfNeeded()
@@ -99,12 +96,14 @@ private func nativeMargeloAnalyticsGetJSHeapInfoAsync(
   private func ensureSession() {
     if sessionId == nil {
       sessionId = UUID().uuidString
+      didRecordStartupTiming = false
     }
     if deviceInfo == nil {
       var metadata = DeviceInfo.collect()
       metadata["appStartEpochMs"] = appStartEpochMs
       deviceInfo = metadata
     }
+    recordStartupTimingIfNeeded()
   }
 
   private func startSampling() {
@@ -141,6 +140,7 @@ private func nativeMargeloAnalyticsGetJSHeapInfoAsync(
       }
       dataStore.addSample(type: "memory", timestamp: timestamp, metrics: memoryMetrics)
       dataStore.addSample(type: "cpu", timestamp: timestamp, metrics: MetricsCollector.collectCPU())
+      bufferPerformanceEntrySamples(timestamp: timestamp)
 
       if !isForeground && !enableBackgroundSampling {
         flushToDisk()
@@ -151,11 +151,10 @@ private func nativeMargeloAnalyticsGetJSHeapInfoAsync(
   }
 
   private func getJSHeapInfoAsync(completion: @escaping ([String: Double]) -> Void) {
-    nativeMargeloAnalyticsGetJSHeapInfoAsync { [weak self] heapInfo in
-      let heapInfoMap = heapInfo as? [String: NSNumber] ?? [:]
+    JSRuntimeMetricsBridge.getJSHeapInfoAsync { [weak self] heapInfo in
       var metrics: [String: Double] = [:]
-      metrics.reserveCapacity(heapInfoMap.count)
-      for (key, value) in heapInfoMap {
+      metrics.reserveCapacity(heapInfo.count)
+      for (key, value) in heapInfo {
         metrics[key] = value.doubleValue
       }
 
@@ -170,9 +169,104 @@ private func nativeMargeloAnalyticsGetJSHeapInfoAsync(
   }
 
   private func flushToDisk() {
+    let timestamp = Int64(Date().timeIntervalSince1970 * 1000)
+    bufferPerformanceEntrySamples(timestamp: timestamp)
+
     guard let sessionId, let deviceInfo else {
       return
     }
     dataStore.flushCurrentSessionToDisk(sessionId: sessionId, device: deviceInfo)
+  }
+
+  private func recordStartupTimingIfNeeded() {
+    guard !didRecordStartupTiming else {
+      return
+    }
+    didRecordStartupTiming = true
+
+    let rawStartupTiming = JSRuntimeMetricsBridge.getStartupTiming() as? [String: NSNumber] ?? [:]
+    guard !rawStartupTiming.isEmpty else {
+      return
+    }
+
+    var startupTimingMetrics: [String: Double] = [:]
+    startupTimingMetrics.reserveCapacity(rawStartupTiming.count)
+    for (key, value) in rawStartupTiming {
+      startupTimingMetrics[key] = value.doubleValue
+    }
+
+    dataStore.addSample(
+      type: "startup",
+      timestamp: Int64(Date().timeIntervalSince1970 * 1000),
+      metrics: startupTimingMetrics
+    )
+  }
+
+  private func bufferPerformanceEntrySamples(timestamp: Int64) {
+    let rawEntries = JSRuntimeMetricsBridge.drainPerformanceEntries() as? [[String: Any]] ?? []
+    guard !rawEntries.isEmpty else {
+      return
+    }
+
+    for rawEntry in rawEntries {
+      guard let entryName = rawEntry["name"] as? String,
+            let entryType = rawEntry["entryType"] as? String,
+            let startTimeMs = doubleValue(from: rawEntry["startTimeMs"])
+      else {
+        continue
+      }
+
+      var metrics: [String: Double] = [
+        "performanceStartTimeMs": startTimeMs,
+        "performanceDurationMs": doubleValue(from: rawEntry["durationMs"]) ?? 0
+      ]
+
+      addMetricIfPresent(from: rawEntry, sourceKey: "processingStartMs", metricKey: "performanceProcessingStartTimeMs", metrics: &metrics)
+      addMetricIfPresent(from: rawEntry, sourceKey: "processingEndMs", metricKey: "performanceProcessingEndTimeMs", metrics: &metrics)
+      addMetricIfPresent(from: rawEntry, sourceKey: "taskEndTimeMs", metricKey: "performanceTaskEndTimeMs", metrics: &metrics)
+      addMetricIfPresent(from: rawEntry, sourceKey: "interactionId", metricKey: "performanceInteractionId", metrics: &metrics)
+
+      addMetricIfPresent(from: rawEntry, sourceKey: "fetchStartMs", metricKey: "performanceFetchStartTimeMs", metrics: &metrics)
+      addMetricIfPresent(from: rawEntry, sourceKey: "requestStartMs", metricKey: "performanceRequestStartTimeMs", metrics: &metrics)
+      addMetricIfPresent(from: rawEntry, sourceKey: "connectStartMs", metricKey: "performanceConnectStartTimeMs", metrics: &metrics)
+      addMetricIfPresent(from: rawEntry, sourceKey: "connectEndMs", metricKey: "performanceConnectEndTimeMs", metrics: &metrics)
+      addMetricIfPresent(from: rawEntry, sourceKey: "responseStartMs", metricKey: "performanceResponseStartTimeMs", metrics: &metrics)
+      addMetricIfPresent(from: rawEntry, sourceKey: "responseEndMs", metricKey: "performanceResponseEndTimeMs", metrics: &metrics)
+      addMetricIfPresent(from: rawEntry, sourceKey: "responseStatusCode", metricKey: "performanceResponseStatusCode", metrics: &metrics)
+      addMetricIfPresent(from: rawEntry, sourceKey: "encodedBodySizeBytes", metricKey: "performanceEncodedBodySizeBytes", metrics: &metrics)
+      addMetricIfPresent(from: rawEntry, sourceKey: "decodedBodySizeBytes", metricKey: "performanceDecodedBodySizeBytes", metrics: &metrics)
+
+      dataStore.addSample(
+        type: "performance",
+        timestamp: timestamp,
+        metrics: metrics,
+        dimensions: [
+          "entryType": entryType,
+          "entryName": entryName,
+        ]
+      )
+    }
+  }
+
+  private func addMetricIfPresent(
+    from rawEntry: [String: Any],
+    sourceKey: String,
+    metricKey: String,
+    metrics: inout [String: Double]
+  ) {
+    guard let value = doubleValue(from: rawEntry[sourceKey]) else {
+      return
+    }
+    metrics[metricKey] = value
+  }
+
+  private func doubleValue(from rawValue: Any?) -> Double? {
+    if let value = rawValue as? Double {
+      return value
+    }
+    if let value = rawValue as? NSNumber {
+      return value.doubleValue
+    }
+    return nil
   }
 }

@@ -19,8 +19,11 @@ Pod::Spec.new do |s|
     "ios/**/*.{h,m,mm,swift,cpp}"
   ]
   s.private_header_files = [
-    "ios/**/*.h",
+    "ios/MargeloAnalyticsSdk.h",
     "cpp/**/*.{h,hpp}"
+  ]
+  s.public_header_files = [
+    "ios/JSRuntimeMetricsBridge.h"
   ]
 
   s.pod_target_xcconfig = {
