@@ -1,11 +1,17 @@
-import { NavigationContainer } from '@react-navigation/native';
+import {
+  NavigationContainer,
+  createNavigationContainerRef,
+} from '@react-navigation/native';
 import {
   createNativeStackNavigator,
   type NativeStackScreenProps,
 } from '@react-navigation/native-stack';
 import { useState } from 'react';
 import { Button, StyleSheet, Text, View } from 'react-native';
-import { PerformanceAnalytics } from 'margelo-analytics-sdk';
+import {
+  PerformanceAnalytics,
+  reactNavigationIntegration,
+} from 'margelo-analytics-sdk';
 
 type RootStackParamList = {
   Home: undefined;
@@ -20,6 +26,8 @@ type RootStackParamList = {
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
+const navigationRef = createNavigationContainerRef<RootStackParamList>();
+const navigationIntegration = reactNavigationIntegration();
 
 type HomeScreenProps = NativeStackScreenProps<RootStackParamList, 'Home'>;
 type SessionDetailsScreenProps = NativeStackScreenProps<
@@ -146,7 +154,12 @@ function FlushHistoryScreen({ navigation, route }: FlushHistoryScreenProps) {
 
 export default function App() {
   return (
-    <NavigationContainer>
+    <NavigationContainer
+      ref={navigationRef}
+      onReady={() =>
+        navigationIntegration.registerNavigationContainer(navigationRef)
+      }
+    >
       <Stack.Navigator initialRouteName="Home">
         <Stack.Screen name="Home" component={HomeScreen} />
         <Stack.Screen name="SessionDetails" component={SessionDetailsScreen} />

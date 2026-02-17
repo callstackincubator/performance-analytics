@@ -24,5 +24,10 @@ export const PerformanceAnalytics = {
 };
 
 export type { AnalyticsConfig } from './types';
+export { reactNavigationIntegration } from './integrations/reactNavigationIntegration';
+export type {
+  ReactNavigationIntegration,
+  ReactNavigationIntegrationOptions,
+} from './integrations/reactNavigationIntegration';
 
 export default PerformanceAnalytics;
