@@ -37,13 +37,22 @@ final class DataStore {
     return directory
   }()
 
-  func addSample(type: String, timestamp: Int64, metrics: [String: Double]) {
+  func addSample(
+    type: String,
+    timestamp: Int64,
+    metrics: [String: Double],
+    dimensions: [String: String] = [:]
+  ) {
     lock.lock()
-    inMemorySamples.append([
+    var sample: [String: Any] = [
       "type": type,
       "timestamp": timestamp,
       "metrics": metrics,
-    ])
+    ]
+    if !dimensions.isEmpty {
+      sample["dimensions"] = dimensions
+    }
+    inMemorySamples.append(sample)
     lock.unlock()
   }
 

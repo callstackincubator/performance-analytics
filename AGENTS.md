@@ -30,6 +30,15 @@ These instructions apply to the entire repository unless a deeper `AGENTS.md` ov
   - Android: update `android/CMakeLists.txt` includes/sources if needed.
   - iOS: ensure `MargeloAnalyticsSdk.podspec` includes the new sources/headers.
 
+## JNI Bridging Style (Android)
+
+- Use `fbjni` for JNI method registration and bridging.
+- Prefer `facebook::jni::registerNatives(...)` + `makeNativeMethod(...)` for non-hybrid classes.
+- Prefer `fbjni::HybridClass` (`registerNatives`/`registerHybrid`) for hybrid module bindings.
+- Keep `JNI_OnLoad` minimal: only orchestrate registration calls.
+- Avoid manual raw JNI registration (`FindClass`/`RegisterNatives` tables in `JNI_OnLoad`) unless there is a concrete technical blocker.
+- Avoid adding new `extern "C"` `Java_*` entrypoints for regular SDK bridging when `fbjni` registration can be used.
+
 ## How `jsi::Runtime` Reaches `install(...)`
 
 - Android path:

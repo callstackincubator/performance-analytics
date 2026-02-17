@@ -8,7 +8,8 @@ import java.util.concurrent.CopyOnWriteArrayList
 data class MetricSample(
   val type: String,
   val timestamp: Long,
-  val metrics: Map<String, Double>
+  val metrics: Map<String, Double>,
+  val dimensions: Map<String, String> = emptyMap()
 )
 
 class DataStore(filesDir: File) {
@@ -57,6 +58,9 @@ class DataStore(filesDir: File) {
             put("type", sample.type)
             put("timestamp", sample.timestamp)
             put("metrics", JSONObject(sample.metrics))
+            if (sample.dimensions.isNotEmpty()) {
+              put("dimensions", JSONObject(sample.dimensions))
+            }
           })
         }
       })
@@ -124,11 +128,20 @@ class DataStore(filesDir: File) {
         metrics[key] = metricsJson.optDouble(key, 0.0)
       }
 
+      val dimensionsJson = sampleJson.optJSONObject("dimensions") ?: JSONObject()
+      val dimensions = mutableMapOf<String, String>()
+      val dimensionKeys = dimensionsJson.keys()
+      while (dimensionKeys.hasNext()) {
+        val key = dimensionKeys.next()
+        dimensions[key] = dimensionsJson.optString(key, "")
+      }
+
       parsedSamples.add(
         MetricSample(
           type = sampleJson.optString("type", ""),
           timestamp = sampleJson.optLong("timestamp", 0L),
-          metrics = metrics
+          metrics = metrics,
+          dimensions = dimensions
         )
       )
     }

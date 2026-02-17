@@ -4,8 +4,18 @@ cmake_minimum_required(VERSION 3.9.0)
 set(CMAKE_VERBOSE_MAKEFILE ON)
 set(CMAKE_CXX_STANDARD 20)
 
-file(GLOB_RECURSE shared_files RELATIVE ${CMAKE_SOURCE_DIR} "../cpp/**.cpp")
-file(GLOB_RECURSE android_files RELATIVE ${CMAKE_SOURCE_DIR} "src/main/cpp/**.cpp")
+set(shared_files
+  ../cpp/entrypoint/InstallMargeloAnalyticsSdk.cpp
+  ../cpp/logging/AnalyticsLogger.cpp
+)
+
+set(android_files
+  src/main/cpp/AnalyticsLoggerJNI.cpp
+  src/main/cpp/JMargeloAnalyticsSdkModule.cpp
+  src/main/cpp/JNIOnLoad.cpp
+  src/main/cpp/JSRuntimeMetricsJNI.cpp
+  src/main/cpp/PerformanceTimelineMetricsJNI.cpp
+)
 
 add_library(
   margeloanalyticssdk

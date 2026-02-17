@@ -39,6 +39,69 @@ NSDictionary<NSString *, NSNumber *> *serializeHeapInfo(const margelo::analytics
 
   return result;
 }
+
+NSDictionary<NSString *, NSNumber *> *serializeStartupTiming(
+    const margelo::analytics::StartupTimingInfo& startupTiming) {
+  NSMutableDictionary<NSString *, NSNumber *> *result =
+      [NSMutableDictionary dictionaryWithCapacity:startupTiming.size()];
+
+  for (const auto& entry : startupTiming) {
+    NSString *key = [NSString stringWithUTF8String:entry.first.c_str()];
+    if (key == nil) {
+      continue;
+    }
+    result[key] = @(entry.second);
+  }
+
+  return result;
+}
+
+NSArray<NSDictionary<NSString *, id> *> *serializePerformanceEntries(
+    const std::vector<margelo::analytics::PerformanceEntryRecord>& entries) {
+  NSMutableArray<NSDictionary<NSString *, id> *> *result =
+      [NSMutableArray arrayWithCapacity:entries.size()];
+
+  for (const auto& entry : entries) {
+    NSMutableDictionary<NSString *, id> *entryDict =
+        [NSMutableDictionary dictionaryWithCapacity:18];
+
+    NSString *name = [NSString stringWithUTF8String:entry.name.c_str()];
+    NSString *entryType = [NSString stringWithUTF8String:entry.entryType.c_str()];
+    if (name != nil) {
+      entryDict[@"name"] = name;
+    }
+    if (entryType != nil) {
+      entryDict[@"entryType"] = entryType;
+    }
+    entryDict[@"startTimeMs"] = @(entry.startTimeMs);
+    entryDict[@"durationMs"] = @(entry.durationMs);
+
+    auto setOptionalNumber = [&](NSString *key, const std::optional<double>& value) {
+      if (!value.has_value()) {
+        return;
+      }
+      entryDict[key] = @(*value);
+    };
+
+    setOptionalNumber(@"processingStartMs", entry.processingStartMs);
+    setOptionalNumber(@"processingEndMs", entry.processingEndMs);
+    setOptionalNumber(@"taskEndTimeMs", entry.taskEndTimeMs);
+    setOptionalNumber(@"interactionId", entry.interactionId);
+    setOptionalNumber(@"fetchStartMs", entry.fetchStartMs);
+    setOptionalNumber(@"requestStartMs", entry.requestStartMs);
+    setOptionalNumber(@"connectStartMs", entry.connectStartMs);
+    setOptionalNumber(@"connectEndMs", entry.connectEndMs);
+    setOptionalNumber(@"responseStartMs", entry.responseStartMs);
+    setOptionalNumber(@"responseEndMs", entry.responseEndMs);
+    setOptionalNumber(@"responseStatusCode", entry.responseStatusCode);
+    setOptionalNumber(@"encodedBodySizeBytes", entry.encodedBodySizeBytes);
+    setOptionalNumber(@"decodedBodySizeBytes", entry.decodedBodySizeBytes);
+
+    [result addObject:entryDict];
+  }
+
+  return result;
+}
 #endif
 
 } // namespace
@@ -67,6 +130,22 @@ void MargeloAnalyticsGetJSHeapInfoAsync(MargeloAnalyticsHeapInfoCallback callbac
   }
 #else
   callback(@{});
+#endif
+}
+
+NSArray<NSDictionary<NSString *, id> *> *MargeloAnalyticsDrainPerformanceEntries(void) {
+#ifdef RCT_NEW_ARCH_ENABLED
+  return serializePerformanceEntries(margelo::analytics::drainPerformanceEntries());
+#else
+  return @[];
+#endif
+}
+
+NSDictionary<NSString *, NSNumber *> *MargeloAnalyticsGetStartupTiming(void) {
+#ifdef RCT_NEW_ARCH_ENABLED
+  return serializeStartupTiming(margelo::analytics::getStartupTimingSnapshot());
+#else
+  return @{};
 #endif
 }
 

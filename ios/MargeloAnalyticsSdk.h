@@ -5,6 +5,8 @@ typedef void (^MargeloAnalyticsHeapInfoCallback)(NSDictionary<NSString *, NSNumb
 FOUNDATION_EXPORT NSDictionary<NSString *, NSNumber *> *MargeloAnalyticsGetJSHeapInfo(void);
 FOUNDATION_EXPORT void MargeloAnalyticsGetJSHeapInfoAsync(
     MargeloAnalyticsHeapInfoCallback _Nullable callback);
+FOUNDATION_EXPORT NSArray<NSDictionary<NSString *, id> *> *MargeloAnalyticsDrainPerformanceEntries(void);
+FOUNDATION_EXPORT NSDictionary<NSString *, NSNumber *> *MargeloAnalyticsGetStartupTiming(void);
 
 @interface MargeloAnalyticsSdk : NSObject <NativeMargeloAnalyticsSdkSpec>
 

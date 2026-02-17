@@ -1,6 +1,7 @@
 #include "InstallMargeloAnalyticsSdk.hpp"
 #include "AnalyticsLogger.hpp"
 
+#include <fbjni/fbjni.h>
 #include <jni.h>
 
 #include <string>
@@ -196,8 +197,7 @@ void invokeHeapInfoCallback(JNIEnv* env, jobject callback, const margelo::analyt
 
 } // namespace
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_margeloanalyticssdk_JSRuntimeMetrics_nativeGetHeapInfoAsync(
+void nativeGetHeapInfoAsync(
     JNIEnv* env,
     jobject /* this */,
     jobject callback) {
@@ -253,3 +253,16 @@ Java_com_margeloanalyticssdk_JSRuntimeMetrics_nativeGetHeapInfoAsync(
     env->DeleteGlobalRef(callbackGlobal);
   }
 }
+
+namespace margelo::analytics {
+
+void registerJSRuntimeMetricsNatives() {
+  facebook::jni::registerNatives(
+      "com/margeloanalyticssdk/JSRuntimeMetrics",
+      {makeNativeMethod(
+          "nativeGetHeapInfoAsync",
+          "(Lcom/margeloanalyticssdk/HeapInfoCallback;)V",
+          nativeGetHeapInfoAsync)});
+}
+
+} // namespace margelo::analytics

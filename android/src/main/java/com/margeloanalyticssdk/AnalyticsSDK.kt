@@ -29,6 +29,7 @@ object AnalyticsSDK {
 
   private var sessionId: String? = null
   private var deviceInfo: JSONObject? = null
+  private var didRecordStartupTiming: Boolean = false
 
   fun onEarlyInit(context: Context, appStartNanos: Long) {
     synchronized(lock) {
@@ -99,6 +100,7 @@ object AnalyticsSDK {
       if (!enableBackgroundSampling) {
         stopSamplingLocked()
       }
+      drainPerformanceEntriesLocked()
       flushToDiskLocked()
       appContextRef?.get()?.let { BackgroundTransport.schedule(it) }
     }
@@ -144,18 +146,19 @@ object AnalyticsSDK {
   private fun ensureSessionLocked() {
     if (sessionId == null) {
       sessionId = UUID.randomUUID().toString()
+      didRecordStartupTiming = false
       AnalyticsLogger.i("Created sessionId=$sessionId")
     }
 
-    if (deviceInfo != null) {
-      return
+    if (deviceInfo == null) {
+      val currentContext = appContextRef?.get() ?: return
+      deviceInfo = DeviceInfo.collect(currentContext).apply {
+        put("appStartNanos", appStartNanos)
+      }
+      AnalyticsLogger.d("Device info captured for sessionId=$sessionId")
     }
 
-    val currentContext = appContextRef?.get() ?: return
-    deviceInfo = DeviceInfo.collect(currentContext).apply {
-      put("appStartNanos", appStartNanos)
-    }
-    AnalyticsLogger.d("Device info captured for sessionId=$sessionId")
+    recordStartupTimingIfNeededLocked()
   }
 
   private fun startSamplingLocked() {
@@ -206,16 +209,22 @@ object AnalyticsSDK {
             val memoryMetrics = MetricsCollector.collectMemory(currentContext).toMutableMap()
             memoryMetrics.putAll(jsHeapMetrics)
             val cpuMetrics = MetricsCollector.collectCpu()
-            currentDataStore.addSamples(
-              listOf(
-                MetricSample("memory", timestamp, memoryMetrics),
-                MetricSample("cpu", timestamp, cpuMetrics)
-              )
+            val samples = mutableListOf(
+              MetricSample("memory", timestamp, memoryMetrics),
+              MetricSample("cpu", timestamp, cpuMetrics)
             )
+            val performanceSamples = PerformanceTimelineMetrics.drainAsSamples(timestamp)
+            if (performanceSamples.isNotEmpty()) {
+              samples.addAll(performanceSamples)
+            }
+            currentDataStore.addSamples(samples)
             if (!inForeground && !enableBackgroundSampling) {
               flushToDiskLocked()
             }
-            AnalyticsLogger.d("Collected memory+cpu samples at ts=$timestamp for sessionId=$sessionId")
+            AnalyticsLogger.d(
+              "Collected ${samples.size} samples at ts=$timestamp for sessionId=$sessionId " +
+                "(performance=${performanceSamples.size})"
+            )
           } else {
             AnalyticsLogger.w("Skipping sample storage: context or DataStore unavailable.")
           }
@@ -235,5 +244,42 @@ object AnalyticsSDK {
     } else {
       AnalyticsLogger.d("Session flush skipped: no buffered samples.")
     }
+  }
+
+  private fun recordStartupTimingIfNeededLocked() {
+    if (didRecordStartupTiming) {
+      return
+    }
+    val currentDataStore = dataStore ?: return
+    didRecordStartupTiming = true
+
+    val startupTimingMetrics = PerformanceTimelineMetrics.getStartupTimingMetrics()
+    if (startupTimingMetrics.isEmpty()) {
+      AnalyticsLogger.d("RN startup timing metrics were not available.")
+      return
+    }
+
+    currentDataStore.addSamples(
+      listOf(
+        MetricSample(
+          type = "startup",
+          timestamp = System.currentTimeMillis(),
+          metrics = startupTimingMetrics
+        )
+      )
+    )
+    AnalyticsLogger.d("Captured startup timing metrics (${startupTimingMetrics.size} keys).")
+  }
+
+  private fun drainPerformanceEntriesLocked() {
+    val currentDataStore = dataStore ?: return
+    val timestamp = System.currentTimeMillis()
+    val performanceSamples = PerformanceTimelineMetrics.drainAsSamples(timestamp)
+    if (performanceSamples.isEmpty()) {
+      return
+    }
+
+    currentDataStore.addSamples(performanceSamples)
+    AnalyticsLogger.d("Buffered ${performanceSamples.size} performance entries at ts=$timestamp")
   }
 }
