@@ -2,17 +2,30 @@ package com.margeloanalyticssdk
 
 import androidx.annotation.Keep
 import com.facebook.proguard.annotations.DoNotStrip
+import java.util.concurrent.Executor
 
 @DoNotStrip
 @Keep
 object JSRuntimeMetrics {
-  fun getHeapInfo(): Map<String, Double> {
-    return try {
-      nativeGetHeapInfo()
+  fun getHeapInfoAsync(executor: Executor, callback: HeapInfoCallback) {
+    val wrappedCallback = HeapInfoCallback { heapInfo ->
+      try {
+        executor.execute { callback.onHeapInfo(heapInfo) }
+      } catch (_: Throwable) {
+        callback.onHeapInfo(heapInfo)
+      }
+    }
+
+    try {
+      nativeGetHeapInfoAsync(wrappedCallback)
     } catch (_: Throwable) {
-      emptyMap()
+      try {
+        executor.execute { callback.onHeapInfo(emptyMap()) }
+      } catch (_: Throwable) {
+        callback.onHeapInfo(emptyMap())
+      }
     }
   }
 
-  private external fun nativeGetHeapInfo(): HashMap<String, Double>
+  private external fun nativeGetHeapInfoAsync(callback: HeapInfoCallback)
 }

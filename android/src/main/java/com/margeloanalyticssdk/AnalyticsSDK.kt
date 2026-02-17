@@ -4,6 +4,7 @@ import android.content.Context
 import org.json.JSONObject
 import java.lang.ref.WeakReference
 import java.util.UUID
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
@@ -16,6 +17,9 @@ object AnalyticsSDK {
   private var appContextRef: WeakReference<Context>? = null
   private var dataStore: DataStore? = null
   private var scheduler: ScheduledExecutorService? = null
+  private val flushCallbackExecutor: Executor = Executors.newSingleThreadExecutor { runnable ->
+    Thread(runnable, "MargeloAnalyticsFlush")
+  }
 
   private var appStartNanos: Long = 0L
   private var apiToken: String? = null
@@ -109,14 +113,18 @@ object AnalyticsSDK {
       }
       if (!apiToken.isNullOrBlank()) {
         ensureSessionLocked()
-        collectAndBufferSampleLocked()
-        flushToDiskLocked()
+        val callbackExecutor = scheduler ?: flushCallbackExecutor
+        collectAndBufferSampleLocked(callbackExecutor) {
+          synchronized(lock) {
+            flushToDiskLocked()
+          }
+          val uploadResult = uploadPending(context ?: appContextRef?.get())
+          AnalyticsLogger.i("flushNow() uploadPending result=$uploadResult")
+        }
       } else {
         AnalyticsLogger.w("flushNow() skipped: setup() has not provided an API token yet.")
       }
     }
-    val uploadResult = uploadPending(context ?: appContextRef?.get())
-    AnalyticsLogger.i("flushNow() uploadPending result=$uploadResult")
   }
 
   fun uploadPending(context: Context?): Boolean {
@@ -159,7 +167,7 @@ object AnalyticsSDK {
       Thread(runnable, "MargeloAnalyticsSampler")
     }.also { executor ->
       executor.scheduleWithFixedDelay(
-        { synchronized(lock) { collectAndBufferSampleLocked() } },
+        { synchronized(lock) { collectAndBufferSampleLocked(executor) } },
         0L,
         sampleIntervalMs,
         TimeUnit.MILLISECONDS
@@ -174,18 +182,47 @@ object AnalyticsSDK {
     AnalyticsLogger.i("Sampling stopped.")
   }
 
-  private fun collectAndBufferSampleLocked() {
-    val currentContext = appContextRef?.get() ?: return
-    val currentDataStore = dataStore ?: return
-    val timestamp = System.currentTimeMillis()
+  private fun collectAndBufferSampleLocked(
+    callbackExecutor: Executor,
+    onComplete: (() -> Unit)? = null
+  ) {
+    if (appContextRef?.get() == null) {
+      onComplete?.invoke()
+      return
+    }
+    if (dataStore == null) {
+      onComplete?.invoke()
+      return
+    }
 
-    currentDataStore.addSamples(
-      listOf(
-        MetricSample("memory", timestamp, MetricsCollector.collectMemory(currentContext)),
-        MetricSample("cpu", timestamp, MetricsCollector.collectCpu())
-      )
+    JSRuntimeMetrics.getHeapInfoAsync(
+      executor = callbackExecutor,
+      callback = HeapInfoCallback { jsHeapMetrics ->
+        synchronized(lock) {
+          val currentContext = appContextRef?.get()
+          val currentDataStore = dataStore
+          if (currentContext != null && currentDataStore != null) {
+            val timestamp = System.currentTimeMillis()
+            val memoryMetrics = MetricsCollector.collectMemory(currentContext).toMutableMap()
+            memoryMetrics.putAll(jsHeapMetrics)
+            val cpuMetrics = MetricsCollector.collectCpu()
+            currentDataStore.addSamples(
+              listOf(
+                MetricSample("memory", timestamp, memoryMetrics),
+                MetricSample("cpu", timestamp, cpuMetrics)
+              )
+            )
+            if (!inForeground && !enableBackgroundSampling) {
+              flushToDiskLocked()
+            }
+            AnalyticsLogger.d("Collected memory+cpu samples at ts=$timestamp for sessionId=$sessionId")
+          } else {
+            AnalyticsLogger.w("Skipping sample storage: context or DataStore unavailable.")
+          }
+        }
+        onComplete?.invoke()
+      }
     )
-    AnalyticsLogger.d("Collected memory+cpu samples at ts=$timestamp for sessionId=$sessionId")
   }
 
   private fun flushToDiskLocked() {

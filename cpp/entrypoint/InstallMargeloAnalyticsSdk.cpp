@@ -13,12 +13,12 @@ namespace {
 
 std::mutex jsHeapInfoMutex;
 std::weak_ptr<facebook::react::CallInvoker> jsCallInvoker;
-std::unordered_map<std::string, double> cachedHeapInfo;
+JSHeapInfo cachedHeapInfo;
 bool heapRefreshInFlight = false;
 
-std::unordered_map<std::string, double> readHeapInfo(facebook::jsi::Runtime& runtime) {
+JSHeapInfo readHeapInfo(facebook::jsi::Runtime& runtime) {
   auto heapInfo = runtime.instrumentation().getHeapInfo(false);
-  std::unordered_map<std::string, double> serializedHeapInfo;
+  JSHeapInfo serializedHeapInfo;
   serializedHeapInfo.reserve(heapInfo.size());
 
   for (const auto& entry : heapInfo) {
@@ -40,7 +40,7 @@ void refreshCachedHeapInfo(facebook::jsi::Runtime& runtime) {
 void install(
     facebook::jsi::Runtime& runtime,
     const std::shared_ptr<facebook::react::CallInvoker>& callInvoker) {
-  std::unordered_map<std::string, double> heapInfo;
+  JSHeapInfo heapInfo;
   try {
     heapInfo = readHeapInfo(runtime);
   } catch (...) {
@@ -52,9 +52,41 @@ void install(
   cachedHeapInfo = std::move(heapInfo);
 }
 
-std::unordered_map<std::string, double> getJSHeapInfoSnapshot() {
+bool getJSHeapInfoAsync(JSHeapInfoCallback callback) {
   std::shared_ptr<facebook::react::CallInvoker> callInvoker;
-  std::unordered_map<std::string, double> snapshot;
+  {
+    std::lock_guard<std::mutex> lock(jsHeapInfoMutex);
+    callInvoker = jsCallInvoker.lock();
+  }
+  if (callInvoker == nullptr) {
+    return false;
+  }
+
+  try {
+    callInvoker->invokeAsync([callback = std::move(callback)](facebook::jsi::Runtime& runtime) mutable {
+      JSHeapInfo heapInfo;
+      try {
+        heapInfo = readHeapInfo(runtime);
+      } catch (...) {
+        heapInfo.clear();
+      }
+
+      {
+        std::lock_guard<std::mutex> lock(jsHeapInfoMutex);
+        cachedHeapInfo = heapInfo;
+      }
+
+      callback(std::move(heapInfo));
+    });
+    return true;
+  } catch (...) {
+    return false;
+  }
+}
+
+JSHeapInfo getJSHeapInfoSnapshot() {
+  std::shared_ptr<facebook::react::CallInvoker> callInvoker;
+  JSHeapInfo snapshot;
   bool shouldScheduleRefresh = false;
 
   {

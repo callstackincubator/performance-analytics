@@ -35,7 +35,7 @@ object MetricsCollector {
     val usedNativeMemory = Debug.getNativeHeapSize() - Debug.getNativeHeapFreeSize()
 
     val totalPssBytes = kbToBytes(procMemoryInfo.totalPss.toDouble())
-    val metrics = mutableMapOf(
+    return mapOf(
       "processMemoryFootprintBytes" to totalPssBytes,
       "processPssBytes" to totalPssBytes,
       "processNativePssBytes" to kbToBytes(procMemoryInfo.nativePss.toDouble()),
@@ -57,9 +57,6 @@ object MetricsCollector {
       "systemTotalMemoryBytes" to systemMemInfo.totalMem.toDouble(),
       "systemLowMemoryFlag" to if (systemMemInfo.lowMemory) 1.0 else 0.0
     )
-
-    metrics.putAll(JSRuntimeMetrics.getHeapInfo())
-    return metrics
   }
 
   fun collectCpu(): Map<String, Double> {
