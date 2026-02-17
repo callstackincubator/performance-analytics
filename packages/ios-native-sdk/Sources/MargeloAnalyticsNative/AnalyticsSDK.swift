@@ -284,6 +284,9 @@ final class AnalyticsSDK: NSObject {
       else {
         continue
       }
+      if isDevToolsDetail(rawEntry["detail"]) {
+        continue
+      }
 
       var metrics: [String: Double] = [
         "performanceStartTimeMs": startTimeMs,
@@ -363,6 +366,18 @@ final class AnalyticsSDK: NSObject {
       return
     }
     metrics[metricKey] = value
+  }
+
+  private func isDevToolsDetail(_ rawDetail: Any?) -> Bool {
+    if let detail = rawDetail as? [String: Any] {
+      return detail["devtools"] != nil
+    }
+    if let detail = rawDetail as? [AnyHashable: Any] {
+      return detail.keys.contains { key in
+        String(describing: key) == "devtools"
+      }
+    }
+    return false
   }
 
   private func doubleValue(from rawValue: Any?) -> Double? {

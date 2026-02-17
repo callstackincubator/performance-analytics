@@ -25,6 +25,9 @@ object PerformanceTimelineMetrics {
       val entryType = entry["entryType"] as? String ?: continue
       val startTimeMs = (entry["startTimeMs"] as? Number)?.toDouble() ?: continue
       val durationMs = (entry["durationMs"] as? Number)?.toDouble() ?: 0.0
+      if (isDevtoolsDetail(entry["detail"])) {
+        continue
+      }
 
       val metrics = mutableMapOf(
         "performanceStartTimeMs" to startTimeMs,
@@ -96,6 +99,11 @@ object PerformanceTimelineMetrics {
   ) {
     val value = (rawEntry[sourceKey] as? Number)?.toDouble() ?: return
     metrics[metricKey] = value
+  }
+
+  private fun isDevtoolsDetail(rawDetail: Any?): Boolean {
+    val detailMap = rawDetail as? Map<*, *> ?: return false
+    return detailMap.keys.any { key -> key?.toString() == "devtools" }
   }
 
   private external fun nativeDrainEntries(): List<Map<String, Any?>>?
