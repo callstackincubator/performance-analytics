@@ -7,15 +7,18 @@
       "env": ["ANDROID_HOME", "ORG_GRADLE_PROJECT_newArchEnabled"],
       "inputs": [
         "package.json",
-        "android",
-        "!android/build",
-        "src/*.ts",
-        "src/*.tsx",
-        "example/package.json",
-        "example/android",
-        "!example/android/.gradle",
-        "!example/android/build",
-        "!example/android/app/build"
+        "packages/react-native-sdk/package.json",
+        "packages/react-native-sdk/android",
+        "!packages/react-native-sdk/android/build",
+        "packages/react-native-sdk/src/*.ts",
+        "packages/react-native-sdk/src/*.tsx",
+        "packages/android-native-sdk/**",
+        "packages/core-cpp/**",
+        "apps/example-react-native/package.json",
+        "apps/example-react-native/android",
+        "!apps/example-react-native/android/.gradle",
+        "!apps/example-react-native/android/build",
+        "!apps/example-react-native/android/app/build"
       ],
       "outputs": []
     },
@@ -28,14 +31,16 @@
       ],
       "inputs": [
         "package.json",
-        "*.podspec",
-        "ios",
-        "src/*.ts",
-        "src/*.tsx",
-        "example/package.json",
-        "example/ios",
-        "!example/ios/build",
-        "!example/ios/Pods"
+        "packages/ios-native-sdk/MargeloAnalyticsNative.podspec",
+        "packages/react-native-sdk/*.podspec",
+        "packages/react-native-sdk/ios",
+        "packages/react-native-sdk/src/*.ts",
+        "packages/react-native-sdk/src/*.tsx",
+        "packages/ios-native-sdk/**",
+        "apps/example-react-native/package.json",
+        "apps/example-react-native/ios",
+        "!apps/example-react-native/ios/build",
+        "!apps/example-react-native/ios/Pods"
       ],
       "outputs": []
     }

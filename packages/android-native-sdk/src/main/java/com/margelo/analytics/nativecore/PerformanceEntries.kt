@@ -1,0 +1,77 @@
+package com.margelo.analytics.nativecore
+
+data class PerformanceEntry(
+  val name: String,
+  val entryType: String,
+  val startTimeMs: Double,
+  val durationMs: Double,
+  val metrics: Map<String, Double> = emptyMap(),
+  val dimensions: Map<String, String> = emptyMap()
+)
+
+object ManualPerformanceEntries {
+  private val lock = Any()
+  private val marks = mutableMapOf<String, Double>()
+  private val entries = mutableListOf<PerformanceEntry>()
+
+  fun mark(name: String, atMs: Double = System.currentTimeMillis().toDouble()) {
+    synchronized(lock) {
+      marks[name] = atMs
+    }
+  }
+
+  fun measure(name: String, startMark: String, endMark: String? = null): Boolean {
+    synchronized(lock) {
+      val start = marks[startMark] ?: return false
+      val end = if (endMark.isNullOrBlank()) {
+        System.currentTimeMillis().toDouble()
+      } else {
+        marks[endMark] ?: return false
+      }
+
+      entries += PerformanceEntry(
+        name = name,
+        entryType = "measure",
+        startTimeMs = start,
+        durationMs = (end - start).coerceAtLeast(0.0)
+      )
+      return true
+    }
+  }
+
+  fun record(entry: PerformanceEntry) {
+    synchronized(lock) {
+      entries += entry
+    }
+  }
+
+  fun drainAsSamples(timestamp: Long): List<MetricSample> {
+    val snapshot = synchronized(lock) {
+      if (entries.isEmpty()) {
+        return emptyList()
+      }
+      val copy = entries.toList()
+      entries.clear()
+      copy
+    }
+
+    return snapshot.map { entry ->
+      val metrics = entry.metrics.toMutableMap().apply {
+        putIfAbsent("performanceStartTimeMs", entry.startTimeMs)
+        putIfAbsent("performanceDurationMs", entry.durationMs)
+      }
+
+      val dimensions = entry.dimensions.toMutableMap().apply {
+        putIfAbsent("entryType", entry.entryType)
+        putIfAbsent("entryName", entry.name)
+      }
+
+      MetricSample(
+        type = "performance",
+        timestamp = timestamp,
+        metrics = metrics,
+        dimensions = dimensions
+      )
+    }
+  }
+}

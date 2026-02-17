@@ -1,0 +1,10 @@
+{
+  "name": "@margelo/analytics-sdk-android-native",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Native Android SDK package sources for Margelo Analytics",
+  "scripts": {
+    "publish:mavenLocal": "cd ../../apps/example-react-native/android && ./gradlew :analytics-sdk-core-cpp-local:publishToMavenLocal :analytics-sdk-android-local:publishToMavenLocal",
+    "assemble": "cd ../../apps/example-react-native/android && ./gradlew :analytics-sdk-android-local:assemble"
+  }
+}

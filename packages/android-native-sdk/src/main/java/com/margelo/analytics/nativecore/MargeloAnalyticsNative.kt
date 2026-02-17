@@ -1,0 +1,57 @@
+package com.margelo.analytics.nativecore
+
+import android.app.Application
+import android.content.Context
+
+object MargeloAnalyticsNative {
+  @JvmStatic
+  fun setup(context: Context, config: AnalyticsNativeConfig) {
+    AnalyticsNativeSdk.setup(context, config)
+  }
+
+  @JvmStatic
+  fun flushNow(context: Context? = null) {
+    AnalyticsNativeSdk.flushNow(context)
+  }
+
+  @JvmStatic
+  fun mark(name: String, atMs: Double? = null) {
+    AnalyticsNativeSdk.mark(name, atMs)
+  }
+
+  @JvmStatic
+  fun measure(name: String, startMark: String, endMark: String? = null): Boolean {
+    return AnalyticsNativeSdk.measure(name, startMark, endMark)
+  }
+
+  @JvmStatic
+  fun recordEntry(entry: PerformanceEntry) {
+    AnalyticsNativeSdk.recordEntry(entry)
+  }
+
+  @JvmStatic
+  fun setRuntimeMetricsProvider(provider: RuntimeMetricsProvider?) {
+    AnalyticsNativeSdk.setRuntimeMetricsProvider(provider)
+  }
+
+  @JvmStatic
+  fun handleEarlyInitialization(context: Context, appStartNanos: Long = System.nanoTime()) {
+    AnalyticsNativeSdk.onEarlyInit(context, appStartNanos)
+  }
+
+  @JvmStatic
+  fun handleDidBecomeActive() {
+    AnalyticsNativeSdk.onAppForeground()
+  }
+
+  @JvmStatic
+  fun handleDidEnterBackground() {
+    AnalyticsNativeSdk.onAppBackground()
+  }
+
+  @JvmStatic
+  fun installAutomaticLifecycleCallbacks(application: Application) {
+    AnalyticsNativeSdk.onEarlyInit(application, System.nanoTime())
+    application.registerActivityLifecycleCallbacks(AutoLifecycleCallbacks)
+  }
+}

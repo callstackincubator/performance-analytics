@@ -1,0 +1,146 @@
+buildscript {
+  ext.MargeloAnalyticsCoreCpp = [
+    kotlinVersion: "2.0.21",
+    minSdkVersion: 24,
+    compileSdkVersion: 36,
+    targetSdkVersion: 36
+  ]
+
+  ext.getExtOrDefault = { prop ->
+    if (rootProject.ext.has(prop)) {
+      return rootProject.ext.get(prop)
+    }
+
+    return MargeloAnalyticsCoreCpp[prop]
+  }
+
+  repositories {
+    google()
+    mavenCentral()
+  }
+
+  dependencies {
+    classpath "com.android.tools.build:gradle:8.7.2"
+    classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:${getExtOrDefault('kotlinVersion')}"
+  }
+}
+
+apply plugin: "com.android.library"
+apply plugin: "maven-publish"
+apply plugin: "signing"
+
+group = "com.margelo.analytics"
+version = (project.findProperty("MARGELO_ANALYTICS_VERSION") ?: "0.1.0").toString()
+
+def nativeArchitectures() {
+  def value = rootProject.getProperties().get("reactNativeArchitectures")
+  return value ? value.split(",") : ["armeabi-v7a", "x86", "x86_64", "arm64-v8a"]
+}
+
+android {
+  namespace "com.margelo.analytics.corecpp"
+
+  compileSdkVersion getExtOrDefault("compileSdkVersion")
+
+  defaultConfig {
+    minSdkVersion getExtOrDefault("minSdkVersion")
+    targetSdkVersion getExtOrDefault("targetSdkVersion")
+
+    externalNativeBuild {
+      cmake {
+        cppFlags "-frtti -fexceptions -Wall -Wextra -fstack-protector-all"
+        arguments "-DANDROID_STL=c++_shared"
+        abiFilters(*nativeArchitectures())
+      }
+    }
+  }
+
+  externalNativeBuild {
+    cmake {
+      path "CMakeLists.txt"
+    }
+  }
+
+  buildFeatures {
+    prefabPublishing true
+  }
+
+  prefab {
+    margeloanalyticscore {
+      headers "logging"
+    }
+  }
+
+  buildTypes {
+    release {
+      minifyEnabled false
+    }
+  }
+
+  publishing {
+    singleVariant("release") {
+      withSourcesJar()
+    }
+  }
+
+  lint {
+    disable "GradleCompatible"
+  }
+}
+
+afterEvaluate {
+  publishing {
+    publications {
+      release(MavenPublication) {
+        from components.release
+        groupId = "com.margelo.analytics"
+        artifactId = "analytics-sdk-core-cpp"
+        version = project.version
+
+        pom {
+          name = "Margelo Analytics Core C++"
+          description = "Shared C++ core (Prefab) for Margelo Analytics SDK packages"
+          url = "https://github.com/hannojg/margelo-analytics-sdk"
+
+          licenses {
+            license {
+              name = "MIT"
+              url = "https://opensource.org/licenses/MIT"
+            }
+          }
+
+          developers {
+            developer {
+              id = "hannojg"
+              name = "Hanno J. Gödecke"
+              email = "hanno@margelo.com"
+            }
+          }
+
+          scm {
+            connection = "scm:git:https://github.com/hannojg/margelo-analytics-sdk.git"
+            developerConnection = "scm:git:ssh://git@github.com/hannojg/margelo-analytics-sdk.git"
+            url = "https://github.com/hannojg/margelo-analytics-sdk"
+          }
+        }
+      }
+    }
+
+    repositories {
+      maven {
+        name = "localBuild"
+        url = uri("${buildDir}/repo")
+      }
+    }
+  }
+}
+
+if (project.hasProperty("SIGNING_KEY") && project.hasProperty("SIGNING_PASSWORD")) {
+  signing {
+    useInMemoryPgpKeys(
+      project.findProperty("SIGNING_KEY"),
+      project.findProperty("SIGNING_PASSWORD")
+    )
+    sign publishing.publications
+  }
+}

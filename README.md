@@ -1,37 +1,48 @@
 # margelo-analytics-sdk
 
-SDK for react-native mobile performance needs
+Performance analytics SDK suite for React Native, native Android, and native iOS apps.
 
-## Installation
+## Monorepo Layout
 
+- `packages/react-native-sdk`: React Native adapter package (`margelo-analytics-sdk`)
+- `packages/android-native-sdk`: Native Android SDK sources (Maven artifact: `com.margelo.analytics:analytics-sdk-android`)
+- `packages/ios-native-sdk`: Native iOS SDK sources (CocoaPod/SPM product: `MargeloAnalyticsNative`, podspec at `packages/ios-native-sdk/MargeloAnalyticsNative.podspec`)
+- `packages/core-cpp`: Shared C++ components (Android Prefab provider: `com.margelo.analytics:analytics-sdk-core-cpp`)
+- `apps/example-react-native`: Example React Native app
+
+## React Native Usage
+
+```ts
+import { PerformanceAnalytics } from 'margelo-analytics-sdk';
+
+PerformanceAnalytics.init({
+  apiToken: 'your-api-token',
+  sampleIntervalMs: 10_000,
+  enableBackgroundSampling: false,
+});
+
+PerformanceAnalytics.flushNow();
+```
+
+## Native APIs (v1)
+
+Android (`MargeloAnalyticsNative`) and iOS (`MargeloAnalyticsNative`) support:
+
+- `setup(...)`
+- `flushNow()`
+- `mark(...)`
+- `measure(...)`
+- `recordEntry(...)`
+
+## Development
 
 ```sh
-npm install margelo-analytics-sdk
+yarn
+yarn example start
+yarn example android
+yarn example ios
 ```
-
-
-## Usage
-
-
-```js
-import { multiply } from 'margelo-analytics-sdk';
-
-// ...
-
-const result = multiply(3, 7);
-```
-
-
-## Contributing
-
-- [Development workflow](CONTRIBUTING.md#development-workflow)
-- [Sending a pull request](CONTRIBUTING.md#sending-a-pull-request)
-- [Code of conduct](CODE_OF_CONDUCT.md)
 
 ## License
 
 MIT
-
----
-
-Made with [create-react-native-library](https://github.com/callstack/react-native-builder-bob)

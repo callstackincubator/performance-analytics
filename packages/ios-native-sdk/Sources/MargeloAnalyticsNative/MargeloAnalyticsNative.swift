@@ -1,0 +1,92 @@
+import Foundation
+
+@objc(MargeloAnalyticsNative)
+public final class MargeloAnalyticsNative: NSObject {
+  @objc public static let shared = MargeloAnalyticsNative()
+
+  private override init() {}
+
+  @objc(setupWithApiToken:sampleIntervalMs:enableBackgroundSampling:)
+  public func setup(apiToken: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool) {
+    AnalyticsSDK.shared.setup(
+      apiToken: apiToken,
+      sampleIntervalMs: sampleIntervalMs,
+      enableBackgroundSampling: enableBackgroundSampling
+    )
+  }
+
+  @objc(flushNow)
+  public func flushNow() {
+    AnalyticsSDK.shared.flushNow()
+  }
+
+  @objc(mark:atMs:)
+  public func mark(_ name: String, atMs: NSNumber? = nil) {
+    if let atMs {
+      ManualPerformanceEntries.shared.mark(name: name, atMs: atMs.doubleValue)
+    } else {
+      ManualPerformanceEntries.shared.mark(name: name)
+    }
+  }
+
+  @objc(measure:startMark:endMark:)
+  public func measure(_ name: String, startMark: String, endMark: String?) -> Bool {
+    return ManualPerformanceEntries.shared.measure(name: name, startMark: startMark, endMark: endMark)
+  }
+
+  @objc(recordEntry:)
+  public func recordEntry(_ entry: MargeloAnalyticsPerformanceEntry) {
+    ManualPerformanceEntries.shared.record(entry: entry)
+  }
+
+  @objc(recordEntryWithName:entryType:startTimeMs:durationMs:metrics:dimensions:)
+  public func recordEntry(
+    name: String,
+    entryType: String,
+    startTimeMs: Double,
+    durationMs: Double,
+    metrics: [String: NSNumber],
+    dimensions: [String: String]
+  ) {
+    ManualPerformanceEntries.shared.record(
+      entry: MargeloAnalyticsPerformanceEntry(
+        name: name,
+        entryType: entryType,
+        startTimeMs: startTimeMs,
+        durationMs: durationMs,
+        metrics: metrics,
+        dimensions: dimensions
+      )
+    )
+  }
+
+  @objc(setRuntimeMetricsProvider:)
+  public func setRuntimeMetricsProvider(_ provider: MargeloAnalyticsRuntimeMetricsProvider?) {
+    AnalyticsSDK.shared.setRuntimeMetricsProvider(provider)
+  }
+
+  @objc(startAutomaticLifecycleTracking)
+  public func startAutomaticLifecycleTracking() {
+    AnalyticsSDK.shared.startAutomaticLifecycleTracking()
+  }
+
+  @objc(stopAutomaticLifecycleTracking)
+  public func stopAutomaticLifecycleTracking() {
+    AnalyticsSDK.shared.stopAutomaticLifecycleTracking()
+  }
+
+  @objc(handleEarlyInitialization)
+  public func handleEarlyInitialization() {
+    AnalyticsSDK.shared.handleEarlyInitialization()
+  }
+
+  @objc(handleDidBecomeActive)
+  public func handleDidBecomeActive() {
+    AnalyticsSDK.shared.handleDidBecomeActive()
+  }
+
+  @objc(handleDidEnterBackground)
+  public func handleDidEnterBackground() {
+    AnalyticsSDK.shared.handleDidEnterBackground()
+  }
+}

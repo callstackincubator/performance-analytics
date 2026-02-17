@@ -1,0 +1,44 @@
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@protocol MargeloAnalyticsNativeRuntimeMetricsProvider <NSObject>
+
+- (void)getJSHeapInfoAsync:(void (^)(NSDictionary<NSString *, NSNumber *> *heapInfo))callback;
+- (NSArray<NSDictionary<NSString *, id> *> *)drainPerformanceEntries;
+- (NSDictionary<NSString *, NSNumber *> *)getStartupTiming;
+
+@end
+
+@interface MargeloAnalyticsNativeObjC : NSObject
+
++ (instancetype)shared;
+
+- (void)setupWithApiToken:(NSString *)apiToken
+         sampleIntervalMs:(double)sampleIntervalMs
+ enableBackgroundSampling:(BOOL)enableBackgroundSampling;
+
+- (void)flushNow;
+
+- (void)mark:(NSString *)name atMs:(NSNumber * _Nullable)atMs;
+
+- (BOOL)measure:(NSString *)name
+      startMark:(NSString *)startMark
+        endMark:(NSString * _Nullable)endMark;
+
+- (void)recordEntryWithName:(NSString *)name
+                  entryType:(NSString *)entryType
+                startTimeMs:(double)startTimeMs
+                 durationMs:(double)durationMs
+                    metrics:(NSDictionary<NSString *, NSNumber *> *)metrics
+                 dimensions:(NSDictionary<NSString *, NSString *> *)dimensions;
+
+- (void)setRuntimeMetricsProvider:(id<MargeloAnalyticsNativeRuntimeMetricsProvider> _Nullable)provider;
+
+- (void)startAutomaticLifecycleTracking;
+
+- (void)stopAutomaticLifecycleTracking;
+
+@end
+
+NS_ASSUME_NONNULL_END

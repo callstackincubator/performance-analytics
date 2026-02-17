@@ -1,0 +1,170 @@
+buildscript {
+  ext.MargeloAnalyticsNative = [
+    kotlinVersion: "2.0.21",
+    minSdkVersion: 24,
+    compileSdkVersion: 36,
+    targetSdkVersion: 36
+  ]
+
+  ext.getExtOrDefault = { prop ->
+    if (rootProject.ext.has(prop)) {
+      return rootProject.ext.get(prop)
+    }
+
+    return MargeloAnalyticsNative[prop]
+  }
+
+  repositories {
+    google()
+    mavenCentral()
+  }
+
+  dependencies {
+    classpath "com.android.tools.build:gradle:8.7.2"
+    classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:${getExtOrDefault('kotlinVersion')}"
+  }
+}
+
+apply plugin: "com.android.library"
+apply plugin: "kotlin-android"
+apply plugin: "maven-publish"
+apply plugin: "signing"
+
+def analyticsLoggingEnabled = (project.findProperty("margeloAnalyticsSdkEnableLogging") ?: "false")
+  .toString()
+  .toBoolean()
+
+def coreCppVersion = (project.findProperty("margeloAnalyticsCoreCppVersion") ?: "0.1.0").toString()
+
+def nativeArchitectures() {
+  def value = rootProject.getProperties().get("reactNativeArchitectures")
+  return value ? value.split(",") : ["armeabi-v7a", "x86", "x86_64", "arm64-v8a"]
+}
+
+group = "com.margelo.analytics"
+version = (project.findProperty("MARGELO_ANALYTICS_VERSION") ?: "0.1.0").toString()
+
+android {
+  namespace "com.margelo.analytics.nativecore"
+
+  compileSdkVersion getExtOrDefault("compileSdkVersion")
+
+  defaultConfig {
+    minSdkVersion getExtOrDefault("minSdkVersion")
+    targetSdkVersion getExtOrDefault("targetSdkVersion")
+    buildConfigField(
+      "boolean",
+      "ANALYTICS_LOGGING_ENABLED",
+      analyticsLoggingEnabled ? "true" : "false"
+    )
+
+    externalNativeBuild {
+      cmake {
+        cppFlags "-frtti -fexceptions -Wall -Wextra -fstack-protector-all"
+        arguments "-DANDROID_STL=c++_shared"
+        abiFilters(*nativeArchitectures())
+      }
+    }
+
+    consumerProguardFiles "consumer-rules.pro"
+  }
+
+  externalNativeBuild {
+    cmake {
+      path "CMakeLists.txt"
+    }
+  }
+
+  buildFeatures {
+    buildConfig true
+    prefab true
+  }
+
+  buildTypes {
+    release {
+      minifyEnabled false
+    }
+  }
+
+  publishing {
+    singleVariant("release") {
+      withSourcesJar()
+    }
+  }
+
+  lint {
+    disable "GradleCompatible"
+  }
+
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_1_8
+    targetCompatibility JavaVersion.VERSION_1_8
+  }
+}
+
+dependencies {
+  implementation "androidx.work:work-runtime-ktx:2.10.0"
+
+  if (findProject(":analytics-sdk-core-cpp-local") != null) {
+    implementation project(":analytics-sdk-core-cpp-local")
+  } else {
+    implementation "com.margelo.analytics:analytics-sdk-core-cpp:${coreCppVersion}"
+  }
+}
+
+afterEvaluate {
+  publishing {
+    publications {
+      release(MavenPublication) {
+        from components.release
+        groupId = "com.margelo.analytics"
+        artifactId = "analytics-sdk-android"
+        version = project.version
+
+        pom {
+          name = "Margelo Analytics Native Android"
+          description = "Native Android performance analytics SDK for Margelo Analytics"
+          url = "https://github.com/hannojg/margelo-analytics-sdk"
+
+          licenses {
+            license {
+              name = "MIT"
+              url = "https://opensource.org/licenses/MIT"
+            }
+          }
+
+          developers {
+            developer {
+              id = "hannojg"
+              name = "Hanno J. Gödecke"
+              email = "hanno@margelo.com"
+            }
+          }
+
+          scm {
+            connection = "scm:git:https://github.com/hannojg/margelo-analytics-sdk.git"
+            developerConnection = "scm:git:ssh://git@github.com/hannojg/margelo-analytics-sdk.git"
+            url = "https://github.com/hannojg/margelo-analytics-sdk"
+          }
+        }
+      }
+    }
+
+    repositories {
+      maven {
+        name = "localBuild"
+        url = uri("${buildDir}/repo")
+      }
+    }
+  }
+}
+
+if (project.hasProperty("SIGNING_KEY") && project.hasProperty("SIGNING_PASSWORD")) {
+  signing {
+    useInMemoryPgpKeys(
+      project.findProperty("SIGNING_KEY"),
+      project.findProperty("SIGNING_PASSWORD")
+    )
+    sign publishing.publications
+  }
+}

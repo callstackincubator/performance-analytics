@@ -1,0 +1,130 @@
+#import "MargeloAnalyticsNativeObjC.h"
+
+#if __has_include("MargeloAnalyticsNative-Swift.h")
+#import "MargeloAnalyticsNative-Swift.h"
+#elif __has_include(<MargeloAnalyticsNative/MargeloAnalyticsNative-Swift.h>)
+#import <MargeloAnalyticsNative/MargeloAnalyticsNative-Swift.h>
+#else
+#error "MargeloAnalyticsNative-Swift.h not found"
+#endif
+
+@interface MargeloAnalyticsRuntimeMetricsProviderAdapter : NSObject <MargeloAnalyticsRuntimeMetricsProvider>
+
+@property(nonatomic, strong) id<MargeloAnalyticsNativeRuntimeMetricsProvider> provider;
+
+- (instancetype)initWithProvider:(id<MargeloAnalyticsNativeRuntimeMetricsProvider>)provider;
+
+@end
+
+@implementation MargeloAnalyticsRuntimeMetricsProviderAdapter
+
+- (instancetype)initWithProvider:(id<MargeloAnalyticsNativeRuntimeMetricsProvider>)provider
+{
+  self = [super init];
+  if (self != nil) {
+    _provider = provider;
+  }
+  return self;
+}
+
+- (void)getJSHeapInfoAsync:(void (^)(NSDictionary<NSString *, NSNumber *> *))callback
+{
+  [self.provider getJSHeapInfoAsync:callback];
+}
+
+- (NSArray<NSDictionary<NSString *, id> *> *)drainPerformanceEntries
+{
+  return [self.provider drainPerformanceEntries];
+}
+
+- (NSDictionary<NSString *, NSNumber *> *)getStartupTiming
+{
+  return [self.provider getStartupTiming];
+}
+
+@end
+
+@interface MargeloAnalyticsNativeObjC ()
+
+@property(nonatomic, strong, nullable)
+    MargeloAnalyticsRuntimeMetricsProviderAdapter *runtimeProviderAdapter;
+
+@end
+
+@implementation MargeloAnalyticsNativeObjC
+
++ (instancetype)shared
+{
+  static MargeloAnalyticsNativeObjC *sharedInstance = nil;
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    sharedInstance = [[MargeloAnalyticsNativeObjC alloc] init];
+  });
+  return sharedInstance;
+}
+
+- (void)setupWithApiToken:(NSString *)apiToken
+         sampleIntervalMs:(double)sampleIntervalMs
+ enableBackgroundSampling:(BOOL)enableBackgroundSampling
+{
+  [[MargeloAnalyticsNative shared] setupWithApiToken:apiToken
+                                    sampleIntervalMs:sampleIntervalMs
+                            enableBackgroundSampling:enableBackgroundSampling];
+}
+
+- (void)flushNow
+{
+  [[MargeloAnalyticsNative shared] flushNow];
+}
+
+- (void)mark:(NSString *)name atMs:(NSNumber * _Nullable)atMs
+{
+  [[MargeloAnalyticsNative shared] mark:name atMs:atMs];
+}
+
+- (BOOL)measure:(NSString *)name
+      startMark:(NSString *)startMark
+        endMark:(NSString * _Nullable)endMark
+{
+  return [[MargeloAnalyticsNative shared] measure:name startMark:startMark endMark:endMark];
+}
+
+- (void)recordEntryWithName:(NSString *)name
+                  entryType:(NSString *)entryType
+                startTimeMs:(double)startTimeMs
+                 durationMs:(double)durationMs
+                    metrics:(NSDictionary<NSString *, NSNumber *> *)metrics
+                 dimensions:(NSDictionary<NSString *, NSString *> *)dimensions
+{
+  [[MargeloAnalyticsNative shared] recordEntryWithName:name
+                                             entryType:entryType
+                                           startTimeMs:startTimeMs
+                                            durationMs:durationMs
+                                               metrics:metrics
+                                            dimensions:dimensions];
+}
+
+- (void)setRuntimeMetricsProvider:(id<MargeloAnalyticsNativeRuntimeMetricsProvider> _Nullable)provider
+{
+  if (provider == nil) {
+    self.runtimeProviderAdapter = nil;
+    [[MargeloAnalyticsNative shared] setRuntimeMetricsProvider:nil];
+    return;
+  }
+
+  self.runtimeProviderAdapter =
+      [[MargeloAnalyticsRuntimeMetricsProviderAdapter alloc] initWithProvider:provider];
+  [[MargeloAnalyticsNative shared] setRuntimeMetricsProvider:self.runtimeProviderAdapter];
+}
+
+- (void)startAutomaticLifecycleTracking
+{
+  [[MargeloAnalyticsNative shared] startAutomaticLifecycleTracking];
+}
+
+- (void)stopAutomaticLifecycleTracking
+{
+  [[MargeloAnalyticsNative shared] stopAutomaticLifecycleTracking];
+}
+
+@end

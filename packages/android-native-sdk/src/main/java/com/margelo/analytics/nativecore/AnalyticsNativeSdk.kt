@@ -1,0 +1,332 @@
+package com.margelo.analytics.nativecore
+
+import android.content.Context
+import org.json.JSONObject
+import java.lang.ref.WeakReference
+import java.util.UUID
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
+
+object AnalyticsNativeSdk {
+  private const val DEFAULT_SAMPLE_INTERVAL_MS = 10_000L
+  private const val MIN_SAMPLE_INTERVAL_MS = 1_000L
+
+  private val lock = Any()
+  private var appContextRef: WeakReference<Context>? = null
+  private var dataStore: DataStore? = null
+  private var scheduler: ScheduledExecutorService? = null
+  private val flushCallbackExecutor: Executor = Executors.newSingleThreadExecutor { runnable ->
+    Thread(runnable, "MargeloAnalyticsFlush")
+  }
+
+  @Volatile
+  private var runtimeMetricsProvider: RuntimeMetricsProvider = NoopRuntimeMetricsProvider
+
+  private var appStartNanos: Long = 0L
+  private var apiToken: String? = null
+  private var sampleIntervalMs: Long = DEFAULT_SAMPLE_INTERVAL_MS
+  private var enableBackgroundSampling: Boolean = false
+  private var inForeground: Boolean = false
+
+  private var sessionId: String? = null
+  private var deviceInfo: JSONObject? = null
+  private var didRecordStartupTiming: Boolean = false
+
+  fun setRuntimeMetricsProvider(provider: RuntimeMetricsProvider?) {
+    runtimeMetricsProvider = provider ?: NoopRuntimeMetricsProvider
+  }
+
+  fun setup(context: Context, config: AnalyticsNativeConfig) {
+    setup(
+      context = context,
+      apiToken = config.apiToken,
+      sampleIntervalMs = config.sampleIntervalMs,
+      enableBackgroundSampling = config.enableBackgroundSampling
+    )
+  }
+
+  fun setup(
+    context: Context,
+    apiToken: String,
+    sampleIntervalMs: Long,
+    enableBackgroundSampling: Boolean
+  ) {
+    synchronized(lock) {
+      val appContext = context.applicationContext
+      appContextRef = WeakReference(appContext)
+      this.apiToken = apiToken
+      this.sampleIntervalMs = sampleIntervalMs.coerceAtLeast(MIN_SAMPLE_INTERVAL_MS)
+      this.enableBackgroundSampling = enableBackgroundSampling
+      if (dataStore == null) {
+        dataStore = DataStore(appContext.filesDir)
+      }
+      if (sessionId == null) {
+        sessionId = UUID.randomUUID().toString()
+      }
+      val movedSessions = dataStore?.promoteStaleCurrentSessions(sessionId) ?: 0
+      AnalyticsLogger.i(
+        "Setup received. sampleIntervalMs=${this.sampleIntervalMs} backgroundSampling=$enableBackgroundSampling " +
+          "tokenPresent=${apiToken.isNotBlank()} promoted=$movedSessions"
+      )
+      val hasPendingPayloads = dataStore?.pendingPayloadFiles()?.isNotEmpty() == true
+      if (hasPendingPayloads) {
+        AnalyticsLogger.i("Pending payloads detected during setup. Scheduling upload.")
+        BackgroundTransport.schedule(appContext, this.apiToken)
+        flushCallbackExecutor.execute {
+          val uploadResult = uploadPending(appContext)
+          AnalyticsLogger.i("Setup-triggered uploadPending result=$uploadResult")
+        }
+      }
+
+      if (inForeground) {
+        ensureSessionLocked()
+        startSamplingLocked()
+      }
+    }
+  }
+
+  fun flushNow(context: Context? = null) {
+    AnalyticsLogger.i("flushNow() requested.")
+    synchronized(lock) {
+      context?.applicationContext?.let { appContextRef = WeakReference(it) }
+      if (context != null && dataStore == null) {
+        dataStore = DataStore(context.applicationContext.filesDir)
+      }
+      if (!apiToken.isNullOrBlank()) {
+        ensureSessionLocked()
+        val callbackExecutor = scheduler ?: flushCallbackExecutor
+        collectAndBufferSampleLocked(callbackExecutor) {
+          synchronized(lock) {
+            flushToDiskLocked()
+          }
+          val uploadResult = uploadPending(context ?: appContextRef?.get())
+          AnalyticsLogger.i("flushNow() uploadPending result=$uploadResult")
+        }
+      } else {
+        AnalyticsLogger.w("flushNow() skipped: setup() has not provided an API token yet.")
+      }
+    }
+  }
+
+  fun mark(name: String, atMs: Double? = null) {
+    ManualPerformanceEntries.mark(name, atMs ?: System.currentTimeMillis().toDouble())
+  }
+
+  fun measure(name: String, startMark: String, endMark: String? = null): Boolean {
+    return ManualPerformanceEntries.measure(name, startMark, endMark)
+  }
+
+  fun recordEntry(entry: PerformanceEntry) {
+    ManualPerformanceEntries.record(entry)
+  }
+
+  fun onEarlyInit(context: Context, appStartNanos: Long) {
+    synchronized(lock) {
+      val appContext = context.applicationContext
+      appContextRef = WeakReference(appContext)
+      this.appStartNanos = appStartNanos
+      if (dataStore == null) {
+        dataStore = DataStore(appContext.filesDir)
+      }
+      if (sessionId == null) {
+        sessionId = UUID.randomUUID().toString()
+      }
+      val movedSessions = dataStore?.promoteStaleCurrentSessions(sessionId) ?: 0
+      AnalyticsLogger.i(
+        "Early init complete. sessionId=$sessionId appStartNanos=$appStartNanos promoted=$movedSessions"
+      )
+    }
+  }
+
+  fun onAppForeground() {
+    synchronized(lock) {
+      inForeground = true
+      AnalyticsLogger.d("App entered foreground.")
+      if (!apiToken.isNullOrBlank()) {
+        ensureSessionLocked()
+        startSamplingLocked()
+      } else {
+        AnalyticsLogger.d("Foreground ignored: setup() not called yet.")
+      }
+    }
+  }
+
+  fun onAppBackground() {
+    synchronized(lock) {
+      inForeground = false
+      AnalyticsLogger.d("App entered background.")
+      if (!enableBackgroundSampling) {
+        stopSamplingLocked()
+      }
+      drainPerformanceEntriesLocked()
+      flushToDiskLocked()
+      appContextRef?.get()?.let { BackgroundTransport.schedule(it, apiToken) }
+    }
+  }
+
+  fun uploadPending(context: Context?): Boolean {
+    AnalyticsLogger.d("uploadPending() called.")
+    val localStore = synchronized(lock) {
+      if (dataStore == null && context != null) {
+        dataStore = DataStore(context.applicationContext.filesDir)
+      }
+      dataStore
+    } ?: return false
+
+    val result = BackgroundTransport.uploadPending(localStore, apiToken)
+    AnalyticsLogger.i("uploadPending() finished result=$result")
+    return result
+  }
+
+  private fun ensureSessionLocked() {
+    if (sessionId == null) {
+      sessionId = UUID.randomUUID().toString()
+      didRecordStartupTiming = false
+      AnalyticsLogger.i("Created sessionId=$sessionId")
+    }
+
+    if (deviceInfo == null) {
+      val currentContext = appContextRef?.get() ?: return
+      deviceInfo = DeviceInfo.collect(currentContext).apply {
+        put("appStartNanos", appStartNanos)
+      }
+      AnalyticsLogger.d("Device info captured for sessionId=$sessionId")
+    }
+
+    recordStartupTimingIfNeededLocked()
+  }
+
+  private fun startSamplingLocked() {
+    if (scheduler != null) {
+      return
+    }
+
+    scheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
+      Thread(runnable, "MargeloAnalyticsSampler")
+    }.also { executor ->
+      executor.scheduleWithFixedDelay(
+        { synchronized(lock) { collectAndBufferSampleLocked(executor) } },
+        0L,
+        sampleIntervalMs,
+        TimeUnit.MILLISECONDS
+      )
+    }
+    AnalyticsLogger.i("Sampling started with intervalMs=$sampleIntervalMs")
+  }
+
+  private fun stopSamplingLocked() {
+    scheduler?.shutdownNow()
+    scheduler = null
+    AnalyticsLogger.i("Sampling stopped.")
+  }
+
+  private fun collectAndBufferSampleLocked(
+    callbackExecutor: Executor,
+    onComplete: (() -> Unit)? = null
+  ) {
+    if (appContextRef?.get() == null || dataStore == null) {
+      onComplete?.invoke()
+      return
+    }
+
+    runtimeMetricsProvider.getHeapInfoAsync(
+      executor = callbackExecutor,
+      callback = HeapMetricsCallback { jsHeapMetrics ->
+        synchronized(lock) {
+          val currentContext = appContextRef?.get()
+          val currentDataStore = dataStore
+          if (currentContext != null && currentDataStore != null) {
+            val timestamp = System.currentTimeMillis()
+            val memoryMetrics = MetricsCollector.collectMemory(currentContext).toMutableMap()
+            memoryMetrics.putAll(jsHeapMetrics)
+            val cpuMetrics = MetricsCollector.collectCpu()
+            val samples = mutableListOf(
+              MetricSample("memory", timestamp, memoryMetrics),
+              MetricSample("cpu", timestamp, cpuMetrics)
+            )
+            val runtimePerformanceSamples = runtimeMetricsProvider.drainPerformanceSamples(timestamp)
+            if (runtimePerformanceSamples.isNotEmpty()) {
+              samples.addAll(runtimePerformanceSamples)
+            }
+            val manualPerformanceSamples = ManualPerformanceEntries.drainAsSamples(timestamp)
+            if (manualPerformanceSamples.isNotEmpty()) {
+              samples.addAll(manualPerformanceSamples)
+            }
+            currentDataStore.addSamples(samples)
+            if (!inForeground && !enableBackgroundSampling) {
+              flushToDiskLocked()
+            }
+            AnalyticsLogger.d(
+              "Collected ${samples.size} samples at ts=$timestamp for sessionId=$sessionId " +
+                "(runtimePerformance=${runtimePerformanceSamples.size}, manualPerformance=${manualPerformanceSamples.size})"
+            )
+          } else {
+            AnalyticsLogger.w("Skipping sample storage: context or DataStore unavailable.")
+          }
+        }
+        onComplete?.invoke()
+      }
+    )
+  }
+
+  private fun flushToDiskLocked() {
+    val currentSessionId = sessionId ?: return
+    val currentDeviceInfo = deviceInfo ?: return
+    val currentDataStore = dataStore ?: return
+    val file = currentDataStore.flushCurrentSessionToDisk(currentSessionId, currentDeviceInfo)
+    if (file != null) {
+      AnalyticsLogger.d("Session flush complete: ${file.absolutePath}")
+    } else {
+      AnalyticsLogger.d("Session flush skipped: no buffered samples.")
+    }
+  }
+
+  private fun recordStartupTimingIfNeededLocked() {
+    if (didRecordStartupTiming) {
+      return
+    }
+    val currentDataStore = dataStore ?: return
+    didRecordStartupTiming = true
+
+    val startupTimingMetrics = runtimeMetricsProvider.startupTimingMetrics()
+    if (startupTimingMetrics.isEmpty()) {
+      return
+    }
+
+    currentDataStore.addSamples(
+      listOf(
+        MetricSample(
+          type = "startup",
+          timestamp = System.currentTimeMillis(),
+          metrics = startupTimingMetrics
+        )
+      )
+    )
+    AnalyticsLogger.d("Captured startup timing metrics (${startupTimingMetrics.size} keys).")
+  }
+
+  private fun drainPerformanceEntriesLocked() {
+    val currentDataStore = dataStore ?: return
+    val timestamp = System.currentTimeMillis()
+
+    val runtimePerformanceSamples = runtimeMetricsProvider.drainPerformanceSamples(timestamp)
+    val manualPerformanceSamples = ManualPerformanceEntries.drainAsSamples(timestamp)
+
+    val allPerformanceSamples = mutableListOf<MetricSample>().apply {
+      addAll(runtimePerformanceSamples)
+      addAll(manualPerformanceSamples)
+    }
+
+    if (allPerformanceSamples.isEmpty()) {
+      return
+    }
+
+    currentDataStore.addSamples(allPerformanceSamples)
+    AnalyticsLogger.d(
+      "Buffered ${allPerformanceSamples.size} performance entries at ts=$timestamp " +
+        "(runtime=${runtimePerformanceSamples.size}, manual=${manualPerformanceSamples.size})"
+    )
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "@margelo/analytics-sdk-ios-native",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Native iOS SDK package sources for Margelo Analytics",
+  "scripts": {
+    "build:spm": "swift build",
+    "lint:pod": "pod lib lint MargeloAnalyticsNative.podspec --allow-warnings"
+  }
+}

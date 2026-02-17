@@ -1,0 +1,92 @@
+import Foundation
+
+@objcMembers
+public final class MargeloAnalyticsPerformanceEntry: NSObject {
+  public let name: String
+  public let entryType: String
+  public let startTimeMs: Double
+  public let durationMs: Double
+  public let metrics: [String: NSNumber]
+  public let dimensions: [String: String]
+
+  public init(
+    name: String,
+    entryType: String,
+    startTimeMs: Double,
+    durationMs: Double,
+    metrics: [String: NSNumber] = [:],
+    dimensions: [String: String] = [:]
+  ) {
+    self.name = name
+    self.entryType = entryType
+    self.startTimeMs = startTimeMs
+    self.durationMs = durationMs
+    self.metrics = metrics
+    self.dimensions = dimensions
+  }
+}
+
+final class ManualPerformanceEntries {
+  static let shared = ManualPerformanceEntries()
+
+  private let lock = NSLock()
+  private var marks: [String: Double] = [:]
+  private var entries: [MargeloAnalyticsPerformanceEntry] = []
+
+  private init() {}
+
+  func mark(name: String, atMs: Double = Date().timeIntervalSince1970 * 1000) {
+    lock.lock()
+    marks[name] = atMs
+    lock.unlock()
+  }
+
+  func measure(name: String, startMark: String, endMark: String?) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+
+    guard let start = marks[startMark] else {
+      return false
+    }
+
+    let end: Double
+    if let endMark, !endMark.isEmpty {
+      guard let markedEnd = marks[endMark] else {
+        return false
+      }
+      end = markedEnd
+    } else {
+      end = Date().timeIntervalSince1970 * 1000
+    }
+
+    entries.append(
+      MargeloAnalyticsPerformanceEntry(
+        name: name,
+        entryType: "measure",
+        startTimeMs: start,
+        durationMs: max(0, end - start)
+      )
+    )
+
+    return true
+  }
+
+  func record(entry: MargeloAnalyticsPerformanceEntry) {
+    lock.lock()
+    entries.append(entry)
+    lock.unlock()
+  }
+
+  func drainEntries() -> [MargeloAnalyticsPerformanceEntry] {
+    lock.lock()
+    defer { lock.unlock() }
+
+    if entries.isEmpty {
+      return []
+    }
+
+    let snapshot = entries
+    entries.removeAll()
+    return snapshot
+  }
+}

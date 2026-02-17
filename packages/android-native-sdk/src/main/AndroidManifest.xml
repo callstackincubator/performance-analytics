@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <provider
+      android:name="com.margelo.analytics.nativecore.AnalyticsInitProvider"
+      android:authorities="${applicationId}.margelo-analytics-native-init"
+      android:exported="false"
+      android:initOrder="100" />
+  </application>
+</manifest>
