@@ -4,13 +4,7 @@
 
 #if MARGELO_ANALYTICS_SDK_HAS_RN_PERFORMANCE_TIMELINE
 #include <react/performance/timeline/PerformanceEntry.h>
-namespace facebook::react {
-class PerformanceEntryReporter {
- public:
-  static std::shared_ptr<PerformanceEntryReporter>& getInstance();
-  PerformanceObserverRegistry& getObserverRegistry();
-};
-} // namespace facebook::react
+#include <react/performance/timeline/PerformanceEntryReporter.h>
 #endif
 
 #include <string>

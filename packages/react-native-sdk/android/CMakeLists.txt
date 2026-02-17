@@ -1,6 +1,9 @@
 project(margeloanalyticssdk)
 cmake_minimum_required(VERSION 3.9.0)
 
+include("${REACT_NATIVE_DIR}/ReactAndroid/cmake-utils/folly-flags.cmake")
+add_compile_options(${folly_FLAGS})
+
 set(CMAKE_VERBOSE_MAKEFILE ON)
 set(CMAKE_CXX_STANDARD 20)
 
@@ -26,7 +29,10 @@ add_library(
 )
 
 if(NOT DEFINED MARGELO_ANALYTICS_SDK_REACT_NATIVE_MINOR_VERSION)
+  MESSAGE("MARGELO_ANALYTICS_SDK_REACT_NATIVE_MINOR_VERSION not defined, defaulting to 0")
   set(MARGELO_ANALYTICS_SDK_REACT_NATIVE_MINOR_VERSION 0)
+else()
+  MESSAGE("MARGELO_ANALYTICS_SDK_REACT_NATIVE_MINOR_VERSION defined as ${MARGELO_ANALYTICS_SDK_REACT_NATIVE_MINOR_VERSION}")
 endif()
 
 target_compile_definitions(
@@ -34,6 +40,10 @@ target_compile_definitions(
   PRIVATE
   MARGELO_ANALYTICS_SDK_REACT_NATIVE_MINOR_VERSION=${MARGELO_ANALYTICS_SDK_REACT_NATIVE_MINOR_VERSION}
 )
+
+include(
+    "${REACT_NATIVE_DIR}/ReactCommon/cmake-utils/react-native-flags.cmake")
+target_compile_reactnative_options(margeloanalyticssdk PUBLIC)
 
 # Ensure ELF LOAD segments are 16 KB aligned for Android 15+ requirements.
 if(CMAKE_SYSTEM_NAME STREQUAL "Android")
@@ -74,15 +84,7 @@ target_link_libraries(
   ReactAndroid::jsi
 )
 
-if(ReactAndroid_VERSION_MINOR GREATER_EQUAL 76)
-  target_link_libraries(
+target_link_libraries(
     margeloanalyticssdk
     ReactAndroid::reactnative
   )
-else()
-  target_link_libraries(
-    margeloanalyticssdk
-    ReactAndroid::react_nativemodule_core
-    ReactAndroid::turbomodulejsijni
-  )
-endif()
