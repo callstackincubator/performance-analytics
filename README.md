@@ -22,6 +22,7 @@ PerformanceAnalytics.init({
 });
 
 PerformanceAnalytics.flushNow();
+const files = await PerformanceAnalytics.readStoredPayloadFilesForDebug();
 ```
 
 ## Native APIs (v1)
@@ -30,6 +31,7 @@ Android (`MargeloAnalyticsNative`) and iOS (`MargeloAnalyticsNative`) support:
 
 - `setup(...)`
 - `flushNow()`
+- `readStoredPayloadFilesForDebug()` (debug helper: returns `current` and `pending` JSON files)
 - `mark(...)`
 - `measure(...)`
 - `recordEntry(...)`

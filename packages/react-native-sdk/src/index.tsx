@@ -1,5 +1,5 @@
 import MargeloAnalyticsSdk from './NativeMargeloAnalyticsSdk';
-import type { AnalyticsConfig } from './types';
+import type { AnalyticsConfig, DebugStoredPayloadFiles } from './types';
 
 const DEFAULT_SAMPLE_INTERVAL_MS = 10_000;
 const DEFAULT_ENABLE_BACKGROUND_SAMPLING = false;
@@ -21,9 +21,13 @@ export const PerformanceAnalytics = {
   flushNow(): void {
     MargeloAnalyticsSdk.flushNow();
   },
+
+  readStoredPayloadFilesForDebug(): Promise<DebugStoredPayloadFiles> {
+    return MargeloAnalyticsSdk.readStoredPayloadFilesForDebug();
+  },
 };
 
-export type { AnalyticsConfig } from './types';
+export type { AnalyticsConfig, DebugPayloadFile, DebugStoredPayloadFiles } from './types';
 export { reactNavigationIntegration } from './integrations/reactNavigationIntegration';
 export type {
   ReactNavigationIntegration,

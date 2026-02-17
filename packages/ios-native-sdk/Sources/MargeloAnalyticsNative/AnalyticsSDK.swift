@@ -130,6 +130,12 @@ final class AnalyticsSDK: NSObject {
     }
   }
 
+  func readStoredPayloadFilesForDebug(completion: @escaping ([String: [[String: String]]]) -> Void) {
+    queue.async {
+      completion(self.dataStore.readStoredPayloadFilesForDebug())
+    }
+  }
+
   private func handleEarlyInitializationLocked() {
     if self.appStartEpochMs == 0 {
       self.appStartEpochMs = Int64(Date().timeIntervalSince1970 * 1000)

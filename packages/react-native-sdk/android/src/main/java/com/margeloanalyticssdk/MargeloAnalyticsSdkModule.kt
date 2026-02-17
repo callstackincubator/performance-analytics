@@ -3,10 +3,14 @@ package com.margeloanalyticssdk
 import androidx.annotation.Keep
 import com.facebook.jni.HybridData
 import com.facebook.proguard.annotations.DoNotStrip
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.WritableArray
 import com.facebook.react.common.annotations.FrameworkAPI
 import com.facebook.react.turbomodule.core.CallInvokerHolderImpl
 import com.margelo.analytics.nativecore.AnalyticsNativeConfig
+import com.margelo.analytics.nativecore.DebugPayloadFile
 import com.margelo.analytics.nativecore.AnalyticsNativeSdk
 
 @DoNotStrip
@@ -62,6 +66,32 @@ class MargeloAnalyticsSdkModule(reactContext: ReactApplicationContext) :
 
   override fun flushNow() {
     AnalyticsNativeSdk.flushNow(reactApplicationContext)
+  }
+
+  override fun readStoredPayloadFilesForDebug(promise: Promise) {
+    try {
+      val files = AnalyticsNativeSdk.readStoredPayloadFilesForDebug(reactApplicationContext)
+      val result = Arguments.createMap().apply {
+        putArray("current", toWritableArray(files.current))
+        putArray("pending", toWritableArray(files.pending))
+      }
+      promise.resolve(result)
+    } catch (error: Throwable) {
+      promise.reject("debug_read_failed", "Failed to read stored payload files for debug.", error)
+    }
+  }
+
+  private fun toWritableArray(files: List<DebugPayloadFile>): WritableArray {
+    return Arguments.createArray().apply {
+      files.forEach { file ->
+        pushMap(
+          Arguments.createMap().apply {
+            putString("fileName", file.fileName)
+            putString("content", file.content)
+          }
+        )
+      }
+    }
   }
 
   private external fun initHybrid(): HybridData

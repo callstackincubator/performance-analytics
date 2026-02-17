@@ -229,6 +229,23 @@ enableBackgroundSampling:(BOOL)enableBackgroundSampling
 #endif
 }
 
+- (void)readStoredPayloadFilesForDebug:(RCTPromiseResolveBlock)resolve
+                                reject:(RCTPromiseRejectBlock)reject
+{
+  (void)reject;
+#if HAS_ANALYTICS_NATIVE
+  [[MargeloAnalyticsNativeObjC shared]
+      readStoredPayloadFilesForDebugWithCompletion:^(NSDictionary<NSString *, NSArray<NSDictionary<NSString *, NSString *> *> *> *files) {
+        resolve(files);
+      }];
+#else
+  resolve(@{
+    @"current": @[],
+    @"pending": @[]
+  });
+#endif
+}
+
 - (std::shared_ptr<facebook::react::TurboModule>)getTurboModule:
     (const facebook::react::ObjCTurboModule::InitParams &)params
 {

@@ -13,6 +13,16 @@ data class MetricSample(
   val attributes: Map<String, Any?> = emptyMap()
 )
 
+data class DebugPayloadFile(
+  val fileName: String,
+  val content: String
+)
+
+data class DebugStoredPayloadFiles(
+  val current: List<DebugPayloadFile>,
+  val pending: List<DebugPayloadFile>
+)
+
 class DataStore(filesDir: File) {
 
   init {
@@ -109,8 +119,33 @@ class DataStore(filesDir: File) {
     AnalyticsLogger.d("Deleted uploaded payload: ${file.name}")
   }
 
+  fun readStoredPayloadFilesForDebug(): DebugStoredPayloadFiles {
+    return DebugStoredPayloadFiles(
+      current = readDebugPayloadFiles(currentDir),
+      pending = readDebugPayloadFiles(pendingDir)
+    )
+  }
+
   private fun sessionFileName(sessionId: String): String {
     return "session-$sessionId.json"
+  }
+
+  private fun readDebugPayloadFiles(directory: File): List<DebugPayloadFile> {
+    return directory
+      .listFiles { file -> file.isFile && file.extension == "json" }
+      ?.sortedBy { it.name }
+      ?.mapNotNull { file ->
+        try {
+          DebugPayloadFile(
+            fileName = file.name,
+            content = file.readText()
+          )
+        } catch (_: Throwable) {
+          AnalyticsLogger.w("Failed to read debug payload file: ${file.absolutePath}")
+          null
+        }
+      }
+      .orEmpty()
   }
 
   private fun readSamplesFromPayload(file: File): List<MetricSample> {

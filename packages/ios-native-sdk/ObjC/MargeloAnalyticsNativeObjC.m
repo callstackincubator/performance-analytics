@@ -82,6 +82,12 @@
   [[MargeloAnalyticsNative shared] flushNow];
 }
 
+- (void)readStoredPayloadFilesForDebugWithCompletion:
+    (void (^)(NSDictionary<NSString *, NSArray<NSDictionary<NSString *, NSString *> *> *> *))completion
+{
+  [[MargeloAnalyticsNative shared] readStoredPayloadFilesForDebugWithCompletion:completion];
+}
+
 - (void)mark:(NSString *)name atMs:(NSNumber * _Nullable)atMs
 {
   [[MargeloAnalyticsNative shared] mark:name atMs:atMs];

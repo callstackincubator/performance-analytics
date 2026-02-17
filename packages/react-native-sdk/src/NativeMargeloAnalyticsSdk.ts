@@ -7,6 +7,16 @@ export interface Spec extends TurboModule {
     enableBackgroundSampling: boolean
   ): void;
   flushNow(): void;
+  readStoredPayloadFilesForDebug(): Promise<{
+    current: Array<{
+      fileName: string;
+      content: string;
+    }>;
+    pending: Array<{
+      fileName: string;
+      content: string;
+    }>;
+  }>;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('MargeloAnalyticsSdk');

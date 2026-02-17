@@ -139,6 +139,13 @@ final class DataStore {
     try? FileManager.default.removeItem(at: fileURL)
   }
 
+  func readStoredPayloadFilesForDebug() -> [String: [[String: String]]] {
+    return [
+      "current": readDebugPayloadFiles(in: currentDirectory),
+      "pending": readDebugPayloadFiles(in: pendingDirectory),
+    ]
+  }
+
   private func sessionFileName(sessionId: String) -> String {
     return "session-\(sessionId).json"
   }
@@ -156,5 +163,37 @@ final class DataStore {
       return []
     }
     return samples
+  }
+
+  private func readDebugPayloadFiles(in directory: URL) -> [[String: String]] {
+    let payloadFiles = jsonPayloadFiles(in: directory)
+      .sorted { $0.lastPathComponent < $1.lastPathComponent }
+
+    var results: [[String: String]] = []
+    results.reserveCapacity(payloadFiles.count)
+
+    for fileURL in payloadFiles {
+      guard let data = try? Data(contentsOf: fileURL),
+            let content = String(data: data, encoding: .utf8)
+      else {
+        continue
+      }
+
+      results.append([
+        "fileName": fileURL.lastPathComponent,
+        "content": content,
+      ])
+    }
+
+    return results
+  }
+
+  private func jsonPayloadFiles(in directory: URL) -> [URL] {
+    let urls = (try? FileManager.default.contentsOfDirectory(
+      at: directory,
+      includingPropertiesForKeys: [.isRegularFileKey],
+      options: [.skipsHiddenFiles]
+    )) ?? []
+    return urls.filter { $0.pathExtension.lowercased() == "json" }
   }
 }

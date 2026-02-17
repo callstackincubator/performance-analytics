@@ -117,6 +117,17 @@ object AnalyticsNativeSdk {
     }
   }
 
+  fun readStoredPayloadFilesForDebug(context: Context? = null): DebugStoredPayloadFiles {
+    synchronized(lock) {
+      context?.applicationContext?.let { appContextRef = WeakReference(it) }
+      if (context != null && dataStore == null) {
+        dataStore = DataStore(context.applicationContext.filesDir)
+      }
+      return dataStore?.readStoredPayloadFilesForDebug()
+        ?: DebugStoredPayloadFiles(current = emptyList(), pending = emptyList())
+    }
+  }
+
   fun mark(name: String, atMs: Double? = null) {
     ManualPerformanceEntries.mark(name, atMs ?: System.currentTimeMillis().toDouble())
   }

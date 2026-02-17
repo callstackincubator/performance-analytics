@@ -21,6 +21,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)flushNow;
 
+- (void)readStoredPayloadFilesForDebugWithCompletion:
+    (void (^)(NSDictionary<NSString *, NSArray<NSDictionary<NSString *, NSString *> *> *> *files))
+        completion;
+
 - (void)mark:(NSString *)name atMs:(NSNumber * _Nullable)atMs;
 
 - (BOOL)measure:(NSString *)name

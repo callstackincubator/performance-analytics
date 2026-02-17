@@ -15,6 +15,11 @@ object MargeloAnalyticsNative {
   }
 
   @JvmStatic
+  fun readStoredPayloadFilesForDebug(context: Context? = null): DebugStoredPayloadFiles {
+    return AnalyticsNativeSdk.readStoredPayloadFilesForDebug(context)
+  }
+
+  @JvmStatic
   fun mark(name: String, atMs: Double? = null) {
     AnalyticsNativeSdk.mark(name, atMs)
   }
