@@ -46,14 +46,17 @@ object PerformanceTimelineMetrics {
       addNumericMetric(entry, metrics, "encodedBodySizeBytes", "performanceEncodedBodySizeBytes")
       addNumericMetric(entry, metrics, "decodedBodySizeBytes", "performanceDecodedBodySizeBytes")
 
+      val dimensions = mutableMapOf(
+        "entryType" to entryType,
+        "entryName" to entryName
+      )
+      addStringDimension(entry, dimensions, "detailJson", "entryDetailJson")
+
       samples += MetricSample(
         type = "performance",
         timestamp = timestamp,
         metrics = metrics,
-        dimensions = mapOf(
-          "entryType" to entryType,
-          "entryName" to entryName
-        )
+        dimensions = dimensions
       )
     }
 
@@ -86,6 +89,16 @@ object PerformanceTimelineMetrics {
   ) {
     val value = (rawEntry[sourceKey] as? Number)?.toDouble() ?: return
     metrics[metricKey] = value
+  }
+
+  private fun addStringDimension(
+    rawEntry: Map<String, Any?>,
+    dimensions: MutableMap<String, String>,
+    sourceKey: String,
+    dimensionKey: String
+  ) {
+    val value = (rawEntry[sourceKey] as? String)?.takeIf { it.isNotBlank() } ?: return
+    dimensions[dimensionKey] = value
   }
 
   private external fun nativeDrainEntries(): List<Map<String, Any?>>

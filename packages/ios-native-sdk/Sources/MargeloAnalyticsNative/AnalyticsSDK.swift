@@ -305,14 +305,17 @@ final class AnalyticsSDK: NSObject {
       addMetricIfPresent(from: rawEntry, sourceKey: "encodedBodySizeBytes", metricKey: "performanceEncodedBodySizeBytes", metrics: &metrics)
       addMetricIfPresent(from: rawEntry, sourceKey: "decodedBodySizeBytes", metricKey: "performanceDecodedBodySizeBytes", metrics: &metrics)
 
+      var dimensions: [String: String] = [
+        "entryType": entryType,
+        "entryName": entryName,
+      ]
+      addDimensionIfPresent(from: rawEntry, sourceKey: "detailJson", dimensionKey: "entryDetailJson", dimensions: &dimensions)
+
       dataStore.addSample(
         type: "performance",
         timestamp: timestamp,
         metrics: metrics,
-        dimensions: [
-          "entryType": entryType,
-          "entryName": entryName,
-        ]
+        dimensions: dimensions
       )
     }
   }
@@ -356,6 +359,18 @@ final class AnalyticsSDK: NSObject {
       return
     }
     metrics[metricKey] = value
+  }
+
+  private func addDimensionIfPresent(
+    from rawEntry: [String: Any],
+    sourceKey: String,
+    dimensionKey: String,
+    dimensions: inout [String: String]
+  ) {
+    guard let value = rawEntry[sourceKey] as? String, !value.isEmpty else {
+      return
+    }
+    dimensions[dimensionKey] = value
   }
 
   private func doubleValue(from rawValue: Any?) -> Double? {

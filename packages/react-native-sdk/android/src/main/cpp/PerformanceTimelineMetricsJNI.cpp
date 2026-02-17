@@ -131,6 +131,18 @@ bool putString(JNIEnv* env,
   return success;
 }
 
+void putOptionalString(JNIEnv* env,
+                       const JavaCollectionRefs& refs,
+                       jobject map,
+                       const char* key,
+                       const std::optional<std::string>& value) {
+  if (!value.has_value()) {
+    return;
+  }
+
+  putString(env, refs, map, key, *value);
+}
+
 bool putDouble(JNIEnv* env,
                const JavaCollectionRefs& refs,
                jobject map,
@@ -171,6 +183,7 @@ jobject createJavaPerformanceEntry(
   putString(env, refs, result, "entryType", entry.entryType);
   putDouble(env, refs, result, "startTimeMs", entry.startTimeMs);
   putDouble(env, refs, result, "durationMs", entry.durationMs);
+  putOptionalString(env, refs, result, "detailJson", entry.detailJson);
 
   putOptionalDouble(env, refs, result, "processingStartMs", entry.processingStartMs);
   putOptionalDouble(env, refs, result, "processingEndMs", entry.processingEndMs);

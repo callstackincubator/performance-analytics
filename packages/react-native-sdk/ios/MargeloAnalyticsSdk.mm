@@ -74,6 +74,13 @@ NSArray<NSDictionary<NSString *, id> *> *serializePerformanceEntries(
     entryDict[@"startTimeMs"] = @(entry.startTimeMs);
     entryDict[@"durationMs"] = @(entry.durationMs);
 
+    if (entry.detailJson.has_value()) {
+      NSString *detailJson = [NSString stringWithUTF8String:entry.detailJson->c_str()];
+      if (detailJson != nil) {
+        entryDict[@"detailJson"] = detailJson;
+      }
+    }
+
     auto setOptionalNumber = [&](NSString *key, const std::optional<double>& value) {
       if (!value.has_value()) {
         return;
