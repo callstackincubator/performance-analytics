@@ -22,6 +22,26 @@
 @end
 #endif
 
+NSDictionary<NSString *, NSNumber *> *MargeloAnalyticsGetJSHeapInfo(void) {
+#ifdef RCT_NEW_ARCH_ENABLED
+  auto heapInfo = margelo::analytics::getJSHeapInfoSnapshot();
+  NSMutableDictionary<NSString *, NSNumber *> *result =
+      [NSMutableDictionary dictionaryWithCapacity:heapInfo.size()];
+
+  for (const auto& entry : heapInfo) {
+    NSString *key = [NSString stringWithUTF8String:entry.first.c_str()];
+    if (key == nil) {
+      continue;
+    }
+    result[key] = @(entry.second);
+  }
+
+  return result;
+#else
+  return @{};
+#endif
+}
+
 @implementation MargeloAnalyticsSdk {
 #ifdef RCT_NEW_ARCH_ENABLED
   bool _didInstallCppBindings;
