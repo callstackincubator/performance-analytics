@@ -35,4 +35,5 @@ Pod::Spec.new do |s|
   }
 
   s.frameworks = ["UIKit", "BackgroundTasks"]
+  s.libraries = ["z"]
 end

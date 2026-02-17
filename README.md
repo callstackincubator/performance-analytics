@@ -34,6 +34,8 @@ Android (`MargeloAnalyticsNative`) and iOS (`MargeloAnalyticsNative`) support:
 - `measure(...)`
 - `recordEntry(...)`
 
+Upload request bodies are sent as gzip-compressed JSON (`Content-Encoding: gzip`).
+
 ## Development
 
 ```sh

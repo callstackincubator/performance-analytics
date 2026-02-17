@@ -15,7 +15,10 @@ let package = Package(
   targets: [
     .target(
       name: "MargeloAnalyticsNative",
-      path: "packages/ios-native-sdk/Sources/MargeloAnalyticsNative"
+      path: "packages/ios-native-sdk/Sources/MargeloAnalyticsNative",
+      linkerSettings: [
+        .linkedLibrary("z")
+      ]
     )
   ]
 )

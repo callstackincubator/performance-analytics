@@ -13,6 +13,7 @@ import androidx.work.workDataOf
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.TimeUnit
+import java.util.zip.GZIPOutputStream
 
 private const val INPUT_API_TOKEN = "apiToken"
 
@@ -69,12 +70,13 @@ object BackgroundTransport {
         readTimeout = 10_000
         doOutput = true
         setRequestProperty("Content-Type", "application/json")
+        setRequestProperty("Content-Encoding", "gzip")
         if (!apiToken.isNullOrBlank()) {
           setRequestProperty("Authorization", "Bearer $apiToken")
         }
       }
 
-      connection.outputStream.use { output ->
+      GZIPOutputStream(connection.outputStream).use { output ->
         output.write(payload.toByteArray(Charsets.UTF_8))
       }
 
