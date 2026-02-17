@@ -1,5 +1,7 @@
 #import "MargeloAnalyticsSdk.h"
 
+#include <exception>
+
 #if __has_include("MargeloAnalyticsSdk-Swift.h")
 #import "MargeloAnalyticsSdk-Swift.h"
 #define HAS_ANALYTICS_SWIFT 1
@@ -10,11 +12,76 @@
 #define HAS_ANALYTICS_SWIFT 0
 #endif
 
-@implementation MargeloAnalyticsSdk
+#ifdef RCT_NEW_ARCH_ENABLED
+#import "../cpp/entrypoint/InstallMargeloAnalyticsSdk.hpp"
+
+#import <ReactCommon/CallInvoker.h>
+#import <ReactCommon/RCTTurboModuleWithJSIBindings.h>
+
+@interface MargeloAnalyticsSdk () <RCTTurboModuleWithJSIBindings>
+@end
+#endif
+
+@implementation MargeloAnalyticsSdk {
+#ifdef RCT_NEW_ARCH_ENABLED
+  bool _didInstallCppBindings;
+  NSString* _Nullable _installErrorMessage;
+  facebook::jsi::Runtime* _runtime;
+  std::weak_ptr<facebook::react::CallInvoker> _callInvoker;
+#endif
+}
+
+#ifdef RCT_NEW_ARCH_ENABLED
+- (BOOL)ensureCppBindingsInstalled
+{
+  if (_didInstallCppBindings) {
+    return YES;
+  }
+
+  if (_runtime == nullptr) {
+    _installErrorMessage = @"JSI runtime was null.";
+    return NO;
+  }
+
+  std::shared_ptr<facebook::react::CallInvoker> callInvoker = _callInvoker.lock();
+  if (callInvoker == nullptr) {
+    _installErrorMessage = @"CallInvoker was null.";
+    return NO;
+  }
+
+  try {
+    margelo::analytics::install(*_runtime, callInvoker);
+    _didInstallCppBindings = true;
+    _installErrorMessage = nil;
+    return YES;
+  } catch (const std::exception& error) {
+    _installErrorMessage = [NSString stringWithUTF8String:error.what()];
+    return NO;
+  } catch (...) {
+    _installErrorMessage = @"Unknown non-std error while installing C++ bindings.";
+    return NO;
+  }
+}
+
+- (void)installJSIBindingsWithRuntime:(facebook::jsi::Runtime&)runtime
+{
+  _runtime = &runtime;
+  [self ensureCppBindingsInstalled];
+}
+#endif
+
 - (void)setup:(NSString *)apiToken
 sampleIntervalMs:(double)sampleIntervalMs
 enableBackgroundSampling:(BOOL)enableBackgroundSampling
 {
+#ifdef RCT_NEW_ARCH_ENABLED
+  if (![self ensureCppBindingsInstalled]) {
+    NSLog(@"[MargeloAnalyticsSdk] Failed to install C++ bindings during setup: %@",
+          _installErrorMessage ?: @"Unknown install error.");
+    return;
+  }
+#endif
+
 #if HAS_ANALYTICS_SWIFT
   [[AnalyticsSDK shared] setupWithApiToken:apiToken
                           sampleIntervalMs:sampleIntervalMs
@@ -32,7 +99,10 @@ enableBackgroundSampling:(BOOL)enableBackgroundSampling
 - (std::shared_ptr<facebook::react::TurboModule>)getTurboModule:
     (const facebook::react::ObjCTurboModule::InitParams &)params
 {
-    return std::make_shared<facebook::react::NativeMargeloAnalyticsSdkSpecJSI>(params);
+#ifdef RCT_NEW_ARCH_ENABLED
+  _callInvoker = params.jsInvoker;
+#endif
+  return std::make_shared<facebook::react::NativeMargeloAnalyticsSdkSpecJSI>(params);
 }
 
 + (NSString *)moduleName

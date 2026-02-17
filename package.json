@@ -33,6 +33,7 @@
   ],
   "scripts": {
     "example": "yarn workspace margelo-analytics-sdk-example",
+    "open:codex": "npx --yes dotenv-cli -e .env -- open -a \"Codex\"",
     "clean": "del-cli android/build example/android/build example/android/app/build example/ios/build lib",
     "prepare": "bob build",
     "typecheck": "tsc",

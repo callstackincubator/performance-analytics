@@ -1,0 +1,48 @@
+project(margeloanalyticssdk)
+cmake_minimum_required(VERSION 3.9.0)
+
+set(CMAKE_VERBOSE_MAKEFILE ON)
+set(CMAKE_CXX_STANDARD 20)
+
+file(GLOB_RECURSE shared_files RELATIVE ${CMAKE_SOURCE_DIR} "../cpp/**.cpp")
+file(GLOB_RECURSE android_files RELATIVE ${CMAKE_SOURCE_DIR} "src/main/cpp/**.cpp")
+
+add_library(
+  margeloanalyticssdk
+  SHARED
+  ${shared_files}
+  ${android_files}
+)
+
+target_include_directories(
+  margeloanalyticssdk
+  PRIVATE
+  ../cpp/entrypoint
+  ../cpp/logging
+  src/main/cpp
+)
+
+find_library(LOG_LIB log)
+find_package(fbjni REQUIRED CONFIG)
+find_package(ReactAndroid REQUIRED CONFIG)
+
+target_link_libraries(
+  margeloanalyticssdk
+  ${LOG_LIB}
+  android
+  fbjni::fbjni
+  ReactAndroid::jsi
+)
+
+if(ReactAndroid_VERSION_MINOR GREATER_EQUAL 76)
+  target_link_libraries(
+    margeloanalyticssdk
+    ReactAndroid::reactnative
+  )
+else()
+  target_link_libraries(
+    margeloanalyticssdk
+    ReactAndroid::react_nativemodule_core
+    ReactAndroid::turbomodulejsijni
+  )
+endif()

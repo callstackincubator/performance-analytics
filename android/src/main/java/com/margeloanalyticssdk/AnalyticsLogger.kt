@@ -3,29 +3,43 @@ package com.margeloanalyticssdk
 import android.util.Log
 
 object AnalyticsLogger {
-  private const val TAG = "MargeloAnalyticsSdk"
+  private const val LEVEL_DEBUG = 0
+  private const val LEVEL_INFO = 1
+  private const val LEVEL_WARN = 2
+  private const val LEVEL_ERROR = 3
 
   fun d(message: String) {
-    if (BuildConfig.ANALYTICS_LOGGING_ENABLED) {
-      Log.d(TAG, message)
-    }
+    log(LEVEL_DEBUG, message)
   }
 
   fun i(message: String) {
-    if (BuildConfig.ANALYTICS_LOGGING_ENABLED) {
-      Log.i(TAG, message)
-    }
+    log(LEVEL_INFO, message)
   }
 
   fun w(message: String, throwable: Throwable? = null) {
-    if (BuildConfig.ANALYTICS_LOGGING_ENABLED) {
-      Log.w(TAG, message, throwable)
-    }
+    log(LEVEL_WARN, message, throwable)
   }
 
   fun e(message: String, throwable: Throwable? = null) {
-    if (BuildConfig.ANALYTICS_LOGGING_ENABLED) {
-      Log.e(TAG, message, throwable)
-    }
+    log(LEVEL_ERROR, message, throwable)
   }
+
+  private fun log(level: Int, message: String, throwable: Throwable? = null) {
+    if (!BuildConfig.ANALYTICS_LOGGING_ENABLED) {
+      return
+    }
+
+    JNIOnLoad.initializeNativeMargeloAnalyticsSdk()
+
+    val fullMessage =
+      if (throwable == null) {
+        message
+      } else {
+        "$message\n${Log.getStackTraceString(throwable)}"
+      }
+
+    nativeLog(level, fullMessage)
+  }
+
+  private external fun nativeLog(level: Int, message: String)
 }

@@ -2,6 +2,8 @@ import Foundation
 import Darwin
 
 enum MetricsCollector {
+  private static let microsecondsPerMillisecond = 1_000.0
+
   static func collectMemory() -> [String: Double] {
     var vmInfo = task_vm_info_data_t()
     var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.stride / MemoryLayout<natural_t>.stride)
@@ -17,14 +19,18 @@ enum MetricsCollector {
     }
 
     let residentSize = Double(vmInfo.resident_size)
+    let physicalFootprint = Double(vmInfo.phys_footprint)
+    let memoryFootprint = physicalFootprint > 0 ? physicalFootprint : residentSize
+    let totalMemoryBytes = Double(ProcessInfo.processInfo.physicalMemory)
     return [
-      "physFootprint": Double(vmInfo.phys_footprint),
-      "residentSize": residentSize,
-      "residentSizePeak": Double(vmInfo.resident_size_peak),
-      "internal": Double(vmInfo.internal),
-      "compressed": Double(vmInfo.compressed),
-      "virtualSize": Double(vmInfo.virtual_size),
-      "availableMemory": Double(max(0, Int64(ProcessInfo.processInfo.physicalMemory) - Int64(residentSize))),
+      "processMemoryFootprintBytes": memoryFootprint,
+      "processResidentBytes": residentSize,
+      "processResidentPeakBytes": Double(vmInfo.resident_size_peak),
+      "processInternalBytes": Double(vmInfo.internal),
+      "processCompressedBytes": Double(vmInfo.compressed),
+      "processVirtualBytes": Double(vmInfo.virtual_size),
+      "systemTotalMemoryBytes": totalMemoryBytes,
+      "systemAvailableMemoryBytes": Double(max(0, Int64(totalMemoryBytes) - Int64(memoryFootprint))),
     ]
   }
 
@@ -34,11 +40,24 @@ enum MetricsCollector {
     let threadsResult = task_threads(mach_task_self_, &threads, &threadCount)
 
     guard threadsResult == KERN_SUCCESS, let threadList = threads else {
+      if let threadList = threads {
+        let bytesToDeallocate = vm_size_t(Int(threadCount) * MemoryLayout<thread_t>.stride)
+        let threadListAddress = vm_address_t(UInt(bitPattern: threadList))
+        vm_deallocate(mach_task_self_, threadListAddress, bytesToDeallocate)
+      }
       return [:]
+    }
+
+    let bytesToDeallocate = vm_size_t(Int(threadCount) * MemoryLayout<thread_t>.stride)
+    let threadListAddress = vm_address_t(UInt(bitPattern: threadList))
+    defer {
+      vm_deallocate(mach_task_self_, threadListAddress, bytesToDeallocate)
     }
 
     var userTimeMicros: Double = 0
     var systemTimeMicros: Double = 0
+    var cpuUsageScaled: Double = 0
+    let processorCount = Double(max(1, ProcessInfo.processInfo.activeProcessorCount))
 
     for index in 0..<Int(threadCount) {
       var info = thread_basic_info()
@@ -58,20 +77,30 @@ enum MetricsCollector {
         continue
       }
 
+      cpuUsageScaled += Double(info.cpu_usage)
       userTimeMicros +=
         (Double(info.user_time.seconds) * 1_000_000) + Double(info.user_time.microseconds)
       systemTimeMicros +=
         (Double(info.system_time.seconds) * 1_000_000) + Double(info.system_time.microseconds)
     }
-
-    let bytesToDeallocate = vm_size_t(Int(threadCount) * MemoryLayout<thread_t>.stride)
-    let threadListAddress = vm_address_t(UInt(bitPattern: threadList))
-    vm_deallocate(mach_task_self_, threadListAddress, bytesToDeallocate)
+    let cpuUsagePercent =
+      ((cpuUsageScaled / Double(TH_USAGE_SCALE)) / processorCount * 100.0)
+      .clamped(to: 0.0...100.0)
+    let cpuUserTimeMs = userTimeMicros / microsecondsPerMillisecond
+    let cpuSystemTimeMs = systemTimeMicros / microsecondsPerMillisecond
 
     return [
-      "cpuUserTime": userTimeMicros,
-      "cpuSystemTime": systemTimeMicros,
+      "cpuUserTimeMs": cpuUserTimeMs,
+      "cpuSystemTimeMs": cpuSystemTimeMs,
+      "cpuTotalTimeMs": cpuUserTimeMs + cpuSystemTimeMs,
+      "cpuUsagePercent": cpuUsagePercent,
       "threadCount": Double(threadCount),
     ]
+  }
+}
+
+private extension Double {
+  func clamped(to limits: ClosedRange<Double>) -> Double {
+    min(max(self, limits.lowerBound), limits.upperBound)
   }
 }
