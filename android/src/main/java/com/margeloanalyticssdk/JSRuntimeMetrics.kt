@@ -7,22 +7,34 @@ import java.util.concurrent.Executor
 @DoNotStrip
 @Keep
 object JSRuntimeMetrics {
+  private const val TAG = "JSRuntimeMetrics"
+
   fun getHeapInfoAsync(executor: Executor, callback: HeapInfoCallback) {
     val wrappedCallback = HeapInfoCallback { heapInfo ->
-      try {
-        executor.execute { callback.onHeapInfo(heapInfo) }
-      } catch (_: Throwable) {
-        callback.onHeapInfo(heapInfo)
-      }
+      dispatchCallback(executor, callback, heapInfo)
     }
 
     try {
       nativeGetHeapInfoAsync(wrappedCallback)
-    } catch (_: Throwable) {
+    } catch (error: Throwable) {
+      AnalyticsLogger.e("$TAG nativeGetHeapInfoAsync threw.", error)
+      dispatchCallback(executor, callback, emptyMap())
+    }
+  }
+
+  private fun dispatchCallback(
+    executor: Executor,
+    callback: HeapInfoCallback,
+    heapInfo: Map<String, Double>
+  ) {
+    try {
+      executor.execute { callback.onHeapInfo(heapInfo) }
+    } catch (dispatchError: Throwable) {
+      AnalyticsLogger.e("$TAG failed to dispatch callback on executor.", dispatchError)
       try {
-        executor.execute { callback.onHeapInfo(emptyMap()) }
-      } catch (_: Throwable) {
-        callback.onHeapInfo(emptyMap())
+        callback.onHeapInfo(heapInfo)
+      } catch (callbackError: Throwable) {
+        AnalyticsLogger.e("$TAG callback threw during direct invocation.", callbackError)
       }
     }
   }
