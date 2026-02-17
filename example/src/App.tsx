@@ -1,23 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Button, StyleSheet, Text, View } from 'react-native';
 import { PerformanceAnalytics } from 'margelo-analytics-sdk';
 
 export default function App() {
   const [flushCount, setFlushCount] = useState(0);
-  const sampleIntervalMs = useMemo(() => 10_000, []);
-
-  useEffect(() => {
-    PerformanceAnalytics.init({
-      apiToken: 'demo-token',
-      sampleIntervalMs,
-      enableBackgroundSampling: false,
-    });
-  }, [sampleIntervalMs]);
 
   return (
     <View style={styles.container}>
       <Text style={styles.title}>Margelo Analytics SDK</Text>
-      <Text style={styles.body}>Initialized with {sampleIntervalMs}ms sampling.</Text>
       <Button
         title="Flush Now"
         onPress={() => {
