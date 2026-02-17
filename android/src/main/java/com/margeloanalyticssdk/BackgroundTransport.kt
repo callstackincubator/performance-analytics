@@ -2,6 +2,7 @@ package com.margeloanalyticssdk
 
 import android.content.Context
 import androidx.work.Constraints
+import androidx.work.BackoffPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
@@ -11,11 +12,13 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.TimeUnit
 
 private const val INPUT_API_TOKEN = "apiToken"
 
 object BackgroundTransport {
   private const val WORK_NAME = "margelo-analytics-upload"
+  private const val BACKOFF_BASE_SECONDS = 30L
   private const val ENDPOINT = "https://api.margelo.com/mobile-analytics/sessions"
 
   fun schedule(context: Context, apiToken: String?) {
@@ -26,12 +29,15 @@ object BackgroundTransport {
 
     val request = OneTimeWorkRequestBuilder<AnalyticsUploadWorker>()
       .setConstraints(constraints)
+      .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_BASE_SECONDS, TimeUnit.SECONDS)
       .setInputData(workDataOf(INPUT_API_TOKEN to apiToken))
       .build()
 
     WorkManager.getInstance(context)
-      .enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, request)
-    AnalyticsLogger.i("Background upload work enqueued: $WORK_NAME")
+      .enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.KEEP, request)
+    AnalyticsLogger.i(
+      "Background upload work enqueued: $WORK_NAME (backoff=exp, base=${BACKOFF_BASE_SECONDS}s)"
+    )
   }
 
   fun uploadPending(dataStore: DataStore, apiToken: String?): Boolean {
