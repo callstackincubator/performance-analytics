@@ -8,14 +8,17 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import java.net.HttpURLConnection
 import java.net.URL
+
+private const val INPUT_API_TOKEN = "apiToken"
 
 object BackgroundTransport {
   private const val WORK_NAME = "margelo-analytics-upload"
   private const val ENDPOINT = "https://api.margelo.com/mobile-analytics/sessions"
 
-  fun schedule(context: Context) {
+  fun schedule(context: Context, apiToken: String?) {
     AnalyticsLogger.d("Scheduling background upload work.")
     val constraints = Constraints.Builder()
       .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -23,6 +26,7 @@ object BackgroundTransport {
 
     val request = OneTimeWorkRequestBuilder<AnalyticsUploadWorker>()
       .setConstraints(constraints)
+      .setInputData(workDataOf(INPUT_API_TOKEN to apiToken))
       .build()
 
     WorkManager.getInstance(context)
@@ -83,8 +87,10 @@ class AnalyticsUploadWorker(context: Context, workerParams: WorkerParameters) :
   Worker(context, workerParams) {
 
   override fun doWork(): Result {
-    AnalyticsLogger.i("AnalyticsUploadWorker started.")
-    return if (AnalyticsSDK.uploadPending(applicationContext)) {
+    val apiToken = inputData.getString(INPUT_API_TOKEN)
+    AnalyticsLogger.i("AnalyticsUploadWorker started. tokenPresent=${!apiToken.isNullOrBlank()}")
+    val dataStore = DataStore(applicationContext.filesDir)
+    return if (BackgroundTransport.uploadPending(dataStore, apiToken)) {
       AnalyticsLogger.i("AnalyticsUploadWorker succeeded.")
       Result.success()
     } else {

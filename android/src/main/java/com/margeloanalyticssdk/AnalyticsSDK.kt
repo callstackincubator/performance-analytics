@@ -72,6 +72,15 @@ object AnalyticsSDK {
         "Setup received. sampleIntervalMs=${this.sampleIntervalMs} backgroundSampling=$enableBackgroundSampling " +
           "tokenPresent=${apiToken.isNotBlank()} promoted=$movedSessions"
       )
+      val hasPendingPayloads = dataStore?.pendingPayloadFiles()?.isNotEmpty() == true
+      if (hasPendingPayloads) {
+        AnalyticsLogger.i("Pending payloads detected during setup. Scheduling upload.")
+        BackgroundTransport.schedule(appContext, this.apiToken)
+        flushCallbackExecutor.execute {
+          val uploadResult = uploadPending(appContext)
+          AnalyticsLogger.i("Setup-triggered uploadPending result=$uploadResult")
+        }
+      }
 
       if (inForeground) {
         ensureSessionLocked()
@@ -102,7 +111,7 @@ object AnalyticsSDK {
       }
       drainPerformanceEntriesLocked()
       flushToDiskLocked()
-      appContextRef?.get()?.let { BackgroundTransport.schedule(it) }
+      appContextRef?.get()?.let { BackgroundTransport.schedule(it, apiToken) }
     }
   }
 
