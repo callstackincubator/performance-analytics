@@ -18,12 +18,17 @@ object DeviceInfo {
     val displayMetrics = context.resources.displayMetrics
     val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
     val versionName = packageInfo.versionName ?: packageVersionCodeString(packageInfo)
+    val deviceBrand =
+      Build.BRAND?.takeIf { it.isNotBlank() }
+        ?: Build.MANUFACTURER?.takeIf { it.isNotBlank() }
+        ?: "unknown"
 
     return JSONObject().apply {
       put(
         "deviceId",
         Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: "unknown"
       )
+      put("deviceBrand", deviceBrand)
       put("deviceModel", Build.MODEL ?: "unknown")
       put("osName", "android")
       put("osVersion", Build.VERSION.RELEASE ?: "unknown")
