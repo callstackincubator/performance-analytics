@@ -2891,7 +2891,7 @@ SPEC CHECKSUMS:
   glog: 5683914934d5b6e4240e497e0f4a3b42d1854183
   hermes-engine: 4dd8bf0832dbe8dd4dfc4cdf01d5cc52d4362205
   MargeloAnalyticsNative: be8cd55af5f33dc9d918e69bfbb392da987674d4
-  MargeloAnalyticsSdk: 835e8efcabf63e0202ea9d4633081c4244b6e365
+  MargeloAnalyticsSdk: 26dce0a6e9f6d1d84a97825cd1dcb292e7317af8
   RCT-Folly: 846fda9475e61ec7bcbf8a3fe81edfcaeb090669
   RCTDeprecation: 2b70c6e3abe00396cefd8913efbf6a2db01a2b36
   RCTRequired: f3540eee8094231581d40c5c6d41b0f170237a81

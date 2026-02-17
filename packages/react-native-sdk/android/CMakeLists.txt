@@ -25,6 +25,16 @@ add_library(
   ${android_files}
 )
 
+if(NOT DEFINED MARGELO_ANALYTICS_SDK_REACT_NATIVE_MINOR_VERSION)
+  set(MARGELO_ANALYTICS_SDK_REACT_NATIVE_MINOR_VERSION 0)
+endif()
+
+target_compile_definitions(
+  margeloanalyticssdk
+  PRIVATE
+  MARGELO_ANALYTICS_SDK_REACT_NATIVE_MINOR_VERSION=${MARGELO_ANALYTICS_SDK_REACT_NATIVE_MINOR_VERSION}
+)
+
 # Ensure ELF LOAD segments are 16 KB aligned for Android 15+ requirements.
 if(CMAKE_SYSTEM_NAME STREQUAL "Android")
   target_link_options(

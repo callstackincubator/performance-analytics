@@ -6,7 +6,15 @@
 #include <mutex>
 #include <vector>
 
-#if __has_include(<react/performance/timeline/PerformanceEntry.h>) && \
+#ifndef MARGELO_ANALYTICS_SDK_REACT_NATIVE_MINOR_VERSION
+#define MARGELO_ANALYTICS_SDK_REACT_NATIVE_MINOR_VERSION 0
+#endif
+
+#define MARGELO_ANALYTICS_SDK_MIN_RN_MINOR_FOR_PERFORMANCE_TIMELINE 84
+
+#if MARGELO_ANALYTICS_SDK_REACT_NATIVE_MINOR_VERSION >= \
+        MARGELO_ANALYTICS_SDK_MIN_RN_MINOR_FOR_PERFORMANCE_TIMELINE && \
+    __has_include(<react/performance/timeline/PerformanceEntry.h>) && \
     __has_include(<react/performance/timeline/PerformanceObserver.h>)
 #define MARGELO_ANALYTICS_SDK_HAS_RN_PERFORMANCE_TIMELINE 1
 #include <react/performance/timeline/PerformanceObserver.h>
