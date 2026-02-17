@@ -66,7 +66,7 @@ object MetricsCollector {
     )
   }
 
-  fun collectCpu(context: Context): Map<String, Double> {
+  fun collectCpu(): Map<String, Double> {
     val statText = try {
       File("/proc/self/stat").readText()
     } catch (error: Throwable) {
@@ -89,8 +89,6 @@ object MetricsCollector {
     val cpuChildrenUserTimeMs = ticksToMilliseconds(cpuFields.cutime)
     val cpuChildrenSystemTimeMs = ticksToMilliseconds(cpuFields.cstime)
     val cpuTotalTimeMs = cpuUserTimeMs + cpuSystemTimeMs + cpuChildrenUserTimeMs + cpuChildrenSystemTimeMs
-    val thermalStatus = readThermalStatus(context)
-    val batteryMetrics = readBatteryMetrics(context)
 
     return mapOf(
       "cpuUserTimeMs" to cpuUserTimeMs,
@@ -99,11 +97,21 @@ object MetricsCollector {
       "cpuChildrenSystemTimeMs" to cpuChildrenSystemTimeMs,
       "cpuTotalTimeMs" to cpuTotalTimeMs,
       "cpuUsagePercent" to cpuUsagePercent,
-      "threadCount" to cpuFields.numThreads,
+      "threadCount" to cpuFields.numThreads
+    )
+  }
+
+  fun collectThermal(context: Context): Map<String, Double> {
+    val thermalStatus = readThermalStatus(context)
+    return mapOf(
       "thermalStatusLevelCount" to thermalStatus.toDouble(),
       "thermalStatusAvailableFlag" to if (thermalStatus == THERMAL_STATUS_UNKNOWN) 0.0 else 1.0,
       "thermalThrottlingFlag" to if (thermalStatus >= PowerManager.THERMAL_STATUS_SEVERE) 1.0 else 0.0
-    ) + batteryMetrics
+    )
+  }
+
+  fun collectBattery(context: Context): Map<String, Double> {
+    return readBatteryMetrics(context)
   }
 
   private fun readThermalStatus(context: Context): Int {

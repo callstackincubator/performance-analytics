@@ -6,6 +6,8 @@ import UIKit
 final class AnalyticsSDK: NSObject {
   static let shared = AnalyticsSDK()
 
+  private let batterySampleIntervalMs: Int64 = 60_000
+  private let metricsSignatureLocale = Locale(identifier: "en_US_POSIX")
   private let queue = DispatchQueue(label: "com.margeloanalyticssdk.analytics")
   private var apiToken: String?
   private var sampleIntervalMs: Double = 10_000
@@ -20,6 +22,9 @@ final class AnalyticsSDK: NSObject {
   private var didRegisterBackgroundTask = false
   private var didRecordStartupTiming = false
   private var didRequestBatteryMonitoring = false
+  private var lastThermalMetricsSignature: String?
+  private var lastBatteryMetricsSignature: String?
+  private var lastBatterySampleEpochMs: Int64 = 0
   private var runtimeMetricsProvider: MargeloAnalyticsRuntimeMetricsProvider?
   private var lifecycleObservers: [NSObjectProtocol] = []
 
@@ -133,6 +138,7 @@ final class AnalyticsSDK: NSObject {
     if self.sessionId == nil {
       self.sessionId = UUID().uuidString
       self.didRecordStartupTiming = false
+      self.resetEnvironmentalMetricsState()
     }
     self.dataStore.promoteStaleCurrentSessions(activeSessionId: self.sessionId)
     self.registerBackgroundTasksIfNeeded()
@@ -167,6 +173,7 @@ final class AnalyticsSDK: NSObject {
       sessionId = UUID().uuidString
       sessionMetadata = nil
       didRecordStartupTiming = false
+      resetEnvironmentalMetricsState()
     }
     if deviceInfo == nil {
       var info = DeviceInfo.collect()
@@ -214,6 +221,7 @@ final class AnalyticsSDK: NSObject {
       }
       dataStore.addSample(type: "memory", timestamp: timestamp, metrics: memoryMetrics)
       dataStore.addSample(type: "cpu", timestamp: timestamp, metrics: MetricsCollector.collectCPU())
+      bufferEnvironmentalSamples(timestamp: timestamp)
       bufferRuntimePerformanceEntrySamples(timestamp: timestamp)
       bufferManualPerformanceEntrySamples(timestamp: timestamp)
 
@@ -223,6 +231,44 @@ final class AnalyticsSDK: NSObject {
 
       onComplete?()
     }
+  }
+
+  private func bufferEnvironmentalSamples(timestamp: Int64) {
+    let thermalMetrics = MetricsCollector.collectThermal()
+    let thermalSignature = metricsSignature(thermalMetrics)
+    if thermalSignature != lastThermalMetricsSignature {
+      lastThermalMetricsSignature = thermalSignature
+      dataStore.addSample(type: "thermal", timestamp: timestamp, metrics: thermalMetrics)
+    }
+
+    if shouldSampleBattery(timestamp: timestamp) {
+      let batteryMetrics = MetricsCollector.collectBattery()
+      let batterySignature = metricsSignature(batteryMetrics)
+      lastBatterySampleEpochMs = timestamp
+      if batterySignature != lastBatteryMetricsSignature {
+        lastBatteryMetricsSignature = batterySignature
+        dataStore.addSample(type: "battery", timestamp: timestamp, metrics: batteryMetrics)
+      }
+    }
+  }
+
+  private func shouldSampleBattery(timestamp: Int64) -> Bool {
+    return lastBatterySampleEpochMs == 0 || (timestamp - lastBatterySampleEpochMs) >= batterySampleIntervalMs
+  }
+
+  private func metricsSignature(_ metrics: [String: Double]) -> String {
+    return metrics
+      .sorted { $0.key < $1.key }
+      .map { key, value in
+        "\(key)=\(String(format: "%.6f", locale: metricsSignatureLocale, value))"
+      }
+      .joined(separator: "|")
+  }
+
+  private func resetEnvironmentalMetricsState() {
+    lastThermalMetricsSignature = nil
+    lastBatteryMetricsSignature = nil
+    lastBatterySampleEpochMs = 0
   }
 
   private func getJSHeapInfoAsync(completion: @escaping ([String: Double]) -> Void) {

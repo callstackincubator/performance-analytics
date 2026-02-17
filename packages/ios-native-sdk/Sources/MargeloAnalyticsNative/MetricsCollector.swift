@@ -93,8 +93,6 @@ enum MetricsCollector {
       .clamped(to: 0.0...100.0)
     let cpuUserTimeMs = userTimeMicros / microsecondsPerMillisecond
     let cpuSystemTimeMs = systemTimeMicros / microsecondsPerMillisecond
-    let thermalMetrics = collectThermalMetrics()
-    let batteryMetrics = collectBatteryMetrics()
 
     return [
       "cpuUserTimeMs": cpuUserTimeMs,
@@ -103,11 +101,9 @@ enum MetricsCollector {
       "cpuUsagePercent": cpuUsagePercent,
       "threadCount": Double(threadCount),
     ]
-    .merging(thermalMetrics) { _, new in new }
-    .merging(batteryMetrics) { _, new in new }
   }
 
-  private static func collectThermalMetrics() -> [String: Double] {
+  static func collectThermal() -> [String: Double] {
     let thermalLevelCount: Double
 
     switch ProcessInfo.processInfo.thermalState {
@@ -130,7 +126,7 @@ enum MetricsCollector {
     ]
   }
 
-  private static func collectBatteryMetrics() -> [String: Double] {
+  static func collectBattery() -> [String: Double] {
     #if os(iOS)
     let batteryLevel = UIDevice.current.batteryLevel
     if batteryLevel < 0 {

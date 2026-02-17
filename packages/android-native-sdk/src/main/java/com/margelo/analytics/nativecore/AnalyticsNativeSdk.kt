@@ -3,6 +3,7 @@ package com.margelo.analytics.nativecore
 import android.content.Context
 import org.json.JSONObject
 import java.lang.ref.WeakReference
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
@@ -12,6 +13,7 @@ import java.util.concurrent.TimeUnit
 object AnalyticsNativeSdk {
   private const val DEFAULT_SAMPLE_INTERVAL_MS = 10_000L
   private const val MIN_SAMPLE_INTERVAL_MS = 1_000L
+  private const val BATTERY_SAMPLE_INTERVAL_MS = 60_000L
 
   private val lock = Any()
   private var appContextRef: WeakReference<Context>? = null
@@ -34,6 +36,9 @@ object AnalyticsNativeSdk {
   private var deviceInfo: JSONObject? = null
   private var sessionMetadata: JSONObject? = null
   private var didRecordStartupTiming: Boolean = false
+  private var lastThermalMetricsSignature: String? = null
+  private var lastBatteryMetricsSignature: String? = null
+  private var lastBatterySampleTimestampMs: Long = 0L
 
   fun setRuntimeMetricsProvider(provider: RuntimeMetricsProvider?) {
     runtimeMetricsProvider = provider ?: NoopRuntimeMetricsProvider
@@ -65,6 +70,7 @@ object AnalyticsNativeSdk {
       }
       if (sessionId == null) {
         sessionId = UUID.randomUUID().toString()
+        resetEnvironmentalMetricsStateLocked()
       }
       val movedSessions = dataStore?.promoteStaleCurrentSessions(sessionId) ?: 0
       AnalyticsLogger.i(
@@ -133,6 +139,7 @@ object AnalyticsNativeSdk {
       }
       if (sessionId == null) {
         sessionId = UUID.randomUUID().toString()
+        resetEnvironmentalMetricsStateLocked()
       }
       val movedSessions = dataStore?.promoteStaleCurrentSessions(sessionId) ?: 0
       AnalyticsLogger.i(
@@ -186,6 +193,7 @@ object AnalyticsNativeSdk {
       sessionId = UUID.randomUUID().toString()
       sessionMetadata = null
       didRecordStartupTiming = false
+      resetEnvironmentalMetricsStateLocked()
       AnalyticsLogger.i("Created sessionId=$sessionId")
     }
 
@@ -247,11 +255,13 @@ object AnalyticsNativeSdk {
             val timestamp = System.currentTimeMillis()
             val memoryMetrics = MetricsCollector.collectMemory(currentContext).toMutableMap()
             memoryMetrics.putAll(jsHeapMetrics)
-            val cpuMetrics = MetricsCollector.collectCpu(currentContext)
+            val cpuMetrics = MetricsCollector.collectCpu()
             val samples = mutableListOf(
               MetricSample("memory", timestamp, memoryMetrics),
               MetricSample("cpu", timestamp, cpuMetrics)
             )
+            appendThermalSampleIfChangedLocked(samples, timestamp, currentContext)
+            appendBatterySampleIfChangedLocked(samples, timestamp, currentContext)
             val runtimePerformanceSamples = runtimeMetricsProvider.drainPerformanceSamples(timestamp)
             if (runtimePerformanceSamples.isNotEmpty()) {
               samples.addAll(runtimePerformanceSamples)
@@ -338,6 +348,70 @@ object AnalyticsNativeSdk {
       "Buffered ${allPerformanceSamples.size} performance entries at ts=$timestamp " +
         "(runtime=${runtimePerformanceSamples.size}, manual=${manualPerformanceSamples.size})"
     )
+  }
+
+  private fun appendThermalSampleIfChangedLocked(
+    samples: MutableList<MetricSample>,
+    timestamp: Long,
+    context: Context
+  ) {
+    val thermalMetrics = MetricsCollector.collectThermal(context)
+    val signature = metricsSignature(thermalMetrics)
+    if (signature == lastThermalMetricsSignature) {
+      return
+    }
+
+    lastThermalMetricsSignature = signature
+    samples.add(
+      MetricSample(
+        type = "thermal",
+        timestamp = timestamp,
+        metrics = thermalMetrics
+      )
+    )
+  }
+
+  private fun appendBatterySampleIfChangedLocked(
+    samples: MutableList<MetricSample>,
+    timestamp: Long,
+    context: Context
+  ) {
+    if (!shouldSampleBatteryLocked(timestamp)) {
+      return
+    }
+
+    val batteryMetrics = MetricsCollector.collectBattery(context)
+    lastBatterySampleTimestampMs = timestamp
+    val signature = metricsSignature(batteryMetrics)
+    if (signature == lastBatteryMetricsSignature) {
+      return
+    }
+
+    lastBatteryMetricsSignature = signature
+    samples.add(
+      MetricSample(
+        type = "battery",
+        timestamp = timestamp,
+        metrics = batteryMetrics
+      )
+    )
+  }
+
+  private fun shouldSampleBatteryLocked(timestamp: Long): Boolean {
+    return lastBatterySampleTimestampMs == 0L ||
+      timestamp - lastBatterySampleTimestampMs >= BATTERY_SAMPLE_INTERVAL_MS
+  }
+
+  private fun metricsSignature(metrics: Map<String, Double>): String {
+    return metrics.toSortedMap().entries.joinToString(separator = "|") { (key, value) ->
+      "$key=${String.format(Locale.US, "%.6f", value)}"
+    }
+  }
+
+  private fun resetEnvironmentalMetricsStateLocked() {
+    lastThermalMetricsSignature = null
+    lastBatteryMetricsSignature = null
+    lastBatterySampleTimestampMs = 0L
   }
 
   private fun Map<String, Any>.toJsonObject(): JSONObject? {
