@@ -1,9 +1,9 @@
 #include "InstallMargeloAnalyticsSdk.hpp"
 #include "AnalyticsLogger.hpp"
+#include "../utils/ExceptionHelper.hpp"
 
 #include <jsi/instrumentation.h>
 
-#include <exception>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -17,14 +17,6 @@ std::mutex jsHeapInfoMutex;
 std::weak_ptr<facebook::react::CallInvoker> jsCallInvoker;
 JSHeapInfo cachedHeapInfo;
 bool heapRefreshInFlight = false;
-
-void logException(const std::string& context, const std::exception& error) {
-  logger::log(logger::LogLevel::Error, context + ": " + error.what());
-}
-
-void logUnknownException(const std::string& context) {
-  logger::log(logger::LogLevel::Error, context + ": unknown non-std exception.");
-}
 
 JSHeapInfo readHeapInfo(facebook::jsi::Runtime& runtime) {
   auto heapInfo = runtime.instrumentation().getHeapInfo(false);
@@ -54,10 +46,10 @@ void install(
   try {
     heapInfo = readHeapInfo(runtime);
   } catch (const std::exception& error) {
-    logException("Failed to read initial JS heap info during install()", error);
+    utils::logException("Failed to read initial JS heap info during install()", error);
     heapInfo.clear();
   } catch (...) {
-    logUnknownException("Failed to read initial JS heap info during install()");
+    utils::logUnknownException("Failed to read initial JS heap info during install()");
     heapInfo.clear();
   }
 
@@ -83,10 +75,10 @@ bool getJSHeapInfoAsync(JSHeapInfoCallback callback) {
       try {
         heapInfo = readHeapInfo(runtime);
       } catch (const std::exception& error) {
-        logException("Failed to read JS heap info in async JS task", error);
+        utils::logException("Failed to read JS heap info in async JS task", error);
         heapInfo.clear();
       } catch (...) {
-        logUnknownException("Failed to read JS heap info in async JS task");
+        utils::logUnknownException("Failed to read JS heap info in async JS task");
         heapInfo.clear();
       }
 
@@ -99,10 +91,10 @@ bool getJSHeapInfoAsync(JSHeapInfoCallback callback) {
     });
     return true;
   } catch (const std::exception& error) {
-    logException("Failed to schedule async JS heap read", error);
+    utils::logException("Failed to schedule async JS heap read", error);
     return false;
   } catch (...) {
-    logUnknownException("Failed to schedule async JS heap read");
+    utils::logUnknownException("Failed to schedule async JS heap read");
     return false;
   }
 }
@@ -131,21 +123,21 @@ JSHeapInfo getJSHeapInfoSnapshot() {
       try {
         refreshCachedHeapInfo(runtime);
       } catch (const std::exception& error) {
-        logException("Failed to refresh cached JS heap info", error);
+        utils::logException("Failed to refresh cached JS heap info", error);
         std::lock_guard<std::mutex> lock(jsHeapInfoMutex);
         heapRefreshInFlight = false;
       } catch (...) {
-        logUnknownException("Failed to refresh cached JS heap info");
+        utils::logUnknownException("Failed to refresh cached JS heap info");
         std::lock_guard<std::mutex> lock(jsHeapInfoMutex);
         heapRefreshInFlight = false;
       }
     });
   } catch (const std::exception& error) {
-    logException("Failed to schedule cached JS heap refresh", error);
+    utils::logException("Failed to schedule cached JS heap refresh", error);
     std::lock_guard<std::mutex> lock(jsHeapInfoMutex);
     heapRefreshInFlight = false;
   } catch (...) {
-    logUnknownException("Failed to schedule cached JS heap refresh");
+    utils::logUnknownException("Failed to schedule cached JS heap refresh");
     std::lock_guard<std::mutex> lock(jsHeapInfoMutex);
     heapRefreshInFlight = false;
   }
