@@ -15,4 +15,16 @@ const config = withMetroConfig(getDefaultConfig(__dirname), {
   dirname: __dirname,
 });
 
+config.resolver = {
+  ...config.resolver,
+  // Watchman recrawls in this monorepo can make Metro miss transitive modules.
+  // Use Node FS crawling for deterministic resolution.
+  useWatchman: false,
+  // Prefer app-local dependencies, then fall back to monorepo root.
+  nodeModulesPaths: [
+    path.join(__dirname, 'node_modules'),
+    path.join(root, 'node_modules'),
+  ],
+};
+
 module.exports = config;

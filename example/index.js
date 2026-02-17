@@ -1,4 +1,8 @@
 import { PerformanceAnalytics } from 'margelo-analytics-sdk';
+import { enableScreens } from 'react-native-screens';
+
+enableScreens();
+
 PerformanceAnalytics.init({
   apiToken: 'demo-token',
   enableBackgroundSampling: false,
