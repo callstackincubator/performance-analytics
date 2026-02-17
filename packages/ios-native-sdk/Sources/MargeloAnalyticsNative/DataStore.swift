@@ -41,7 +41,8 @@ final class DataStore {
     type: String,
     timestamp: Int64,
     metrics: [String: Double],
-    dimensions: [String: String] = [:]
+    dimensions: [String: String] = [:],
+    attributes: [String: Any] = [:]
   ) {
     lock.lock()
     var sample: [String: Any] = [
@@ -51,6 +52,9 @@ final class DataStore {
     ]
     if !dimensions.isEmpty {
       sample["dimensions"] = dimensions
+    }
+    if !attributes.isEmpty {
+      sample["attributes"] = attributes
     }
     inMemorySamples.append(sample)
     lock.unlock()

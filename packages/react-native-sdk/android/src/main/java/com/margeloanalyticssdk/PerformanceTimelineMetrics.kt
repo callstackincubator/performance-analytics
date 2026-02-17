@@ -16,8 +16,8 @@ object PerformanceTimelineMetrics {
       nativeDrainEntries()
     } catch (error: Throwable) {
       AnalyticsLogger.e("$TAG nativeDrainEntries threw.", error)
-      emptyList<Map<String, Any?>>()
-    }
+      null
+    } ?: emptyList()
 
     val samples = mutableListOf<MetricSample>()
     for (entry in entries) {
@@ -50,13 +50,20 @@ object PerformanceTimelineMetrics {
         "entryType" to entryType,
         "entryName" to entryName
       )
-      addStringDimension(entry, dimensions, "detailJson", "entryDetailJson")
+      val attributes = mutableMapOf<String, Any?>()
+      if (entry.containsKey("detail")) {
+        val detail = entry["detail"]
+        if (detail != null) {
+          attributes["entryDetail"] = detail
+        }
+      }
 
       samples += MetricSample(
         type = "performance",
         timestamp = timestamp,
         metrics = metrics,
-        dimensions = dimensions
+        dimensions = dimensions,
+        attributes = attributes
       )
     }
 
@@ -69,8 +76,8 @@ object PerformanceTimelineMetrics {
       nativeGetStartupTiming()
     } catch (error: Throwable) {
       AnalyticsLogger.e("$TAG nativeGetStartupTiming threw.", error)
-      emptyMap<String, Any?>()
-    }
+      null
+    } ?: emptyMap()
 
     val metrics = mutableMapOf<String, Double>()
     for ((key, value) in rawMap) {
@@ -91,17 +98,7 @@ object PerformanceTimelineMetrics {
     metrics[metricKey] = value
   }
 
-  private fun addStringDimension(
-    rawEntry: Map<String, Any?>,
-    dimensions: MutableMap<String, String>,
-    sourceKey: String,
-    dimensionKey: String
-  ) {
-    val value = (rawEntry[sourceKey] as? String)?.takeIf { it.isNotBlank() } ?: return
-    dimensions[dimensionKey] = value
-  }
+  private external fun nativeDrainEntries(): List<Map<String, Any?>>?
 
-  private external fun nativeDrainEntries(): List<Map<String, Any?>>
-
-  private external fun nativeGetStartupTiming(): Map<String, Any?>
+  private external fun nativeGetStartupTiming(): Map<String, Any?>?
 }

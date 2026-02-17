@@ -9,7 +9,8 @@ data class MetricSample(
   val type: String,
   val timestamp: Long,
   val metrics: Map<String, Double>,
-  val dimensions: Map<String, String> = emptyMap()
+  val dimensions: Map<String, String> = emptyMap(),
+  val attributes: Map<String, Any?> = emptyMap()
 )
 
 class DataStore(filesDir: File) {
@@ -71,6 +72,9 @@ class DataStore(filesDir: File) {
             put("metrics", JSONObject(sample.metrics))
             if (sample.dimensions.isNotEmpty()) {
               put("dimensions", JSONObject(sample.dimensions))
+            }
+            if (sample.attributes.isNotEmpty()) {
+              put("attributes", mapToJsonObject(sample.attributes))
             }
           })
         }
@@ -147,16 +151,88 @@ class DataStore(filesDir: File) {
         dimensions[key] = dimensionsJson.optString(key, "")
       }
 
+      val attributesJson = sampleJson.optJSONObject("attributes")
+      val attributes = jsonObjectToAnyMap(attributesJson)
+
       parsedSamples.add(
         MetricSample(
           type = sampleJson.optString("type", ""),
           timestamp = sampleJson.optLong("timestamp", 0L),
           metrics = metrics,
-          dimensions = dimensions
+          dimensions = dimensions,
+          attributes = attributes
         )
       )
     }
 
     return parsedSamples
+  }
+
+  private fun mapToJsonObject(map: Map<String, Any?>): JSONObject {
+    val json = JSONObject()
+    map.forEach { (key, value) ->
+      json.put(key, anyToJsonValue(value))
+    }
+    return json
+  }
+
+  private fun anyToJsonValue(value: Any?): Any? {
+    return when (value) {
+      null -> JSONObject.NULL
+      is Map<*, *> -> {
+        val mapValue = mutableMapOf<String, Any?>()
+        value.forEach { (rawKey, rawNestedValue) ->
+          val key = rawKey?.toString() ?: return@forEach
+          mapValue[key] = anyToJsonValue(rawNestedValue)
+        }
+        mapToJsonObject(mapValue)
+      }
+      is Iterable<*> -> {
+        JSONArray().apply {
+          value.forEach { nestedValue ->
+            put(anyToJsonValue(nestedValue))
+          }
+        }
+      }
+      is Array<*> -> {
+        JSONArray().apply {
+          value.forEach { nestedValue ->
+            put(anyToJsonValue(nestedValue))
+          }
+        }
+      }
+      else -> JSONObject.wrap(value)
+    }
+  }
+
+  private fun jsonObjectToAnyMap(jsonObject: JSONObject?): Map<String, Any?> {
+    if (jsonObject == null) {
+      return emptyMap()
+    }
+
+    val result = mutableMapOf<String, Any?>()
+    val keys = jsonObject.keys()
+    while (keys.hasNext()) {
+      val key = keys.next()
+      result[key] = jsonValueToAny(jsonObject.opt(key))
+    }
+    return result
+  }
+
+  private fun jsonArrayToAnyList(jsonArray: JSONArray): List<Any?> {
+    val values = mutableListOf<Any?>()
+    for (index in 0 until jsonArray.length()) {
+      values += jsonValueToAny(jsonArray.opt(index))
+    }
+    return values
+  }
+
+  private fun jsonValueToAny(value: Any?): Any? {
+    return when (value) {
+      null, JSONObject.NULL -> null
+      is JSONObject -> jsonObjectToAnyMap(value)
+      is JSONArray -> jsonArrayToAnyList(value)
+      else -> value
+    }
   }
 }

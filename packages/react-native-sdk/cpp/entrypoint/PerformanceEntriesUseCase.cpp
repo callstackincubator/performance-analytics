@@ -6,9 +6,6 @@
 #include <react/performance/timeline/PerformanceEntry.h>
 #include <react/performance/timeline/PerformanceEntryReporter.h>
 #endif
-#if MARGELO_ANALYTICS_SDK_HAS_RN_PERFORMANCE_MEASURE_DETAILS
-#include <folly/json.h>
-#endif
 
 #include <string>
 #include <utility>
@@ -84,7 +81,7 @@ PerformanceEntryRecord serializePerformanceEntry(const facebook::react::Performa
 #endif
 
 #if MARGELO_ANALYTICS_SDK_HAS_RN_PERFORMANCE_MEASURE_DETAILS
-std::optional<std::string> serializeMeasureDetailJson(
+std::optional<folly::dynamic> resolveMeasureDetail(
     const std::optional<facebook::react::UserTimingDetailProvider>& detailProvider) {
   if (!detailProvider.has_value() || !(*detailProvider)) {
     return std::nullopt;
@@ -95,7 +92,7 @@ std::optional<std::string> serializeMeasureDetailJson(
     return std::nullopt;
   }
 
-  return folly::toJson(detail);
+  return detail;
 }
 #endif
 
@@ -140,7 +137,7 @@ void PerformanceEntriesUseCase::bufferMeasureEntry(
     record.entryType = toEntryTypeString(entry.entryType);
     record.startTimeMs = entry.startTime.toDOMHighResTimeStamp();
     record.durationMs = entry.duration.toDOMHighResTimeStamp();
-    record.detailJson = serializeMeasureDetailJson(detailProvider);
+    record.detail = resolveMeasureDetail(detailProvider);
 
     std::lock_guard<std::mutex> lock(mutex_);
     pushBufferedEntryLocked(std::move(record));

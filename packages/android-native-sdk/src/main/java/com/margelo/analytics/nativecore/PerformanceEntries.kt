@@ -6,7 +6,8 @@ data class PerformanceEntry(
   val startTimeMs: Double,
   val durationMs: Double,
   val metrics: Map<String, Double> = emptyMap(),
-  val dimensions: Map<String, String> = emptyMap()
+  val dimensions: Map<String, String> = emptyMap(),
+  val attributes: Map<String, Any?> = emptyMap()
 )
 
 object ManualPerformanceEntries {
@@ -70,7 +71,8 @@ object ManualPerformanceEntries {
         type = "performance",
         timestamp = timestamp,
         metrics = metrics,
-        dimensions = dimensions
+        dimensions = dimensions,
+        attributes = entry.attributes
       )
     }
   }
