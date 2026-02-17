@@ -84,7 +84,11 @@ final class DataStore {
     }
   }
 
-  func flushCurrentSessionToDisk(sessionId: String, device: [String: Any]) {
+  func flushCurrentSessionToDisk(
+    sessionId: String,
+    device: [String: Any],
+    sessionMetadata: [String: Any] = [:]
+  ) {
     lock.lock()
     let bufferedSamples = inMemorySamples
     inMemorySamples.removeAll()
@@ -98,11 +102,14 @@ final class DataStore {
     var mergedSamples = readSamplesFromPayload(fileURL: sessionFileURL)
     mergedSamples.append(contentsOf: bufferedSamples)
 
-    let payload: [String: Any] = [
+    var payload: [String: Any] = [
       "sessionId": sessionId,
       "device": device,
       "samples": mergedSamples,
     ]
+    if !sessionMetadata.isEmpty {
+      payload["sessionMetadata"] = sessionMetadata
+    }
 
     guard let data = try? JSONSerialization.data(withJSONObject: payload) else {
       return

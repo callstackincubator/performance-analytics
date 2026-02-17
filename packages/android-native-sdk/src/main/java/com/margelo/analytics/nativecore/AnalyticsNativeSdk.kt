@@ -32,6 +32,7 @@ object AnalyticsNativeSdk {
 
   private var sessionId: String? = null
   private var deviceInfo: JSONObject? = null
+  private var sessionMetadata: JSONObject? = null
   private var didRecordStartupTiming: Boolean = false
 
   fun setRuntimeMetricsProvider(provider: RuntimeMetricsProvider?) {
@@ -183,6 +184,7 @@ object AnalyticsNativeSdk {
   private fun ensureSessionLocked() {
     if (sessionId == null) {
       sessionId = UUID.randomUUID().toString()
+      sessionMetadata = null
       didRecordStartupTiming = false
       AnalyticsLogger.i("Created sessionId=$sessionId")
     }
@@ -193,6 +195,10 @@ object AnalyticsNativeSdk {
         put("appStartNanos", appStartNanos)
       }
       AnalyticsLogger.d("Device info captured for sessionId=$sessionId")
+    }
+
+    if (sessionMetadata == null) {
+      sessionMetadata = runtimeMetricsProvider.metadata().toJsonObject()
     }
 
     recordStartupTimingIfNeededLocked()
@@ -275,7 +281,11 @@ object AnalyticsNativeSdk {
     val currentSessionId = sessionId ?: return
     val currentDeviceInfo = deviceInfo ?: return
     val currentDataStore = dataStore ?: return
-    val file = currentDataStore.flushCurrentSessionToDisk(currentSessionId, currentDeviceInfo)
+    val file = currentDataStore.flushCurrentSessionToDisk(
+      sessionId = currentSessionId,
+      device = currentDeviceInfo,
+      sessionMetadata = sessionMetadata
+    )
     if (file != null) {
       AnalyticsLogger.d("Session flush complete: ${file.absolutePath}")
     } else {
@@ -328,5 +338,16 @@ object AnalyticsNativeSdk {
       "Buffered ${allPerformanceSamples.size} performance entries at ts=$timestamp " +
         "(runtime=${runtimePerformanceSamples.size}, manual=${manualPerformanceSamples.size})"
     )
+  }
+
+  private fun Map<String, Any>.toJsonObject(): JSONObject? {
+    if (isEmpty()) {
+      return null
+    }
+    return JSONObject().apply {
+      forEach { (key, value) ->
+        put(key, JSONObject.wrap(value))
+      }
+    }
   }
 }

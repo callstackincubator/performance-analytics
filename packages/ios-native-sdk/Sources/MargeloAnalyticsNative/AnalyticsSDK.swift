@@ -14,6 +14,7 @@ final class AnalyticsSDK: NSObject {
   private var appStartEpochMs: Int64 = 0
   private var sessionId: String?
   private var deviceInfo: [String: Any]?
+  private var sessionMetadata: [String: Any]?
   private var timer: DispatchSourceTimer?
   private let dataStore = DataStore()
   private var didRegisterBackgroundTask = false
@@ -148,12 +149,17 @@ final class AnalyticsSDK: NSObject {
   private func ensureSession() {
     if sessionId == nil {
       sessionId = UUID().uuidString
+      sessionMetadata = nil
       didRecordStartupTiming = false
     }
     if deviceInfo == nil {
-      var metadata = DeviceInfo.collect()
-      metadata["appStartEpochMs"] = appStartEpochMs
-      deviceInfo = metadata
+      var info = DeviceInfo.collect()
+      info["appStartEpochMs"] = appStartEpochMs
+      deviceInfo = info
+    }
+    if sessionMetadata == nil {
+      let metadata = runtimeMetricsProvider?.getMetadata() ?? [:]
+      sessionMetadata = metadata.isEmpty ? nil : metadata
     }
     recordStartupTimingIfNeeded()
   }
@@ -234,7 +240,11 @@ final class AnalyticsSDK: NSObject {
     guard let sessionId, let deviceInfo else {
       return
     }
-    dataStore.flushCurrentSessionToDisk(sessionId: sessionId, device: deviceInfo)
+    dataStore.flushCurrentSessionToDisk(
+      sessionId: sessionId,
+      device: deviceInfo,
+      sessionMetadata: sessionMetadata ?? [:]
+    )
   }
 
   private func recordStartupTimingIfNeeded() {

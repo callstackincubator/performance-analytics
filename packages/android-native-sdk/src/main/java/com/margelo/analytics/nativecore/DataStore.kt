@@ -43,7 +43,11 @@ class DataStore(filesDir: File) {
     return movedFiles
   }
 
-  fun flushCurrentSessionToDisk(sessionId: String, device: JSONObject): File? {
+  fun flushCurrentSessionToDisk(
+    sessionId: String,
+    device: JSONObject,
+    sessionMetadata: JSONObject? = null
+  ): File? {
     val samplesSnapshot = inMemorySamples.toList()
     if (samplesSnapshot.isEmpty()) {
       return null
@@ -56,6 +60,9 @@ class DataStore(filesDir: File) {
     val payload = JSONObject().apply {
       put("sessionId", sessionId)
       put("device", device)
+      if (sessionMetadata != null) {
+        put("sessionMetadata", sessionMetadata)
+      }
       put("samples", JSONArray().apply {
         mergedSamples.forEach { sample ->
           put(JSONObject().apply {

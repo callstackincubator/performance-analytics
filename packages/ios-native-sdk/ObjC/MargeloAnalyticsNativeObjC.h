@@ -7,6 +7,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)getJSHeapInfoAsync:(void (^)(NSDictionary<NSString *, NSNumber *> *heapInfo))callback;
 - (NSArray<NSDictionary<NSString *, id> *> *)drainPerformanceEntries;
 - (NSDictionary<NSString *, NSNumber *> *)getStartupTiming;
+- (NSDictionary<NSString *, id> *)getMetadata;
 
 @end
 

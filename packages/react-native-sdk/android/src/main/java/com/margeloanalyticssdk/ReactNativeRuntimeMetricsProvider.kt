@@ -1,5 +1,6 @@
 package com.margeloanalyticssdk
 
+import com.facebook.react.modules.systeminfo.ReactNativeVersion
 import com.margelo.analytics.nativecore.HeapMetricsCallback
 import com.margelo.analytics.nativecore.MetricSample
 import com.margelo.analytics.nativecore.RuntimeMetricsProvider
@@ -18,5 +19,22 @@ object ReactNativeRuntimeMetricsProvider : RuntimeMetricsProvider {
 
   override fun startupTimingMetrics(): Map<String, Double> {
     return PerformanceTimelineMetrics.getStartupTimingMetrics()
+  }
+
+  override fun metadata(): Map<String, Any> {
+    val version = ReactNativeVersion.VERSION
+    val major = (version["major"] as? Number)?.toInt() ?: return emptyMap()
+    val minor = (version["minor"] as? Number)?.toInt() ?: return emptyMap()
+    val patch = (version["patch"] as? Number)?.toInt() ?: return emptyMap()
+    val prerelease = version["prerelease"]?.toString()
+    val stableVersion = "$major.$minor.$patch"
+    val fullVersion =
+      if (prerelease.isNullOrBlank()) {
+        stableVersion
+      } else {
+        "$stableVersion-$prerelease"
+      }
+
+    return mapOf("reactNativeVersion" to fullVersion)
   }
 }

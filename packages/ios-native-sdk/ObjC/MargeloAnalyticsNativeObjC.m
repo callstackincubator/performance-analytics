@@ -42,6 +42,11 @@
   return [self.provider getStartupTiming];
 }
 
+- (NSDictionary<NSString *, id> *)getMetadata
+{
+  return [self.provider getMetadata];
+}
+
 @end
 
 @interface MargeloAnalyticsNativeObjC ()

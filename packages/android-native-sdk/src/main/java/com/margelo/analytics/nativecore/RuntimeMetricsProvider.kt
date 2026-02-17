@@ -12,6 +12,8 @@ interface RuntimeMetricsProvider {
   fun drainPerformanceSamples(timestamp: Long): List<MetricSample>
 
   fun startupTimingMetrics(): Map<String, Double>
+
+  fun metadata(): Map<String, Any>
 }
 
 object NoopRuntimeMetricsProvider : RuntimeMetricsProvider {
@@ -22,4 +24,6 @@ object NoopRuntimeMetricsProvider : RuntimeMetricsProvider {
   override fun drainPerformanceSamples(timestamp: Long): List<MetricSample> = emptyList()
 
   override fun startupTimingMetrics(): Map<String, Double> = emptyMap()
+
+  override fun metadata(): Map<String, Any> = emptyMap()
 }

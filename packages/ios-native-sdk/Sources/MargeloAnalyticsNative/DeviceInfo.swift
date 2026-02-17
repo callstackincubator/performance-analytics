@@ -33,7 +33,7 @@ enum DeviceInfo {
     let screenHeight = 0
     #endif
 
-    return [
+    let deviceInfo: [String: Any] = [
       "deviceId": deviceId,
       "deviceModel": deviceModel,
       "osName": osName,
@@ -48,6 +48,8 @@ enum DeviceInfo {
       "memoryClass": deriveMemoryClass(totalMemoryBytes: physicalMemory),
       "performanceClass": derivePerformanceClass(cpuCores: cpuCores, totalMemoryBytes: physicalMemory),
     ]
+
+    return deviceInfo
   }
 
   private static func deriveMemoryClass(totalMemoryBytes: Int64) -> String {
