@@ -24,6 +24,16 @@ add_library(
   ${android_files}
 )
 
+# Ensure ELF LOAD segments are 16 KB aligned for Android 15+ requirements.
+if(CMAKE_SYSTEM_NAME STREQUAL "Android")
+  target_link_options(
+    margeloanalyticssdk
+    PRIVATE
+    "-Wl,-z,max-page-size=16384"
+    "-Wl,-z,common-page-size=16384"
+  )
+endif()
+
 target_include_directories(
   margeloanalyticssdk
   PRIVATE
