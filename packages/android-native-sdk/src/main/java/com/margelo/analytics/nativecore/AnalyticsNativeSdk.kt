@@ -60,7 +60,7 @@ object AnalyticsNativeSdk {
       this.sampleIntervalMs = sampleIntervalMs.coerceAtLeast(MIN_SAMPLE_INTERVAL_MS)
       this.enableBackgroundSampling = enableBackgroundSampling
       if (dataStore == null) {
-        dataStore = DataStore(appContext.filesDir)
+        dataStore = DataStore(appContext.getExternalFilesDir(null)!!)
       }
       if (sessionId == null) {
         sessionId = UUID.randomUUID().toString()

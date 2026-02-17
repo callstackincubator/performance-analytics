@@ -13,6 +13,10 @@ data class MetricSample(
 )
 
 class DataStore(filesDir: File) {
+
+  init {
+    AnalyticsLogger.d("Initialized DataStore with currentDir=${filesDir.absolutePath}")
+  }
   private val inMemorySamples = CopyOnWriteArrayList<MetricSample>()
   private val currentDir: File = File(filesDir, "margelo-analytics/current").apply {
     mkdirs()

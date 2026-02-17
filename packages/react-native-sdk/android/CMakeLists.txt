@@ -6,6 +6,9 @@ set(CMAKE_CXX_STANDARD 20)
 
 set(shared_files
   ../cpp/entrypoint/InstallMargeloAnalyticsSdk.cpp
+  ../cpp/entrypoint/JSHeapInfoUseCase.cpp
+  ../cpp/entrypoint/PerformanceEntriesUseCase.cpp
+  ../cpp/entrypoint/StartupTimingUseCase.cpp
 )
 
 set(android_files
