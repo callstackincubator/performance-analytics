@@ -2,7 +2,12 @@ package com.margelo.analytics.nativecore
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.os.Build
 import android.os.Debug
+import android.os.PowerManager
 import android.os.SystemClock
 import android.system.Os
 import android.system.OsConstants
@@ -13,6 +18,8 @@ object MetricsCollector {
   private const val CLOCK_TICKS_FALLBACK = 100.0
   private const val NANOSECONDS_PER_SECOND = 1_000_000_000.0
   private const val MILLISECONDS_PER_SECOND = 1_000.0
+  private const val THERMAL_STATUS_UNKNOWN = -1
+  private const val BATTERY_LEVEL_UNKNOWN_PERCENT = -1.0
 
   private var lastRealtimeNanos: Long = 0L
   private var lastTotalCpuTicks: Double = 0.0
@@ -59,7 +66,7 @@ object MetricsCollector {
     )
   }
 
-  fun collectCpu(): Map<String, Double> {
+  fun collectCpu(context: Context): Map<String, Double> {
     val statText = try {
       File("/proc/self/stat").readText()
     } catch (error: Throwable) {
@@ -82,6 +89,8 @@ object MetricsCollector {
     val cpuChildrenUserTimeMs = ticksToMilliseconds(cpuFields.cutime)
     val cpuChildrenSystemTimeMs = ticksToMilliseconds(cpuFields.cstime)
     val cpuTotalTimeMs = cpuUserTimeMs + cpuSystemTimeMs + cpuChildrenUserTimeMs + cpuChildrenSystemTimeMs
+    val thermalStatus = readThermalStatus(context)
+    val batteryMetrics = readBatteryMetrics(context)
 
     return mapOf(
       "cpuUserTimeMs" to cpuUserTimeMs,
@@ -90,7 +99,51 @@ object MetricsCollector {
       "cpuChildrenSystemTimeMs" to cpuChildrenSystemTimeMs,
       "cpuTotalTimeMs" to cpuTotalTimeMs,
       "cpuUsagePercent" to cpuUsagePercent,
-      "threadCount" to cpuFields.numThreads
+      "threadCount" to cpuFields.numThreads,
+      "thermalStatusLevelCount" to thermalStatus.toDouble(),
+      "thermalStatusAvailableFlag" to if (thermalStatus == THERMAL_STATUS_UNKNOWN) 0.0 else 1.0,
+      "thermalThrottlingFlag" to if (thermalStatus >= PowerManager.THERMAL_STATUS_SEVERE) 1.0 else 0.0
+    ) + batteryMetrics
+  }
+
+  private fun readThermalStatus(context: Context): Int {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+      return THERMAL_STATUS_UNKNOWN
+    }
+
+    return try {
+      val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+      powerManager?.currentThermalStatus ?: THERMAL_STATUS_UNKNOWN
+    } catch (error: Throwable) {
+      AnalyticsLogger.w("Failed to read current thermal status.", error)
+      THERMAL_STATUS_UNKNOWN
+    }
+  }
+
+  private fun readBatteryMetrics(context: Context): Map<String, Double> {
+    val batteryIntent = try {
+      context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    } catch (error: Throwable) {
+      AnalyticsLogger.w("Failed to read battery state.", error)
+      null
+    } ?: return mapOf(
+      "batteryLevelPercent" to BATTERY_LEVEL_UNKNOWN_PERCENT,
+      "batteryLevelAvailableFlag" to 0.0
+    )
+
+    val level = batteryIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+    val scale = batteryIntent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+    if (level < 0 || scale <= 0) {
+      return mapOf(
+        "batteryLevelPercent" to BATTERY_LEVEL_UNKNOWN_PERCENT,
+        "batteryLevelAvailableFlag" to 0.0
+      )
+    }
+
+    val batteryLevelPercent = ((level.toDouble() / scale.toDouble()) * 100.0).coerceIn(0.0, 100.0)
+    return mapOf(
+      "batteryLevelPercent" to batteryLevelPercent,
+      "batteryLevelAvailableFlag" to 1.0
     )
   }
 

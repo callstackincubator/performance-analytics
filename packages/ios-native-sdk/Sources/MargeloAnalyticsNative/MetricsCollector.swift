@@ -1,8 +1,13 @@
 import Foundation
 import Darwin
+#if os(iOS)
+import UIKit
+#endif
 
 enum MetricsCollector {
   private static let microsecondsPerMillisecond = 1_000.0
+  private static let thermalStatusUnknown = -1.0
+  private static let batteryLevelUnknownPercent = -1.0
 
   static func collectMemory() -> [String: Double] {
     var vmInfo = task_vm_info_data_t()
@@ -88,6 +93,8 @@ enum MetricsCollector {
       .clamped(to: 0.0...100.0)
     let cpuUserTimeMs = userTimeMicros / microsecondsPerMillisecond
     let cpuSystemTimeMs = systemTimeMicros / microsecondsPerMillisecond
+    let thermalMetrics = collectThermalMetrics()
+    let batteryMetrics = collectBatteryMetrics()
 
     return [
       "cpuUserTimeMs": cpuUserTimeMs,
@@ -96,6 +103,53 @@ enum MetricsCollector {
       "cpuUsagePercent": cpuUsagePercent,
       "threadCount": Double(threadCount),
     ]
+    .merging(thermalMetrics) { _, new in new }
+    .merging(batteryMetrics) { _, new in new }
+  }
+
+  private static func collectThermalMetrics() -> [String: Double] {
+    let thermalLevelCount: Double
+
+    switch ProcessInfo.processInfo.thermalState {
+    case .nominal:
+      thermalLevelCount = 0.0
+    case .fair:
+      thermalLevelCount = 1.0
+    case .serious:
+      thermalLevelCount = 2.0
+    case .critical:
+      thermalLevelCount = 3.0
+    @unknown default:
+      thermalLevelCount = thermalStatusUnknown
+    }
+
+    return [
+      "thermalStatusLevelCount": thermalLevelCount,
+      "thermalStatusAvailableFlag": thermalLevelCount == thermalStatusUnknown ? 0.0 : 1.0,
+      "thermalThrottlingFlag": thermalLevelCount >= 2.0 ? 1.0 : 0.0,
+    ]
+  }
+
+  private static func collectBatteryMetrics() -> [String: Double] {
+    #if os(iOS)
+    let batteryLevel = UIDevice.current.batteryLevel
+    if batteryLevel < 0 {
+      return [
+        "batteryLevelPercent": batteryLevelUnknownPercent,
+        "batteryLevelAvailableFlag": 0.0,
+      ]
+    }
+
+    return [
+      "batteryLevelPercent": (Double(batteryLevel) * 100.0).clamped(to: 0.0...100.0),
+      "batteryLevelAvailableFlag": 1.0,
+    ]
+    #else
+    return [
+      "batteryLevelPercent": batteryLevelUnknownPercent,
+      "batteryLevelAvailableFlag": 0.0,
+    ]
+    #endif
   }
 }
 

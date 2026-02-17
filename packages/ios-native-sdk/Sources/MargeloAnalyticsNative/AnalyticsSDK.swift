@@ -19,6 +19,7 @@ final class AnalyticsSDK: NSObject {
   private let dataStore = DataStore()
   private var didRegisterBackgroundTask = false
   private var didRecordStartupTiming = false
+  private var didRequestBatteryMonitoring = false
   private var runtimeMetricsProvider: MargeloAnalyticsRuntimeMetricsProvider?
   private var lifecycleObservers: [NSObjectProtocol] = []
 
@@ -128,12 +129,27 @@ final class AnalyticsSDK: NSObject {
     if self.appStartEpochMs == 0 {
       self.appStartEpochMs = Int64(Date().timeIntervalSince1970 * 1000)
     }
+    self.enableBatteryMonitoringIfNeeded()
     if self.sessionId == nil {
       self.sessionId = UUID().uuidString
       self.didRecordStartupTiming = false
     }
     self.dataStore.promoteStaleCurrentSessions(activeSessionId: self.sessionId)
     self.registerBackgroundTasksIfNeeded()
+  }
+
+  private func enableBatteryMonitoringIfNeeded() {
+    #if os(iOS)
+    guard !didRequestBatteryMonitoring else {
+      return
+    }
+    didRequestBatteryMonitoring = true
+    DispatchQueue.main.async {
+      if !UIDevice.current.isBatteryMonitoringEnabled {
+        UIDevice.current.isBatteryMonitoringEnabled = true
+      }
+    }
+    #endif
   }
 
   private func registerBackgroundTasksIfNeeded() {

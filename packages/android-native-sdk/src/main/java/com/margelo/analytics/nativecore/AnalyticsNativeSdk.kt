@@ -247,7 +247,7 @@ object AnalyticsNativeSdk {
             val timestamp = System.currentTimeMillis()
             val memoryMetrics = MetricsCollector.collectMemory(currentContext).toMutableMap()
             memoryMetrics.putAll(jsHeapMetrics)
-            val cpuMetrics = MetricsCollector.collectCpu()
+            val cpuMetrics = MetricsCollector.collectCpu(currentContext)
             val samples = mutableListOf(
               MetricSample("memory", timestamp, memoryMetrics),
               MetricSample("cpu", timestamp, cpuMetrics)
