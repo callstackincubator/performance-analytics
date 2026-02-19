@@ -11358,12 +11358,12 @@ __metadata:
 
 "react-native-superconfig@patch:react-native-superconfig@npm%3A0.10.0#~/.yarn/patches/react-native-superconfig-npm-0.10.0-dbbf379388.patch":
   version: 0.10.0
-  resolution: "react-native-superconfig@patch:react-native-superconfig@npm%3A0.10.0#~/.yarn/patches/react-native-superconfig-npm-0.10.0-dbbf379388.patch::version=0.10.0&hash=da6d12"
+  resolution: "react-native-superconfig@patch:react-native-superconfig@npm%3A0.10.0#~/.yarn/patches/react-native-superconfig-npm-0.10.0-dbbf379388.patch::version=0.10.0&hash=4208b1"
   peerDependencies:
     react: "*"
     react-native: "*"
     react-native-nitro-modules: "*"
-  checksum: 10c0/cb528f689184cd18db1dfb620c98e0cb0702934fafd09816d7688087c82af4b9618cacf8f8970bec1359d4101552fb17cea330f11e0d7c5e8df00fc451aa6455
+  checksum: 10c0/2f6c743c2ed42c89a25fbc53ecb43c4f3326d3a250a68a97c2cdb8ec8557485b597db1daadb87130be8c92f05f1bc8dafc7a7fa06a16bd8f06c37fbb77496553
   languageName: node
   linkType: hard
 
