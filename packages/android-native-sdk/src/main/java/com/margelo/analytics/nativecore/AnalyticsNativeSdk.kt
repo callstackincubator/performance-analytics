@@ -123,9 +123,21 @@ object AnalyticsNativeSdk {
   fun readStoredPayloadFilesForDebug(context: Context? = null): DebugStoredPayloadFiles {
     synchronized(lock) {
       context?.applicationContext?.let { appContextRef = WeakReference(it) }
-      if (context != null && dataStore == null) {
-        dataStore = DataStore(context.applicationContext.filesDir)
+      if (dataStore == null) {
+        val appContext = context?.applicationContext ?: appContextRef?.get()
+        if (appContext != null) {
+          dataStore = DataStore(appContext.filesDir)
+        }
       }
+
+      // Materialize the active session payload for debug reads so callers can inspect
+      // the generated JSON even while the app is still in foreground.
+      if (!apiToken.isNullOrBlank()) {
+        ensureSessionLocked()
+      }
+      drainPerformanceEntriesLocked()
+      flushToDiskLocked()
+
       return dataStore?.readStoredPayloadFilesForDebug()
         ?: DebugStoredPayloadFiles(current = emptyList(), pending = emptyList())
     }
