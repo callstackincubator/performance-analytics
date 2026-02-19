@@ -9556,8 +9556,10 @@ __metadata:
     react-native: "npm:0.84.0"
     react-native-builder-bob: "npm:^0.40.18"
     react-native-monorepo-config: "npm:^0.3.3"
+    react-native-nitro-modules: "npm:^0.33.9"
     react-native-safe-area-context: "npm:^5.6.2"
     react-native-screens: "npm:^4.16.0"
+    react-native-superconfig: "npm:^0.10.0"
     strict-uri-encode: "npm:^2.0.0"
   languageName: unknown
   linkType: soft
@@ -11281,6 +11283,16 @@ __metadata:
   languageName: node
   linkType: hard
 
+"react-native-nitro-modules@npm:^0.33.9":
+  version: 0.33.9
+  resolution: "react-native-nitro-modules@npm:0.33.9"
+  peerDependencies:
+    react: "*"
+    react-native: "*"
+  checksum: 10c0/1784fb51abbca6f82d792134055352c42a3bafb3450fc326b04f3cea092126ab1c9ebf152fc0ca43130c46f1537996b06ff33e644a576b03eb97f4413f5c76c3
+  languageName: node
+  linkType: hard
+
 "react-native-reanimated@npm:~4.1.1":
   version: 4.1.6
   resolution: "react-native-reanimated@npm:4.1.6"
@@ -11330,6 +11342,17 @@ __metadata:
     react: "*"
     react-native: "*"
   checksum: 10c0/8ec459ff52cbd317bfca598843a0010b4ca9070d05664f28d792594d8ceabb398b9d68abb578f40295e41f906308efe7ac7359046fba7aaf318a0d9d65446102
+  languageName: node
+  linkType: hard
+
+"react-native-superconfig@npm:^0.10.0":
+  version: 0.10.0
+  resolution: "react-native-superconfig@npm:0.10.0"
+  peerDependencies:
+    react: "*"
+    react-native: "*"
+    react-native-nitro-modules: "*"
+  checksum: 10c0/2afb6ee23915f18fe932e45e2dfc56adb5ad9dbbba848f02ad2cfc41faefc965d5f41524bc0ef1b585635c28e2046e173d441c04c306490c0f7e5a023f119256
   languageName: node
   linkType: hard
 

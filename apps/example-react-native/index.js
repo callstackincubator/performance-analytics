@@ -1,10 +1,16 @@
 import { PerformanceAnalytics } from 'margelo-analytics-sdk';
 import { enableScreens } from 'react-native-screens';
+import Config from 'react-native-superconfig';
 
 enableScreens();
 
+const appKey = Config.APP_KEY;
+if (!appKey) {
+  throw new Error('APP_KEY is not defined in the environment variables');
+}
+
 PerformanceAnalytics.init({
-  apiToken: 'demo-token',
+  apiToken: appKey,
   enableBackgroundSampling: false,
 });
 
