@@ -66,7 +66,9 @@ void StartupTimingUseCase::install() {
 }
 
 StartupTimingInfo StartupTimingUseCase::getSnapshot() {
+  auto startupTiming = readSnapshot();
   std::lock_guard<std::mutex> lock(mutex_);
+  cachedStartupTiming_ = std::move(startupTiming);
   return cachedStartupTiming_;
 }
 

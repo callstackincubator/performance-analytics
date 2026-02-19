@@ -7,6 +7,9 @@ final class AnalyticsSDK: NSObject {
   static let shared = AnalyticsSDK()
 
   private let batterySampleIntervalMs: Int64 = 60_000
+  private let startupTimingStartKey = "reactNativeStartupStartTimeMs"
+  private let startupTimingEndKey = "reactNativeStartupEndTimeMs"
+  private let startupTimingDurationKey = "reactNativeStartupTotalDurationMs"
   private let metricsSignatureLocale = Locale(identifier: "en_US_POSIX")
   private let queue = DispatchQueue(label: "com.margeloanalyticssdk.analytics")
   private var apiToken: String?
@@ -32,12 +35,14 @@ final class AnalyticsSDK: NSObject {
   func setRuntimeMetricsProvider(_ provider: MargeloAnalyticsRuntimeMetricsProvider?) {
     queue.async {
       self.runtimeMetricsProvider = provider
+      AnalyticsLogger.i("Runtime metrics provider updated. available=\(provider != nil)")
     }
   }
 
   func startAutomaticLifecycleTracking() {
     queue.async {
       guard self.lifecycleObservers.isEmpty else {
+        AnalyticsLogger.d("Lifecycle tracking already active.")
         return
       }
 
@@ -61,6 +66,7 @@ final class AnalyticsSDK: NSObject {
       }
 
       self.lifecycleObservers = [activeObserver, backgroundObserver]
+      AnalyticsLogger.i("Automatic lifecycle tracking enabled.")
       #endif
     }
   }
@@ -70,6 +76,7 @@ final class AnalyticsSDK: NSObject {
       let center = NotificationCenter.default
       self.lifecycleObservers.forEach { center.removeObserver($0) }
       self.lifecycleObservers.removeAll()
+      AnalyticsLogger.i("Automatic lifecycle tracking disabled.")
     }
   }
 
@@ -84,7 +91,9 @@ final class AnalyticsSDK: NSObject {
   func handleDidBecomeActive() {
     queue.async {
       self.isForeground = true
+      AnalyticsLogger.d("App entered foreground.")
       guard self.apiToken != nil else {
+        AnalyticsLogger.d("Foreground ignored: setup() not called yet.")
         return
       }
       self.ensureSession()
@@ -96,6 +105,7 @@ final class AnalyticsSDK: NSObject {
   func handleDidEnterBackground() {
     queue.async {
       self.isForeground = false
+      AnalyticsLogger.d("App entered background.")
       if !self.enableBackgroundSampling {
         self.stopSampling()
       }
@@ -111,7 +121,10 @@ final class AnalyticsSDK: NSObject {
       self.sampleIntervalMs = max(1_000, sampleIntervalMs)
       self.enableBackgroundSampling = enableBackgroundSampling
       self.ensureSession()
-      self.dataStore.promoteStaleCurrentSessions(activeSessionId: self.sessionId)
+      let movedSessions = self.dataStore.promoteStaleCurrentSessions(activeSessionId: self.sessionId)
+      AnalyticsLogger.i(
+        "Setup received. sampleIntervalMs=\(Int(self.sampleIntervalMs)) backgroundSampling=\(enableBackgroundSampling) tokenPresent=\(!apiToken.isEmpty) promoted=\(movedSessions)"
+      )
       self.startSampling()
     }
   }
@@ -119,12 +132,15 @@ final class AnalyticsSDK: NSObject {
   func flushNow() {
     queue.async {
       guard self.apiToken != nil else {
+        AnalyticsLogger.w("flushNow() skipped: setup() has not provided an API token yet.")
         return
       }
+      AnalyticsLogger.i("flushNow() requested.")
       self.ensureSession()
       self.collectAndBufferSample {
         self.flushToDisk()
-        _ = BackgroundTransport.shared.flushPending(dataStore: self.dataStore, apiToken: self.apiToken)
+        let uploadResult = BackgroundTransport.shared.flushPending(dataStore: self.dataStore, apiToken: self.apiToken)
+        AnalyticsLogger.i("flushNow() uploadPending result=\(uploadResult)")
       }
     }
   }
@@ -135,17 +151,28 @@ final class AnalyticsSDK: NSObject {
     }
   }
 
+  func attemptRecordStartupTimingIfNeeded() {
+    queue.async {
+      self.recordStartupTimingIfNeeded()
+    }
+  }
+
   private func handleEarlyInitializationLocked() {
     if self.appStartEpochMs == 0 {
       self.appStartEpochMs = Int64(Date().timeIntervalSince1970 * 1000)
+      AnalyticsLogger.i("Captured appStartEpochMs=\(self.appStartEpochMs)")
     }
     self.enableBatteryMonitoringIfNeeded()
     if self.sessionId == nil {
       self.sessionId = UUID().uuidString
       self.didRecordStartupTiming = false
       self.resetEnvironmentalMetricsState()
+      AnalyticsLogger.i("Created sessionId=\(self.sessionId ?? "nil")")
     }
-    self.dataStore.promoteStaleCurrentSessions(activeSessionId: self.sessionId)
+    let movedSessions = self.dataStore.promoteStaleCurrentSessions(activeSessionId: self.sessionId)
+    if movedSessions > 0 {
+      AnalyticsLogger.i("Promoted stale session files during early init: \(movedSessions)")
+    }
     self.registerBackgroundTasksIfNeeded()
   }
 
@@ -167,6 +194,7 @@ final class AnalyticsSDK: NSObject {
     BackgroundTransport.shared.registerTaskIfNeeded(dataStore: dataStore) { [weak self] in
       self?.apiToken
     }
+    AnalyticsLogger.d("Background upload task registration ensured.")
   }
 
   private func ensureSession() {
@@ -175,21 +203,27 @@ final class AnalyticsSDK: NSObject {
       sessionMetadata = nil
       didRecordStartupTiming = false
       resetEnvironmentalMetricsState()
+      AnalyticsLogger.i("Created sessionId=\(sessionId ?? "nil")")
     }
     if deviceInfo == nil {
       var info = DeviceInfo.collect()
       info["appStartEpochMs"] = appStartEpochMs
       deviceInfo = info
+      AnalyticsLogger.d("Device info captured for sessionId=\(sessionId ?? "nil")")
     }
     if sessionMetadata == nil {
       let metadata = runtimeMetricsProvider?.getMetadata() ?? [:]
       sessionMetadata = metadata.isEmpty ? nil : metadata
+      if let sessionMetadata {
+        AnalyticsLogger.d("Session metadata captured keyCount=\(sessionMetadata.count)")
+      }
     }
     recordStartupTimingIfNeeded()
   }
 
   private func startSampling() {
     guard timer == nil else {
+      AnalyticsLogger.d("Sampling already active.")
       return
     }
 
@@ -201,11 +235,13 @@ final class AnalyticsSDK: NSObject {
     }
     self.timer = timer
     timer.resume()
+    AnalyticsLogger.i("Sampling started with intervalMs=\(Int(sampleIntervalMs))")
   }
 
   private func stopSampling() {
     timer?.cancel()
     timer = nil
+    AnalyticsLogger.i("Sampling stopped.")
   }
 
   private func collectAndBufferSample(onComplete: (() -> Void)? = nil) {
@@ -225,6 +261,7 @@ final class AnalyticsSDK: NSObject {
       bufferEnvironmentalSamples(timestamp: timestamp)
       bufferRuntimePerformanceEntrySamples(timestamp: timestamp)
       bufferManualPerformanceEntrySamples(timestamp: timestamp)
+      AnalyticsLogger.d("Collected memory/cpu/env samples at ts=\(timestamp) sessionId=\(self.sessionId ?? "nil")")
 
       if !isForeground && !enableBackgroundSampling {
         flushToDisk()
@@ -274,6 +311,7 @@ final class AnalyticsSDK: NSObject {
 
   private func getJSHeapInfoAsync(completion: @escaping ([String: Double]) -> Void) {
     guard let provider = runtimeMetricsProvider else {
+      AnalyticsLogger.d("Runtime metrics provider unavailable. Continuing without JS heap info.")
       completion([:])
       return
     }
@@ -301,6 +339,7 @@ final class AnalyticsSDK: NSObject {
     bufferManualPerformanceEntrySamples(timestamp: timestamp)
 
     guard let sessionId, let deviceInfo else {
+      AnalyticsLogger.d("flushToDisk() skipped: session or device info missing.")
       return
     }
     dataStore.flushCurrentSessionToDisk(
@@ -308,16 +347,17 @@ final class AnalyticsSDK: NSObject {
       device: deviceInfo,
       sessionMetadata: sessionMetadata ?? [:]
     )
+    AnalyticsLogger.d("flushToDisk() completed for sessionId=\(sessionId)")
   }
 
   private func recordStartupTimingIfNeeded() {
     guard !didRecordStartupTiming else {
       return
     }
-    didRecordStartupTiming = true
 
     let rawStartupTiming = runtimeMetricsProvider?.getStartupTiming() ?? [:]
     guard !rawStartupTiming.isEmpty else {
+      AnalyticsLogger.d("No startup timing metrics available.")
       return
     }
 
@@ -326,12 +366,18 @@ final class AnalyticsSDK: NSObject {
     for (key, value) in rawStartupTiming {
       startupTimingMetrics[key] = value.doubleValue
     }
+    guard hasCompleteStartupTimingMetrics(startupTimingMetrics) else {
+      return
+    }
+
+    didRecordStartupTiming = true
 
     dataStore.addSample(
       type: "startup",
       timestamp: Int64(Date().timeIntervalSince1970 * 1000),
       metrics: startupTimingMetrics
     )
+    AnalyticsLogger.d("Captured startup timing metrics keyCount=\(startupTimingMetrics.count)")
   }
 
   private func bufferRuntimePerformanceEntrySamples(timestamp: Int64) {
@@ -339,6 +385,7 @@ final class AnalyticsSDK: NSObject {
     guard !rawEntries.isEmpty else {
       return
     }
+    var bufferedCount = 0
 
     for rawEntry in rawEntries {
       guard let entryName = rawEntry["name"] as? String,
@@ -387,7 +434,9 @@ final class AnalyticsSDK: NSObject {
         dimensions: dimensions,
         attributes: attributes
       )
+      bufferedCount += 1
     }
+    AnalyticsLogger.d("Buffered runtime performance entries count=\(bufferedCount)")
   }
 
   private func bufferManualPerformanceEntrySamples(timestamp: Int64) {
@@ -417,6 +466,7 @@ final class AnalyticsSDK: NSObject {
         dimensions: dimensions
       )
     }
+    AnalyticsLogger.d("Buffered manual performance entries count=\(entries.count)")
   }
 
   private func addMetricIfPresent(
@@ -451,5 +501,12 @@ final class AnalyticsSDK: NSObject {
       return value.doubleValue
     }
     return nil
+  }
+
+  private func hasCompleteStartupTimingMetrics(_ metrics: [String: Double]) -> Bool {
+    if metrics[startupTimingDurationKey] != nil {
+      return true
+    }
+    return metrics[startupTimingStartKey] != nil && metrics[startupTimingEndKey] != nil
   }
 }

@@ -6,10 +6,13 @@ import com.facebook.proguard.annotations.DoNotStrip
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReactMarker
+import com.facebook.react.bridge.ReactMarkerConstants
 import com.facebook.react.bridge.WritableArray
 import com.facebook.react.common.annotations.FrameworkAPI
 import com.facebook.react.turbomodule.core.CallInvokerHolderImpl
 import com.margelo.analytics.nativecore.AnalyticsNativeConfig
+import com.margelo.analytics.nativecore.AnalyticsLogger
 import com.margelo.analytics.nativecore.DebugPayloadFile
 import com.margelo.analytics.nativecore.AnalyticsNativeSdk
 
@@ -102,10 +105,36 @@ class MargeloAnalyticsSdkModule(reactContext: ReactApplicationContext) :
   )
 
   companion object {
+    private const val TAG = "MargeloAnalyticsSdkModule"
     const val NAME = NativeMargeloAnalyticsSdkSpec.NAME
+    private var didRegisterStartupMarkerListener: Boolean = false
+
+    private val startupMarkerListener = ReactMarker.MarkerListener { name, _, _ ->
+      when (name) {
+        ReactMarkerConstants.APP_STARTUP_END,
+        ReactMarkerConstants.CONTENT_APPEARED -> {
+          AnalyticsNativeSdk.onReactNativeStartupMarker()
+        }
+        else -> Unit
+      }
+    }
+
+    @Synchronized
+    private fun registerStartupMarkerListenerIfNeeded() {
+      if (didRegisterStartupMarkerListener) {
+        return
+      }
+      try {
+        ReactMarker.addListener(startupMarkerListener)
+        didRegisterStartupMarkerListener = true
+      } catch (error: Throwable) {
+        AnalyticsLogger.e("$TAG failed to register ReactMarker startup listener.", error)
+      }
+    }
 
     init {
       JNIOnLoad.initializeNativeMargeloAnalyticsSdk()
+      registerStartupMarkerListenerIfNeeded()
     }
   }
 }

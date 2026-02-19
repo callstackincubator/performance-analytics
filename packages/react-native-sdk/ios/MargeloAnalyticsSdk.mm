@@ -21,6 +21,11 @@
 @end
 #endif
 
+static NSNotificationName const MargeloAnalyticsJavaScriptDidLoadNotification =
+    @"RCTJavaScriptDidLoadNotification";
+static NSNotificationName const MargeloAnalyticsContentDidAppearNotification =
+    @"RCTContentDidAppearNotification";
+
 namespace {
 
 #ifdef RCT_NEW_ARCH_ENABLED
@@ -156,6 +161,9 @@ NSDictionary<NSString *, NSNumber *> *MargeloAnalyticsGetStartupTiming(void) {
 }
 
 @implementation MargeloAnalyticsSdk {
+  id _Nullable _javaScriptDidLoadObserver;
+  id _Nullable _contentDidAppearObserver;
+  bool _didInstallStartupTimingObservers;
 #ifdef RCT_NEW_ARCH_ENABLED
   bool _didInstallCppBindings;
   NSString* _Nullable _installErrorMessage;
@@ -203,6 +211,58 @@ NSDictionary<NSString *, NSNumber *> *MargeloAnalyticsGetStartupTiming(void) {
 }
 #endif
 
+- (void)dealloc
+{
+  [self removeStartupTimingObservers];
+}
+
+- (void)installStartupTimingObserversIfNeeded
+{
+#if HAS_ANALYTICS_NATIVE
+  if (_didInstallStartupTimingObservers) {
+    return;
+  }
+
+  _didInstallStartupTimingObservers = true;
+  NSNotificationCenter *notificationCenter = [NSNotificationCenter defaultCenter];
+  __weak MargeloAnalyticsSdk *weakSelf = self;
+  _javaScriptDidLoadObserver =
+      [notificationCenter addObserverForName:MargeloAnalyticsJavaScriptDidLoadNotification
+                                      object:nil
+                                       queue:nil
+                                  usingBlock:^(__unused NSNotification *notification) {
+                                    [weakSelf handleReactNativeStartupSignal];
+                                  }];
+  _contentDidAppearObserver =
+      [notificationCenter addObserverForName:MargeloAnalyticsContentDidAppearNotification
+                                      object:nil
+                                       queue:nil
+                                  usingBlock:^(__unused NSNotification *notification) {
+                                    [weakSelf handleReactNativeStartupSignal];
+                                  }];
+#endif
+}
+
+- (void)removeStartupTimingObservers
+{
+  NSNotificationCenter *notificationCenter = [NSNotificationCenter defaultCenter];
+  if (_javaScriptDidLoadObserver != nil) {
+    [notificationCenter removeObserver:_javaScriptDidLoadObserver];
+    _javaScriptDidLoadObserver = nil;
+  }
+  if (_contentDidAppearObserver != nil) {
+    [notificationCenter removeObserver:_contentDidAppearObserver];
+    _contentDidAppearObserver = nil;
+  }
+}
+
+- (void)handleReactNativeStartupSignal
+{
+#if HAS_ANALYTICS_NATIVE
+  [[MargeloAnalyticsNativeObjC shared] attemptRecordStartupTimingIfNeeded];
+#endif
+}
+
 - (void)setup:(NSString *)apiToken
 sampleIntervalMs:(double)sampleIntervalMs
 enableBackgroundSampling:(BOOL)enableBackgroundSampling
@@ -214,6 +274,7 @@ enableBackgroundSampling:(BOOL)enableBackgroundSampling
 #endif
 
 #if HAS_ANALYTICS_NATIVE
+  [self installStartupTimingObserversIfNeeded];
   [[MargeloAnalyticsNativeObjC shared] setRuntimeMetricsProvider:[RNRuntimeMetricsProvider shared]];
   [[MargeloAnalyticsNativeObjC shared] startAutomaticLifecycleTracking];
   [[MargeloAnalyticsNativeObjC shared] setupWithApiToken:apiToken

@@ -25,6 +25,11 @@ public final class MargeloAnalyticsNative: NSObject {
     AnalyticsSDK.shared.flushNow()
   }
 
+  @objc(attemptRecordStartupTimingIfNeeded)
+  public func attemptRecordStartupTimingIfNeeded() {
+    AnalyticsSDK.shared.attemptRecordStartupTimingIfNeeded()
+  }
+
   @objc(readStoredPayloadFilesForDebugWithCompletion:)
   public func readStoredPayloadFilesForDebug(
     completion: @escaping ([String: [[String: String]]]) -> Void

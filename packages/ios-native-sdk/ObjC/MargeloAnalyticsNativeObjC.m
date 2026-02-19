@@ -87,6 +87,11 @@
   [[MargeloAnalyticsNative shared] flushNow];
 }
 
+- (void)attemptRecordStartupTimingIfNeeded
+{
+  [[MargeloAnalyticsNative shared] attemptRecordStartupTimingIfNeeded];
+}
+
 - (void)readStoredPayloadFilesForDebugWithCompletion:
     (void (^)(NSDictionary<NSString *, NSArray<NSDictionary<NSString *, NSString *> *> *> *))completion
 {

@@ -14,6 +14,9 @@ object AnalyticsNativeSdk {
   private const val DEFAULT_SAMPLE_INTERVAL_MS = 10_000L
   private const val MIN_SAMPLE_INTERVAL_MS = 1_000L
   private const val BATTERY_SAMPLE_INTERVAL_MS = 60_000L
+  private const val STARTUP_TIMING_START_KEY = "reactNativeStartupStartTimeMs"
+  private const val STARTUP_TIMING_END_KEY = "reactNativeStartupEndTimeMs"
+  private const val STARTUP_TIMING_DURATION_KEY = "reactNativeStartupTotalDurationMs"
 
   private val lock = Any()
   private var appContextRef: WeakReference<Context>? = null
@@ -199,6 +202,15 @@ object AnalyticsNativeSdk {
     return result
   }
 
+  fun onReactNativeStartupMarker() {
+    synchronized(lock) {
+      if (apiToken.isNullOrBlank()) {
+        return
+      }
+      ensureSessionLocked()
+    }
+  }
+
   private fun ensureSessionLocked() {
     if (sessionId == null) {
       sessionId = UUID.randomUUID().toString()
@@ -319,12 +331,16 @@ object AnalyticsNativeSdk {
       return
     }
     val currentDataStore = dataStore ?: return
-    didRecordStartupTiming = true
 
     val startupTimingMetrics = runtimeMetricsProvider.startupTimingMetrics()
     if (startupTimingMetrics.isEmpty()) {
       return
     }
+    if (!hasCompleteStartupTimingMetrics(startupTimingMetrics)) {
+      return
+    }
+
+    didRecordStartupTiming = true
 
     currentDataStore.addSamples(
       listOf(
@@ -336,6 +352,14 @@ object AnalyticsNativeSdk {
       )
     )
     AnalyticsLogger.d("Captured startup timing metrics (${startupTimingMetrics.size} keys).")
+  }
+
+  private fun hasCompleteStartupTimingMetrics(metrics: Map<String, Double>): Boolean {
+    if (metrics.containsKey(STARTUP_TIMING_DURATION_KEY)) {
+      return true
+    }
+    return metrics.containsKey(STARTUP_TIMING_START_KEY) &&
+      metrics.containsKey(STARTUP_TIMING_END_KEY)
   }
 
   private fun drainPerformanceEntriesLocked() {
