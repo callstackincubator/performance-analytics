@@ -8,7 +8,7 @@ final class BackgroundTransport {
   static let shared = BackgroundTransport()
 
   private let taskIdentifier = "com.margeloanalyticssdk.upload"
-  private let endpoint = URL(string: "https://api.margelo.com/mobile-analytics/sessions")
+  private let endpoint = URL(string: "https://api-preview.perfkit.io/v1/ingest/mobile")
   private let queue = DispatchQueue(label: "com.margeloanalyticssdk.backgroundtransport")
   private var didRegisterTask = false
   private var registeredDataStore: DataStore?
@@ -17,6 +17,7 @@ final class BackgroundTransport {
   private init() {}
 
   func preRegisterTaskIfNeeded() {
+    AnalyticsLogger.d("Pre-registering background upload task if needed.")
     registerTaskIfNeeded()
   }
 
@@ -25,6 +26,7 @@ final class BackgroundTransport {
       self.registeredDataStore = dataStore
       self.registeredApiTokenProvider = apiTokenProvider
     }
+    AnalyticsLogger.d("Registered upload context (dataStore + token provider).")
     registerTaskIfNeeded()
   }
 
@@ -39,6 +41,7 @@ final class BackgroundTransport {
         return true
       }
       guard shouldRegister else {
+        AnalyticsLogger.d("Background upload task already registered.")
         return
       }
       let wasRegistered = BGTaskScheduler.shared.register(forTaskWithIdentifier: taskIdentifier, using: nil) { [weak self] task in
@@ -48,6 +51,9 @@ final class BackgroundTransport {
         queue.sync {
           self.didRegisterTask = false
         }
+        AnalyticsLogger.w("Failed to register background task identifier=\(taskIdentifier).")
+      } else {
+        AnalyticsLogger.i("Registered background upload task identifier=\(taskIdentifier).")
       }
     }
     #endif
@@ -58,7 +64,12 @@ final class BackgroundTransport {
     if #available(iOS 13.0, *) {
       let request = BGAppRefreshTaskRequest(identifier: taskIdentifier)
       request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
-      try? BGTaskScheduler.shared.submit(request)
+      do {
+        try BGTaskScheduler.shared.submit(request)
+        AnalyticsLogger.d("Scheduled BGAppRefreshTask identifier=\(taskIdentifier) earliestInSeconds=900")
+      } catch {
+        AnalyticsLogger.w("Failed to schedule BGAppRefreshTask identifier=\(taskIdentifier)", error: error)
+      }
     }
     #endif
   }
@@ -66,22 +77,34 @@ final class BackgroundTransport {
   func flushPending(dataStore: DataStore, apiToken: String?) -> Bool {
     let files = dataStore.pendingPayloadFiles()
     if files.isEmpty {
+      AnalyticsLogger.d("No pending payload files to upload.")
       return true
     }
 
     for file in files {
-      guard let payloadData = dataStore.readPayload(from: file), sendPayload(payloadData, apiToken: apiToken) else {
+      AnalyticsLogger.d("Uploading payload file: \(file.lastPathComponent)")
+      guard let payloadData = dataStore.readPayload(from: file) else {
+        AnalyticsLogger.w("Upload aborted. Failed reading payload file: \(file.lastPathComponent)")
+        return false
+      }
+      if !sendPayload(payloadData, apiToken: apiToken) {
+        AnalyticsLogger.w("Upload failed for payload file: \(file.lastPathComponent)")
         return false
       }
       dataStore.deletePayload(at: file)
     }
 
+    AnalyticsLogger.i("Uploaded \(files.count) payload file(s).")
     return true
   }
 
   #if os(iOS)
   @available(iOS 13.0, *)
   private func handleAppRefreshTask(task: BGTask) {
+    AnalyticsLogger.i("BG upload task launched.")
+    task.expirationHandler = {
+      AnalyticsLogger.w("BG upload task expired before completion.")
+    }
     scheduleBackgroundUpload()
     let context = queue.sync { () -> (DataStore, (() -> String?))? in
       guard let dataStore = self.registeredDataStore, let apiTokenProvider = self.registeredApiTokenProvider else {
@@ -90,42 +113,61 @@ final class BackgroundTransport {
       return (dataStore, apiTokenProvider)
     }
     guard let (dataStore, apiTokenProvider) = context else {
+      AnalyticsLogger.w("BG upload task missing registered context.")
       task.setTaskCompleted(success: false)
       return
     }
     let success = flushPending(dataStore: dataStore, apiToken: apiTokenProvider())
+    AnalyticsLogger.i("BG upload task completed success=\(success)")
     task.setTaskCompleted(success: success)
   }
   #endif
 
   private func sendPayload(_ payload: Data, apiToken: String?) -> Bool {
     guard let endpoint else {
+      AnalyticsLogger.w("Upload endpoint is not configured.")
       return false
     }
     guard let compressedPayload = gzipCompress(payload) else {
+      AnalyticsLogger.w("Failed to gzip payload before upload.")
       return false
     }
+
+    AnalyticsLogger.d(
+      "Uploading payload bytes=\(payload.count) gzippedBytes=\(compressedPayload.count) tokenPresent=\(!(apiToken ?? "").isEmpty)"
+    )
 
     var request = URLRequest(url: endpoint)
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.setValue("gzip", forHTTPHeaderField: "Content-Encoding")
     if let apiToken, !apiToken.isEmpty {
-      request.setValue("Bearer \(apiToken)", forHTTPHeaderField: "Authorization")
+      request.setValue(apiToken, forHTTPHeaderField: "x-api-key")
     }
     request.httpBody = compressedPayload
     request.timeoutInterval = 10
 
     let semaphore = DispatchSemaphore(value: 0)
     var isSuccess = false
-    URLSession.shared.dataTask(with: request) { _, response, _ in
+    URLSession.shared.dataTask(with: request) { _, response, error in
+      if let error {
+        AnalyticsLogger.w("Upload request failed.", error: error)
+      }
       if let response = response as? HTTPURLResponse {
         isSuccess = (200...299).contains(response.statusCode)
+        AnalyticsLogger.d("Upload HTTP status: \(response.statusCode)")
+      } else if response == nil {
+        AnalyticsLogger.w("Upload response missing HTTPURLResponse.")
       }
       semaphore.signal()
     }.resume()
 
-    _ = semaphore.wait(timeout: .now() + 10)
+    let waitResult = semaphore.wait(timeout: .now() + 10)
+    if waitResult == .timedOut {
+      AnalyticsLogger.w("Upload request timed out waiting for completion.")
+      return false
+    }
+
     return isSuccess
   }
 
@@ -142,6 +184,7 @@ final class BackgroundTransport {
       Int32(MemoryLayout<z_stream>.size)
     )
     guard initResult == Z_OK else {
+      AnalyticsLogger.w("gzip deflateInit2 failed status=\(initResult)")
       return nil
     }
     defer {
@@ -165,6 +208,7 @@ final class BackgroundTransport {
 
         let status = deflate(&stream, Z_FINISH)
         if status != Z_OK && status != Z_STREAM_END {
+          AnalyticsLogger.w("gzip deflate failed status=\(status)")
           return false
         }
 

@@ -1,39 +1,116 @@
 import Foundation
 
+enum AnalyticsLogger {
+  private enum LogLevel: String {
+    case debug = "DEBUG"
+    case info = "INFO"
+    case warn = "WARN"
+    case error = "ERROR"
+  }
+
+  private static let tag = "MargeloAnalyticsSdk"
+
+  private static var isEnabled: Bool {
+    #if DEBUG
+    return true
+    #else
+    return false
+    #endif
+  }
+
+  static func d(_ message: String) {
+    log(.debug, message: message)
+  }
+
+  static func i(_ message: String) {
+    log(.info, message: message)
+  }
+
+  static func w(_ message: String, error: Error? = nil) {
+    log(.warn, message: message, error: error)
+  }
+
+  static func e(_ message: String, error: Error? = nil) {
+    log(.error, message: message, error: error)
+  }
+
+  private static func log(_ level: LogLevel, message: String, error: Error? = nil) {
+    guard isEnabled else {
+      return
+    }
+
+    var fullMessage = message
+    if let error {
+      fullMessage += "\n\(error)"
+    }
+
+    writeToStderr("[\(tag)][\(level.rawValue)] \(fullMessage)")
+  }
+
+  private static func writeToStderr(_ message: String) {
+    guard let data = "\(message)\n".data(using: .utf8) else {
+      return
+    }
+
+    data.withUnsafeBytes { rawBuffer in
+      guard let baseAddress = rawBuffer.baseAddress else {
+        return
+      }
+      _ = fwrite(baseAddress, 1, rawBuffer.count, stderr)
+    }
+  }
+}
+
 final class DataStore {
   private let lock = NSLock()
   private var inMemorySamples: [[String: Any]] = []
 
+  init() {
+    AnalyticsLogger.d("Initialized DataStore.")
+  }
+
   private lazy var analyticsDirectory: URL = {
     let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
       .appendingPathComponent("margelo-analytics", isDirectory: true)
-    try? FileManager.default.createDirectory(
-      at: directory,
-      withIntermediateDirectories: true,
-      attributes: nil
-    )
+    do {
+      try FileManager.default.createDirectory(
+        at: directory,
+        withIntermediateDirectories: true,
+        attributes: nil
+      )
+    } catch {
+      AnalyticsLogger.w("Failed to create analytics directory: \(directory.path)", error: error)
+    }
     return directory
   }()
 
   private lazy var currentDirectory: URL = {
     let directory = analyticsDirectory
       .appendingPathComponent("current", isDirectory: true)
-    try? FileManager.default.createDirectory(
-      at: directory,
-      withIntermediateDirectories: true,
-      attributes: nil
-    )
+    do {
+      try FileManager.default.createDirectory(
+        at: directory,
+        withIntermediateDirectories: true,
+        attributes: nil
+      )
+    } catch {
+      AnalyticsLogger.w("Failed to create current directory: \(directory.path)", error: error)
+    }
     return directory
   }()
 
   private lazy var pendingDirectory: URL = {
     let directory = analyticsDirectory
       .appendingPathComponent("pending", isDirectory: true)
-    try? FileManager.default.createDirectory(
-      at: directory,
-      withIntermediateDirectories: true,
-      attributes: nil
-    )
+    do {
+      try FileManager.default.createDirectory(
+        at: directory,
+        withIntermediateDirectories: true,
+        attributes: nil
+      )
+    } catch {
+      AnalyticsLogger.w("Failed to create pending directory: \(directory.path)", error: error)
+    }
     return directory
   }()
 
@@ -60,13 +137,14 @@ final class DataStore {
     lock.unlock()
   }
 
-  func promoteStaleCurrentSessions(activeSessionId: String?) {
+  func promoteStaleCurrentSessions(activeSessionId: String?) -> Int {
     let activeFileName = activeSessionId.map { sessionFileName(sessionId: $0) }
     let currentFiles = (try? FileManager.default.contentsOfDirectory(
       at: currentDirectory,
       includingPropertiesForKeys: [.isRegularFileKey],
       options: [.skipsHiddenFiles]
     )) ?? []
+    var movedFiles = 0
 
     for fileURL in currentFiles {
       guard fileURL.pathExtension.lowercased() == "json" else {
@@ -78,14 +156,23 @@ final class DataStore {
 
       let pendingFileURL = pendingDirectory.appendingPathComponent(fileURL.lastPathComponent)
       if FileManager.default.fileExists(atPath: pendingFileURL.path) {
-        try? FileManager.default.removeItem(at: pendingFileURL)
+        do {
+          try FileManager.default.removeItem(at: pendingFileURL)
+        } catch {
+          AnalyticsLogger.w("Failed to replace pending payload: \(pendingFileURL.lastPathComponent)", error: error)
+        }
       }
       do {
         try FileManager.default.moveItem(at: fileURL, to: pendingFileURL)
+        movedFiles += 1
+        AnalyticsLogger.d("Promoted completed session file to pending: \(fileURL.lastPathComponent)")
       } catch {
         // Ignore promotion errors; a future app start can retry.
+        AnalyticsLogger.w("Failed to promote session file to pending: \(fileURL.lastPathComponent)", error: error)
       }
     }
+
+    return movedFiles
   }
 
   func flushCurrentSessionToDisk(
@@ -99,6 +186,7 @@ final class DataStore {
     lock.unlock()
 
     guard !bufferedSamples.isEmpty else {
+      AnalyticsLogger.d("Session flush skipped: no buffered samples.")
       return
     }
 
@@ -116,10 +204,18 @@ final class DataStore {
     }
 
     guard let data = try? JSONSerialization.data(withJSONObject: payload) else {
+      AnalyticsLogger.w("Failed to serialize session payload for sessionId=\(sessionId)")
       return
     }
 
-    try? data.write(to: sessionFileURL, options: .atomic)
+    do {
+      try data.write(to: sessionFileURL, options: .atomic)
+      AnalyticsLogger.d(
+        "Flushed \(bufferedSamples.count) samples to \(sessionFileURL.lastPathComponent) (total \(mergedSamples.count))"
+      )
+    } catch {
+      AnalyticsLogger.w("Failed to write session payload: \(sessionFileURL.path)", error: error)
+    }
   }
 
   func pendingPayloadFiles() -> [URL] {
@@ -128,15 +224,27 @@ final class DataStore {
       includingPropertiesForKeys: [.isRegularFileKey],
       options: [.skipsHiddenFiles]
     )) ?? []
-    return urls.filter { $0.pathExtension.lowercased() == "json" }
+    let files = urls.filter { $0.pathExtension.lowercased() == "json" }
+    AnalyticsLogger.d("Pending upload files: \(files.count)")
+    return files
   }
 
   func readPayload(from fileURL: URL) -> Data? {
-    try? Data(contentsOf: fileURL)
+    do {
+      return try Data(contentsOf: fileURL)
+    } catch {
+      AnalyticsLogger.w("Failed to read payload file: \(fileURL.path)", error: error)
+      return nil
+    }
   }
 
   func deletePayload(at fileURL: URL) {
-    try? FileManager.default.removeItem(at: fileURL)
+    do {
+      try FileManager.default.removeItem(at: fileURL)
+      AnalyticsLogger.d("Deleted uploaded payload file: \(fileURL.lastPathComponent)")
+    } catch {
+      AnalyticsLogger.w("Failed to delete payload file: \(fileURL.path)", error: error)
+    }
   }
 
   func readStoredPayloadFilesForDebug() -> [String: [[String: String]]] {
@@ -173,9 +281,12 @@ final class DataStore {
     results.reserveCapacity(payloadFiles.count)
 
     for fileURL in payloadFiles {
-      guard let data = try? Data(contentsOf: fileURL),
-            let content = String(data: data, encoding: .utf8)
-      else {
+      guard let data = try? Data(contentsOf: fileURL) else {
+        AnalyticsLogger.w("Failed to read debug payload file: \(fileURL.path)")
+        continue
+      }
+      guard let content = String(data: data, encoding: .utf8) else {
+        AnalyticsLogger.w("Failed to decode debug payload file as UTF-8: \(fileURL.path)")
         continue
       }
 
