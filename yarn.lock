@@ -9559,7 +9559,7 @@ __metadata:
     react-native-nitro-modules: "npm:^0.33.9"
     react-native-safe-area-context: "npm:^5.6.2"
     react-native-screens: "npm:^4.16.0"
-    react-native-superconfig: "npm:^0.10.0"
+    react-native-superconfig: "patch:react-native-superconfig@npm%3A0.10.0#~/.yarn/patches/react-native-superconfig-npm-0.10.0-dbbf379388.patch"
     strict-uri-encode: "npm:^2.0.0"
   languageName: unknown
   linkType: soft
@@ -11345,7 +11345,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react-native-superconfig@npm:^0.10.0":
+"react-native-superconfig@npm:0.10.0":
   version: 0.10.0
   resolution: "react-native-superconfig@npm:0.10.0"
   peerDependencies:
@@ -11353,6 +11353,17 @@ __metadata:
     react-native: "*"
     react-native-nitro-modules: "*"
   checksum: 10c0/2afb6ee23915f18fe932e45e2dfc56adb5ad9dbbba848f02ad2cfc41faefc965d5f41524bc0ef1b585635c28e2046e173d441c04c306490c0f7e5a023f119256
+  languageName: node
+  linkType: hard
+
+"react-native-superconfig@patch:react-native-superconfig@npm%3A0.10.0#~/.yarn/patches/react-native-superconfig-npm-0.10.0-dbbf379388.patch":
+  version: 0.10.0
+  resolution: "react-native-superconfig@patch:react-native-superconfig@npm%3A0.10.0#~/.yarn/patches/react-native-superconfig-npm-0.10.0-dbbf379388.patch::version=0.10.0&hash=da6d12"
+  peerDependencies:
+    react: "*"
+    react-native: "*"
+    react-native-nitro-modules: "*"
+  checksum: 10c0/cb528f689184cd18db1dfb620c98e0cb0702934fafd09816d7688087c82af4b9618cacf8f8970bec1359d4101552fb17cea330f11e0d7c5e8df00fc451aa6455
   languageName: node
   linkType: hard
 
