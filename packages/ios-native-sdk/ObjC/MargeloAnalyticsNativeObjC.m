@@ -58,6 +58,11 @@
 
 @implementation MargeloAnalyticsNativeObjC
 
++ (void)load
+{
+  [MargeloAnalyticsNative preRegisterBackgroundTaskIfNeeded];
+}
+
 + (instancetype)shared
 {
   static MargeloAnalyticsNativeObjC *sharedInstance = nil;

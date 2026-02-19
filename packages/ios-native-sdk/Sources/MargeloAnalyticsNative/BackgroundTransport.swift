@@ -9,14 +9,45 @@ final class BackgroundTransport {
 
   private let taskIdentifier = "com.margeloanalyticssdk.upload"
   private let endpoint = URL(string: "https://api.margelo.com/mobile-analytics/sessions")
+  private let queue = DispatchQueue(label: "com.margeloanalyticssdk.backgroundtransport")
+  private var didRegisterTask = false
+  private var registeredDataStore: DataStore?
+  private var registeredApiTokenProvider: (() -> String?)?
 
   private init() {}
 
+  func preRegisterTaskIfNeeded() {
+    registerTaskIfNeeded()
+  }
+
   func registerTaskIfNeeded(dataStore: DataStore, apiTokenProvider: @escaping () -> String?) {
+    queue.sync {
+      self.registeredDataStore = dataStore
+      self.registeredApiTokenProvider = apiTokenProvider
+    }
+    registerTaskIfNeeded()
+  }
+
+  private func registerTaskIfNeeded() {
     #if os(iOS)
     if #available(iOS 13.0, *) {
-      BGTaskScheduler.shared.register(forTaskWithIdentifier: taskIdentifier, using: nil) { [weak self] task in
-        self?.handleAppRefreshTask(task: task, dataStore: dataStore, apiTokenProvider: apiTokenProvider)
+      let shouldRegister = queue.sync { () -> Bool in
+        if self.didRegisterTask {
+          return false
+        }
+        self.didRegisterTask = true
+        return true
+      }
+      guard shouldRegister else {
+        return
+      }
+      let wasRegistered = BGTaskScheduler.shared.register(forTaskWithIdentifier: taskIdentifier, using: nil) { [weak self] task in
+        self?.handleAppRefreshTask(task: task)
+      }
+      if !wasRegistered {
+        queue.sync {
+          self.didRegisterTask = false
+        }
       }
     }
     #endif
@@ -50,12 +81,18 @@ final class BackgroundTransport {
 
   #if os(iOS)
   @available(iOS 13.0, *)
-  private func handleAppRefreshTask(
-    task: BGTask,
-    dataStore: DataStore,
-    apiTokenProvider: @escaping () -> String?
-  ) {
+  private func handleAppRefreshTask(task: BGTask) {
     scheduleBackgroundUpload()
+    let context = queue.sync { () -> (DataStore, (() -> String?))? in
+      guard let dataStore = self.registeredDataStore, let apiTokenProvider = self.registeredApiTokenProvider else {
+        return nil
+      }
+      return (dataStore, apiTokenProvider)
+    }
+    guard let (dataStore, apiTokenProvider) = context else {
+      task.setTaskCompleted(success: false)
+      return
+    }
     let success = flushPending(dataStore: dataStore, apiToken: apiTokenProvider())
     task.setTaskCompleted(success: success)
   }

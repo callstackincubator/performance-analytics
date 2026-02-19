@@ -6,6 +6,11 @@ public final class MargeloAnalyticsNative: NSObject {
 
   private override init() {}
 
+  @objc(preRegisterBackgroundTaskIfNeeded)
+  public static func preRegisterBackgroundTaskIfNeeded() {
+    BackgroundTransport.shared.preRegisterTaskIfNeeded()
+  }
+
   @objc(setupWithApiToken:sampleIntervalMs:enableBackgroundSampling:)
   public func setup(apiToken: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool) {
     AnalyticsSDK.shared.setup(

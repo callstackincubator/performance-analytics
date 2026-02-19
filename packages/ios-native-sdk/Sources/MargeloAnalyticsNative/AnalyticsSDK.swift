@@ -19,7 +19,6 @@ final class AnalyticsSDK: NSObject {
   private var sessionMetadata: [String: Any]?
   private var timer: DispatchSourceTimer?
   private let dataStore = DataStore()
-  private var didRegisterBackgroundTask = false
   private var didRecordStartupTiming = false
   private var didRequestBatteryMonitoring = false
   private var lastThermalMetricsSignature: String?
@@ -165,10 +164,6 @@ final class AnalyticsSDK: NSObject {
   }
 
   private func registerBackgroundTasksIfNeeded() {
-    guard !didRegisterBackgroundTask else {
-      return
-    }
-    didRegisterBackgroundTask = true
     BackgroundTransport.shared.registerTaskIfNeeded(dataStore: dataStore) { [weak self] in
       self?.apiToken
     }
