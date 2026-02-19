@@ -20,7 +20,7 @@ private const val INPUT_API_TOKEN = "apiToken"
 object BackgroundTransport {
   private const val WORK_NAME = "margelo-analytics-upload"
   private const val BACKOFF_BASE_SECONDS = 30L
-  private const val ENDPOINT = "https://api.perfkit.io/v1/ingest/mobile"
+  private const val ENDPOINT = "https://api-preview.perfkit.io/v1/ingest/mobile"
 
   fun schedule(context: Context, apiToken: String?) {
     AnalyticsLogger.d("Scheduling background upload work.")
