@@ -25,6 +25,14 @@ PerformanceAnalytics.flushNow();
 const files = await PerformanceAnalytics.readStoredPayloadFilesForDebug();
 ```
 
+After `PerformanceAnalytics.init(...)`, the React Native SDK also records these
+performance measures automatically:
+
+- `margelo.app.foreground`
+- `margelo.app.background`
+- `margelo.keyboard.show`
+- `margelo.keyboard.hide`
+
 ## Native APIs (v1)
 
 Android (`MargeloAnalyticsNative`) and iOS (`MargeloAnalyticsNative`) support:

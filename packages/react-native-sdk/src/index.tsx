@@ -1,4 +1,5 @@
 import MargeloAnalyticsSdk from './NativeMargeloAnalyticsSdk';
+import { installAutoLifecycleKeyboardTracking } from './internals/installAutoLifecycleKeyboardTracking';
 import type { AnalyticsConfig, DebugStoredPayloadFiles } from './types';
 
 const DEFAULT_SAMPLE_INTERVAL_MS = 10_000;
@@ -16,6 +17,7 @@ export const PerformanceAnalytics = {
       sampleIntervalMs,
       enableBackgroundSampling
     );
+    installAutoLifecycleKeyboardTracking();
   },
 
   flushNow(): void {
