@@ -12,7 +12,7 @@ internal object AutoLifecycleCallbacks : Application.ActivityLifecycleCallbacks 
   override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
     if (!didCaptureFirstActivityCreated) {
       didCaptureFirstActivityCreated = true
-      AnalyticsNativeSdk.onFirstActivityCreated(System.nanoTime())
+      AnalyticsNativeSdk.onFirstActivityCreated(System.nanoTime(), activity.javaClass.name)
     }
   }
 

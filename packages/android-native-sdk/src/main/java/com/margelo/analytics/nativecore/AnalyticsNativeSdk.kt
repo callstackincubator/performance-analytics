@@ -39,6 +39,7 @@ object AnalyticsNativeSdk {
 
   private var appStartNanos: Long = 0L
   private var firstActivityCreatedNanos: Long = 0L
+  private var firstActivityCreatedName: String? = null
   private var apiToken: String? = null
   private var sampleIntervalMs: Long = DEFAULT_SAMPLE_INTERVAL_MS
   private var enableBackgroundSampling: Boolean = false
@@ -183,12 +184,13 @@ object AnalyticsNativeSdk {
     }
   }
 
-  fun onFirstActivityCreated(activityCreatedNanos: Long) {
+  fun onFirstActivityCreated(activityCreatedNanos: Long, activityName: String) {
     synchronized(lock) {
       if (firstActivityCreatedNanos == 0L) {
         firstActivityCreatedNanos = activityCreatedNanos
+        firstActivityCreatedName = activityName
         AnalyticsLogger.d(
-          "First activity created. activityCreatedNanos=$activityCreatedNanos appStartNanos=$appStartNanos"
+          "First activity created. activity=$activityName activityCreatedNanos=$activityCreatedNanos appStartNanos=$appStartNanos"
         )
       }
     }
@@ -375,21 +377,23 @@ object AnalyticsNativeSdk {
     didRecordStartupTiming = true
 
     val augmentedMetrics = startupTimingMetrics.toMutableMap()
-    appendAppStartTimeMetrics(augmentedMetrics)
+    val dimensions = mutableMapOf<String, String>()
+    appendAppStartTimeMetrics(augmentedMetrics, dimensions)
 
     currentDataStore.addSamples(
       listOf(
         MetricSample(
           type = "startup",
           timestamp = System.currentTimeMillis(),
-          metrics = augmentedMetrics
+          metrics = augmentedMetrics,
+          dimensions = dimensions
         )
       )
     )
     AnalyticsLogger.d("Captured startup timing metrics (${augmentedMetrics.size} keys).")
   }
 
-  private fun appendAppStartTimeMetrics(metrics: MutableMap<String, Double>) {
+  private fun appendAppStartTimeMetrics(metrics: MutableMap<String, Double>, dimensions: MutableMap<String, String>) {
     val rnEndTimeMs = metrics[STARTUP_TIMING_END_KEY] ?: return
 
     if (appStartNanos == 0L) {
@@ -431,9 +435,11 @@ object AnalyticsNativeSdk {
     metrics[APP_START_TIME_END_KEY] = rnEndTimeMs
     metrics[APP_START_TIME_TYPE_KEY] = startType
 
+    firstActivityCreatedName?.let { dimensions["appStartActivityName"] = it }
+
     AnalyticsLogger.i(
       "App start time: ${durationMs}ms (type=${if (startType == APP_START_TIME_TYPE_COLD) "cold" else "warm"}, " +
-        "startMs=$startMs, endMs=$rnEndTimeMs)"
+        "activity=${firstActivityCreatedName}, startMs=$startMs, endMs=$rnEndTimeMs)"
     )
   }
 
