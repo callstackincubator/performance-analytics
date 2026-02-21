@@ -165,6 +165,26 @@ function HomeScreen({ navigation }: HomeScreenProps) {
         }
       />
       <Button
+        title="Test performance.mark()"
+        onPress={() => {
+          const markName = `test-mark-${Date.now()}`;
+          performance.mark(markName);
+          console.log(`Created performance.mark: ${markName}`);
+        }}
+      />
+      <Button
+        title="Test performance.measure()"
+        onPress={() => {
+          const startMark = `measure-start-${Date.now()}`;
+          const endMark = `measure-end-${Date.now()}`;
+          performance.mark(startMark);
+          performance.mark(endMark);
+          const measureName = `test-measure-${Date.now()}`;
+          performance.measure(measureName, startMark, endMark);
+          console.log(`Created performance.measure: ${measureName}`);
+        }}
+      />
+      <Button
         title="Open Stored Files Debug"
         onPress={() => navigation.navigate('StoredFilesDebug')}
       />
