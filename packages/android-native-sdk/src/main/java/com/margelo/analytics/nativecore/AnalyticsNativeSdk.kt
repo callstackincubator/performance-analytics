@@ -18,6 +18,14 @@ object AnalyticsNativeSdk {
   private const val STARTUP_TIMING_END_KEY = "reactNativeStartupEndTimeMs"
   private const val STARTUP_TIMING_DURATION_KEY = "reactNativeStartupTotalDurationMs"
 
+  private const val COLD_START_THRESHOLD_NS = 3_000_000_000L // 3 seconds
+  private const val APP_START_TIME_KEY = "appStartTimeMs"
+  private const val APP_START_TIME_START_KEY = "appStartTimeStartUptimeMs"
+  private const val APP_START_TIME_END_KEY = "appStartTimeEndUptimeMs"
+  private const val APP_START_TIME_TYPE_KEY = "appStartTimeType"
+  private const val APP_START_TIME_TYPE_COLD = 1.0
+  private const val APP_START_TIME_TYPE_WARM = 2.0
+
   private val lock = Any()
   private var appContextRef: WeakReference<Context>? = null
   private var dataStore: DataStore? = null
@@ -30,6 +38,7 @@ object AnalyticsNativeSdk {
   private var runtimeMetricsProvider: RuntimeMetricsProvider = NoopRuntimeMetricsProvider
 
   private var appStartNanos: Long = 0L
+  private var firstActivityCreatedNanos: Long = 0L
   private var apiToken: String? = null
   private var sampleIntervalMs: Long = DEFAULT_SAMPLE_INTERVAL_MS
   private var enableBackgroundSampling: Boolean = false
@@ -171,6 +180,17 @@ object AnalyticsNativeSdk {
       AnalyticsLogger.i(
         "Early init complete. sessionId=$sessionId appStartNanos=$appStartNanos promoted=$movedSessions"
       )
+    }
+  }
+
+  fun onFirstActivityCreated(activityCreatedNanos: Long) {
+    synchronized(lock) {
+      if (firstActivityCreatedNanos == 0L) {
+        firstActivityCreatedNanos = activityCreatedNanos
+        AnalyticsLogger.d(
+          "First activity created. activityCreatedNanos=$activityCreatedNanos appStartNanos=$appStartNanos"
+        )
+      }
     }
   }
 
@@ -354,16 +374,67 @@ object AnalyticsNativeSdk {
 
     didRecordStartupTiming = true
 
+    val augmentedMetrics = startupTimingMetrics.toMutableMap()
+    appendAppStartTimeMetrics(augmentedMetrics)
+
     currentDataStore.addSamples(
       listOf(
         MetricSample(
           type = "startup",
           timestamp = System.currentTimeMillis(),
-          metrics = startupTimingMetrics
+          metrics = augmentedMetrics
         )
       )
     )
-    AnalyticsLogger.d("Captured startup timing metrics (${startupTimingMetrics.size} keys).")
+    AnalyticsLogger.d("Captured startup timing metrics (${augmentedMetrics.size} keys).")
+  }
+
+  private fun appendAppStartTimeMetrics(metrics: MutableMap<String, Double>) {
+    val rnEndTimeMs = metrics[STARTUP_TIMING_END_KEY] ?: return
+
+    if (appStartNanos == 0L) {
+      AnalyticsLogger.w("Cannot compute app start time: appStartNanos not captured.")
+      return
+    }
+
+    val startNanos: Long
+    val startType: Double
+
+    if (firstActivityCreatedNanos == 0L) {
+      AnalyticsLogger.w("firstActivityCreatedNanos is 0; defaulting to cold start with appStartNanos.")
+      startNanos = appStartNanos
+      startType = APP_START_TIME_TYPE_COLD
+    } else {
+      val deltaNanos = firstActivityCreatedNanos - appStartNanos
+      if (deltaNanos in 0..COLD_START_THRESHOLD_NS) {
+        startNanos = appStartNanos
+        startType = APP_START_TIME_TYPE_COLD
+      } else {
+        startNanos = firstActivityCreatedNanos
+        startType = APP_START_TIME_TYPE_WARM
+      }
+    }
+
+    val startMs = startNanos / 1_000_000.0
+    val durationMs = rnEndTimeMs - startMs
+
+    if (durationMs < 0) {
+      AnalyticsLogger.w(
+        "Negative app start time computed (${durationMs}ms). " +
+          "startMs=$startMs rnEndTimeMs=$rnEndTimeMs startType=$startType. Skipping."
+      )
+      return
+    }
+
+    metrics[APP_START_TIME_KEY] = durationMs
+    metrics[APP_START_TIME_START_KEY] = startMs
+    metrics[APP_START_TIME_END_KEY] = rnEndTimeMs
+    metrics[APP_START_TIME_TYPE_KEY] = startType
+
+    AnalyticsLogger.i(
+      "App start time: ${durationMs}ms (type=${if (startType == APP_START_TIME_TYPE_COLD) "cold" else "warm"}, " +
+        "startMs=$startMs, endMs=$rnEndTimeMs)"
+    )
   }
 
   private fun hasCompleteStartupTimingMetrics(metrics: Map<String, Double>): Boolean {

@@ -21,6 +21,7 @@ class MainApplication : Application(), ReactApplication {
   }
 
   override fun onCreate() {
+    android.util.Log.d("HannoDebug", "MainApplication onCreate called.")
     super.onCreate()
     loadReactNative(this)
   }

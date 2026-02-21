@@ -7,8 +7,14 @@ import android.os.Bundle
 internal object AutoLifecycleCallbacks : Application.ActivityLifecycleCallbacks {
   private var startedActivities = 0
   private var isChangingConfiguration = false
+  private var didCaptureFirstActivityCreated = false
 
-  override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+  override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+    if (!didCaptureFirstActivityCreated) {
+      didCaptureFirstActivityCreated = true
+      AnalyticsNativeSdk.onFirstActivityCreated(System.nanoTime())
+    }
+  }
 
   override fun onActivityStarted(activity: Activity) {
     if (startedActivities == 0 && !isChangingConfiguration) {
