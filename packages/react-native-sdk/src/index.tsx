@@ -48,5 +48,10 @@ export type {
   ExpoRouterLogger,
   ExpoRouterSanitizeContext,
 } from './integrations/expoRouterIntegration';
+export { TTIMeasurementView } from './TTIMeasurementView';
+export type {
+  TTIMeasurementViewProps,
+  TTIMeasuredEvent,
+} from './TTIMeasurementView';
 
 export default PerformanceAnalytics;

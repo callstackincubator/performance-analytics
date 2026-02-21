@@ -25,7 +25,8 @@ Pod::Spec.new do |s|
   ]
 
   s.public_header_files = [
-    "ObjC/MargeloAnalyticsNativeObjC.h"
+    "ObjC/MargeloAnalyticsNativeObjC.h",
+    "ObjC/MargeloTTIMeasurementViewObjC.h"
   ]
 
   s.pod_target_xcconfig = {

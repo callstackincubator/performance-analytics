@@ -4,6 +4,23 @@ import QuartzCore
 import UIKit
 #endif
 
+enum AppStartType {
+  case cold
+  case warm
+
+  var metricValue: Double {
+    switch self {
+    case .cold: return 1.0
+    case .warm: return 2.0
+    }
+  }
+}
+
+struct AppStartInfo {
+  let startUptimeMs: Double
+  let startType: AppStartType
+}
+
 final class AnalyticsSDK: NSObject {
   static let shared = AnalyticsSDK()
 
@@ -15,8 +32,6 @@ final class AnalyticsSDK: NSObject {
   private let appStartTimeStartKey = "appStartTimeStartUptimeMs"
   private let appStartTimeEndKey = "appStartTimeEndUptimeMs"
   private let appStartTimeTypeKey = "appStartTimeType"
-  private let appStartTimeTypeCold: Double = 1.0
-  private let appStartTimeTypeWarm: Double = 2.0
   private let metricsSignatureLocale = Locale(identifier: "en_US_POSIX")
   private let queue = DispatchQueue(label: "com.margeloanalyticssdk.analytics")
   private var apiToken: String?
@@ -39,6 +54,17 @@ final class AnalyticsSDK: NSObject {
   private var firstForegroundUptimeMs: Double = 0
 
   private override init() {}
+
+  func getAppStartInfo() -> AppStartInfo? {
+    let processStartUptimeMs = MargeloAnalyticsNativeObjC.processStartUptimeMs()
+    guard processStartUptimeMs > 0 else { return nil }
+
+    if MargeloAnalyticsNativeObjC.isPrewarmed() {
+      let startMs = firstForegroundUptimeMs > 0 ? firstForegroundUptimeMs : processStartUptimeMs
+      return AppStartInfo(startUptimeMs: startMs, startType: .warm)
+    }
+    return AppStartInfo(startUptimeMs: processStartUptimeMs, startType: .cold)
+  }
 
   func setRuntimeMetricsProvider(_ provider: MargeloAnalyticsRuntimeMetricsProvider?) {
     queue.async {
@@ -399,33 +425,17 @@ final class AnalyticsSDK: NSObject {
   private func appendAppStartTimeMetrics(_ metrics: inout [String: Double], dimensions: inout [String: String]) {
     guard let rnEndTimeMs = metrics[startupTimingEndKey] else { return }
 
-    let processStartUptimeMs = MargeloAnalyticsNativeObjC.processStartUptimeMs()
-    guard processStartUptimeMs > 0 else {
-      AnalyticsLogger.w("Cannot compute app start time: processStartUptimeMs not captured.")
+    guard let appStartInfo = getAppStartInfo() else {
+      AnalyticsLogger.w("Cannot compute app start time: app start uptime not captured.")
       return
     }
 
-    let startMs: Double
-    let startType: Double
-
-    if MargeloAnalyticsNativeObjC.isPrewarmed() {
-      if firstForegroundUptimeMs > 0 {
-        startMs = firstForegroundUptimeMs
-      } else {
-        AnalyticsLogger.w("Pre-warmed but firstForegroundUptimeMs is 0; falling back to processStartUptimeMs.")
-        startMs = processStartUptimeMs
-      }
-      startType = appStartTimeTypeWarm
-    } else {
-      startMs = processStartUptimeMs
-      startType = appStartTimeTypeCold
-    }
-
+    let startMs = appStartInfo.startUptimeMs
     let durationMs = rnEndTimeMs - startMs
 
     if durationMs < 0 {
       AnalyticsLogger.w(
-        "Negative app start time computed (\(durationMs)ms). startMs=\(startMs) rnEndTimeMs=\(rnEndTimeMs) startType=\(startType). Skipping."
+        "Negative app start time computed (\(durationMs)ms). startMs=\(startMs) rnEndTimeMs=\(rnEndTimeMs) startType=\(appStartInfo.startType). Skipping."
       )
       return
     }
@@ -433,10 +443,10 @@ final class AnalyticsSDK: NSObject {
     metrics[appStartTimeKey] = durationMs
     metrics[appStartTimeStartKey] = startMs
     metrics[appStartTimeEndKey] = rnEndTimeMs
-    metrics[appStartTimeTypeKey] = startType
+    metrics[appStartTimeTypeKey] = appStartInfo.startType.metricValue
 
     AnalyticsLogger.i(
-      "App start time: \(durationMs)ms (type=\(startType == appStartTimeTypeCold ? "cold" : "warm"), startMs=\(startMs), endMs=\(rnEndTimeMs))"
+      "App start time: \(durationMs)ms (type=\(appStartInfo.startType), startMs=\(startMs), endMs=\(rnEndTimeMs))"
     )
   }
 

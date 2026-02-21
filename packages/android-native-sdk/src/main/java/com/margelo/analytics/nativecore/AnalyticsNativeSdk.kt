@@ -10,6 +10,16 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
+enum class AppStartType(val metricValue: Double) {
+  COLD(1.0),
+  WARM(2.0)
+}
+
+data class AppStartInfo(
+  val startNanos: Long,
+  val startType: AppStartType
+)
+
 object AnalyticsNativeSdk {
   private const val DEFAULT_SAMPLE_INTERVAL_MS = 10_000L
   private const val MIN_SAMPLE_INTERVAL_MS = 1_000L
@@ -23,8 +33,6 @@ object AnalyticsNativeSdk {
   private const val APP_START_TIME_START_KEY = "appStartTimeStartUptimeMs"
   private const val APP_START_TIME_END_KEY = "appStartTimeEndUptimeMs"
   private const val APP_START_TIME_TYPE_KEY = "appStartTimeType"
-  private const val APP_START_TIME_TYPE_COLD = 1.0
-  private const val APP_START_TIME_TYPE_WARM = 2.0
 
   private val lock = Any()
   private var appContextRef: WeakReference<Context>? = null
@@ -52,6 +60,29 @@ object AnalyticsNativeSdk {
   private var lastThermalMetricsSignature: String? = null
   private var lastBatteryMetricsSignature: String? = null
   private var lastBatterySampleTimestampMs: Long = 0L
+
+  /**
+   * Returns the effective app start info, accounting for cold vs warm start.
+   * Cold start: uses process start time (appStartNanos).
+   * Warm start: uses first activity creation time (firstActivityCreatedNanos).
+   * Returns null if app start time has not been captured yet.
+   */
+  fun getAppStartInfo(): AppStartInfo? = synchronized(lock) { resolveAppStartInfoLocked() }
+
+  private fun resolveAppStartInfoLocked(): AppStartInfo? {
+    if (appStartNanos == 0L) return null
+
+    if (firstActivityCreatedNanos == 0L) {
+      return AppStartInfo(appStartNanos, AppStartType.COLD)
+    }
+
+    val deltaNanos = firstActivityCreatedNanos - appStartNanos
+    return if (deltaNanos in 0..COLD_START_THRESHOLD_NS) {
+      AppStartInfo(appStartNanos, AppStartType.COLD)
+    } else {
+      AppStartInfo(firstActivityCreatedNanos, AppStartType.WARM)
+    }
+  }
 
   fun setRuntimeMetricsProvider(provider: RuntimeMetricsProvider?) {
     runtimeMetricsProvider = provider ?: NoopRuntimeMetricsProvider
@@ -396,36 +427,19 @@ object AnalyticsNativeSdk {
   private fun appendAppStartTimeMetrics(metrics: MutableMap<String, Double>, dimensions: MutableMap<String, String>) {
     val rnEndTimeMs = metrics[STARTUP_TIMING_END_KEY] ?: return
 
-    if (appStartNanos == 0L) {
+    val appStartInfo = resolveAppStartInfoLocked()
+    if (appStartInfo == null) {
       AnalyticsLogger.w("Cannot compute app start time: appStartNanos not captured.")
       return
     }
 
-    val startNanos: Long
-    val startType: Double
-
-    if (firstActivityCreatedNanos == 0L) {
-      AnalyticsLogger.w("firstActivityCreatedNanos is 0; defaulting to cold start with appStartNanos.")
-      startNanos = appStartNanos
-      startType = APP_START_TIME_TYPE_COLD
-    } else {
-      val deltaNanos = firstActivityCreatedNanos - appStartNanos
-      if (deltaNanos in 0..COLD_START_THRESHOLD_NS) {
-        startNanos = appStartNanos
-        startType = APP_START_TIME_TYPE_COLD
-      } else {
-        startNanos = firstActivityCreatedNanos
-        startType = APP_START_TIME_TYPE_WARM
-      }
-    }
-
-    val startMs = startNanos / 1_000_000.0
+    val startMs = appStartInfo.startNanos / 1_000_000.0
     val durationMs = rnEndTimeMs - startMs
 
     if (durationMs < 0) {
       AnalyticsLogger.w(
         "Negative app start time computed (${durationMs}ms). " +
-          "startMs=$startMs rnEndTimeMs=$rnEndTimeMs startType=$startType. Skipping."
+          "startMs=$startMs rnEndTimeMs=$rnEndTimeMs startType=${appStartInfo.startType}. Skipping."
       )
       return
     }
@@ -433,12 +447,12 @@ object AnalyticsNativeSdk {
     metrics[APP_START_TIME_KEY] = durationMs
     metrics[APP_START_TIME_START_KEY] = startMs
     metrics[APP_START_TIME_END_KEY] = rnEndTimeMs
-    metrics[APP_START_TIME_TYPE_KEY] = startType
+    metrics[APP_START_TIME_TYPE_KEY] = appStartInfo.startType.metricValue
 
     firstActivityCreatedName?.let { dimensions["appStartActivityName"] = it }
 
     AnalyticsLogger.i(
-      "App start time: ${durationMs}ms (type=${if (startType == APP_START_TIME_TYPE_COLD) "cold" else "warm"}, " +
+      "App start time: ${durationMs}ms (type=${appStartInfo.startType.name.lowercase()}, " +
         "activity=${firstActivityCreatedName}, startMs=$startMs, endMs=$rnEndTimeMs)"
     )
   }

@@ -11,6 +11,7 @@ import { Button, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   PerformanceAnalytics,
   reactNavigationIntegration,
+  TTIMeasurementView,
   type DebugStoredPayloadFiles,
 } from 'margelo-analytics-sdk';
 
@@ -132,6 +133,7 @@ function HomeScreen({ navigation }: HomeScreenProps) {
 
   return (
     <View style={styles.container}>
+      <TTIMeasurementView />
       <Text style={styles.title}>Margelo Analytics SDK</Text>
       <Text style={styles.body}>Navigation Playground</Text>
       <Button

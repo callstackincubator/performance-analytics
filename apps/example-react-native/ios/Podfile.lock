@@ -2220,7 +2220,7 @@ EXTERNAL SOURCES:
 SPEC CHECKSUMS:
   FBLazyVector: c12d2108050e27952983d565a232f6f7b1ad5e69
   hermes-engine: 6da54f4af1f68902b96b6b0f6fe0472c367997d9
-  MargeloAnalyticsNative: 9b4d9fb6e6b3a458b07eb6bf60ac0a3746c4b3f7
+  MargeloAnalyticsNative: a317c58d89f8d13c23e2d3d0087232c8f29936b0
   MargeloAnalyticsSdk: fb58fee5e3f62a97a67f53c47158f7a19a5f52d3
   NitroModules: 97978583f36f88f7a348d5bf986d94bc4b340d0a
   NitroSuperconfig: e9882f04215a599dfce31bc6513a20ebdf1646f4

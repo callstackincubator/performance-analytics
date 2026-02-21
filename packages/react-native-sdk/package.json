@@ -81,10 +81,15 @@
   },
   "codegenConfig": {
     "name": "MargeloAnalyticsSdkSpec",
-    "type": "modules",
+    "type": "all",
     "jsSrcsDir": "src",
     "android": {
       "javaPackageName": "com.margeloanalyticssdk"
+    },
+    "ios": {
+      "componentProvider": {
+        "TTIMeasurementView": "RCTTTIMeasurementView"
+      }
     }
   },
   "create-react-native-library": {
@@ -95,5 +100,9 @@
       "release-it"
     ],
     "version": "0.57.2"
+  },
+  "devDependencies": {
+    "react-native-builder-bob": "^0.40.18",
+    "typescript": "^5.9.3"
   }
 }
