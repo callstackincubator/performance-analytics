@@ -1,4 +1,4 @@
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 const APP_FOREGROUND_MEASURE_NAME = 'margelo.app.foreground';
 const APP_BACKGROUND_MEASURE_NAME = 'margelo.app.background';
@@ -73,24 +73,27 @@ export function installAppStatePerformanceTracking(): void {
   });
 
   // Android can report focus/blur without a reliable change event on every transition.
-  AppState.addEventListener('focus', () => {
-    if (isForeground) {
-      return;
-    }
+  // iOS does not support these event types (only appStateDidChange and memoryWarning).
+  if (Platform.OS === 'android') {
+    AppState.addEventListener('focus', () => {
+      if (isForeground) {
+        return;
+      }
 
-    const nextState = AppState.currentState;
-    emitForeground(nextState);
-    previousState = nextState;
-  });
+      const nextState = AppState.currentState;
+      emitForeground(nextState);
+      previousState = nextState;
+    });
 
-  AppState.addEventListener('blur', () => {
-    if (!isForeground) {
-      return;
-    }
+    AppState.addEventListener('blur', () => {
+      if (!isForeground) {
+        return;
+      }
 
-    emitBackground('blur');
-    previousState = AppState.currentState;
-  });
+      emitBackground('blur');
+      previousState = AppState.currentState;
+    });
+  }
 
   didInstallAppStatePerformanceTracking = true;
 }
