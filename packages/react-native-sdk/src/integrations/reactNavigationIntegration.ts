@@ -17,20 +17,6 @@ type RouteChangeDetail = {
   is_initial: boolean;
 };
 
-type PerformanceMeasureOptions = {
-  start?: number;
-  detail?: RouteChangeDetail;
-};
-
-type PerformanceApi = {
-  now: () => number;
-  measure: (
-    measureName: string,
-    startOrMeasureOptions?: string | PerformanceMeasureOptions,
-    endMark?: string
-  ) => unknown;
-};
-
 type ReactRefObject = {
   current: NavigationContainerRef | null | undefined;
 };
@@ -85,28 +71,6 @@ function resolveNavigationContainer(
   }
 
   return null;
-}
-
-function getPerformanceApi(): PerformanceApi | null {
-  const globalWithPerformance = globalThis as { performance?: unknown };
-  const performanceCandidate = globalWithPerformance.performance;
-
-  if (
-    typeof performanceCandidate !== 'object' ||
-    performanceCandidate === null
-  ) {
-    return null;
-  }
-
-  const maybePerformance = performanceCandidate as Partial<PerformanceApi>;
-  if (
-    typeof maybePerformance.now !== 'function' ||
-    typeof maybePerformance.measure !== 'function'
-  ) {
-    return null;
-  }
-
-  return maybePerformance as PerformanceApi;
 }
 
 function getCurrentRoute(
@@ -173,8 +137,7 @@ export function reactNavigationIntegration(
 
   return {
     registerNavigationContainer(ref: RegisterNavigationContainerInput): void {
-      const performanceApi = getPerformanceApi();
-      if (performanceApi === null) {
+      if (performance === null) {
         log(MISSING_PERFORMANCE_API_ERROR);
         throw new Error(MISSING_PERFORMANCE_API_ERROR);
       }
@@ -241,8 +204,8 @@ export function reactNavigationIntegration(
           detail.previous_route = previousRoute;
         }
 
-        performanceApi.measure(ROUTE_CHANGE_MEASURE_NAME, {
-          start: performanceApi.now(),
+        performance.mark(ROUTE_CHANGE_MEASURE_NAME, {
+          startTime: performance.now(),
           detail,
         });
 
