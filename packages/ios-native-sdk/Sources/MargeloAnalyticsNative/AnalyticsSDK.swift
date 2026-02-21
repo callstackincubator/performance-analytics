@@ -1,4 +1,5 @@
 import Foundation
+import QuartzCore
 #if os(iOS)
 import UIKit
 #endif
@@ -10,6 +11,12 @@ final class AnalyticsSDK: NSObject {
   private let startupTimingStartKey = "reactNativeStartupStartTimeMs"
   private let startupTimingEndKey = "reactNativeStartupEndTimeMs"
   private let startupTimingDurationKey = "reactNativeStartupTotalDurationMs"
+  private let appStartTimeKey = "appStartTimeMs"
+  private let appStartTimeStartKey = "appStartTimeStartUptimeMs"
+  private let appStartTimeEndKey = "appStartTimeEndUptimeMs"
+  private let appStartTimeTypeKey = "appStartTimeType"
+  private let appStartTimeTypeCold: Double = 1.0
+  private let appStartTimeTypeWarm: Double = 2.0
   private let metricsSignatureLocale = Locale(identifier: "en_US_POSIX")
   private let queue = DispatchQueue(label: "com.margeloanalyticssdk.analytics")
   private var apiToken: String?
@@ -29,6 +36,7 @@ final class AnalyticsSDK: NSObject {
   private var lastBatterySampleEpochMs: Int64 = 0
   private var runtimeMetricsProvider: MargeloAnalyticsRuntimeMetricsProvider?
   private var lifecycleObservers: [NSObjectProtocol] = []
+  private var firstForegroundUptimeMs: Double = 0
 
   private override init() {}
 
@@ -90,6 +98,10 @@ final class AnalyticsSDK: NSObject {
   @objc(handleDidBecomeActive)
   func handleDidBecomeActive() {
     queue.async {
+      if self.firstForegroundUptimeMs == 0 {
+        self.firstForegroundUptimeMs = CACurrentMediaTime() * 1000.0
+        AnalyticsLogger.d("First foreground. uptimeMs=\(self.firstForegroundUptimeMs)")
+      }
       self.isForeground = true
       AnalyticsLogger.d("App entered foreground.")
       guard self.apiToken != nil else {
@@ -372,12 +384,60 @@ final class AnalyticsSDK: NSObject {
 
     didRecordStartupTiming = true
 
+    var dimensions: [String: String] = [:]
+    appendAppStartTimeMetrics(&startupTimingMetrics, dimensions: &dimensions)
+
     dataStore.addSample(
       type: "startup",
       timestamp: Int64(Date().timeIntervalSince1970 * 1000),
-      metrics: startupTimingMetrics
+      metrics: startupTimingMetrics,
+      dimensions: dimensions
     )
     AnalyticsLogger.d("Captured startup timing metrics keyCount=\(startupTimingMetrics.count)")
+  }
+
+  private func appendAppStartTimeMetrics(_ metrics: inout [String: Double], dimensions: inout [String: String]) {
+    guard let rnEndTimeMs = metrics[startupTimingEndKey] else { return }
+
+    let processStartUptimeMs = MargeloAnalyticsNativeObjC.processStartUptimeMs()
+    guard processStartUptimeMs > 0 else {
+      AnalyticsLogger.w("Cannot compute app start time: processStartUptimeMs not captured.")
+      return
+    }
+
+    let startMs: Double
+    let startType: Double
+
+    if MargeloAnalyticsNativeObjC.isPrewarmed() {
+      if firstForegroundUptimeMs > 0 {
+        startMs = firstForegroundUptimeMs
+      } else {
+        AnalyticsLogger.w("Pre-warmed but firstForegroundUptimeMs is 0; falling back to processStartUptimeMs.")
+        startMs = processStartUptimeMs
+      }
+      startType = appStartTimeTypeWarm
+    } else {
+      startMs = processStartUptimeMs
+      startType = appStartTimeTypeCold
+    }
+
+    let durationMs = rnEndTimeMs - startMs
+
+    if durationMs < 0 {
+      AnalyticsLogger.w(
+        "Negative app start time computed (\(durationMs)ms). startMs=\(startMs) rnEndTimeMs=\(rnEndTimeMs) startType=\(startType). Skipping."
+      )
+      return
+    }
+
+    metrics[appStartTimeKey] = durationMs
+    metrics[appStartTimeStartKey] = startMs
+    metrics[appStartTimeEndKey] = rnEndTimeMs
+    metrics[appStartTimeTypeKey] = startType
+
+    AnalyticsLogger.i(
+      "App start time: \(durationMs)ms (type=\(startType == appStartTimeTypeCold ? "cold" : "warm"), startMs=\(startMs), endMs=\(rnEndTimeMs))"
+    )
   }
 
   private func bufferRuntimePerformanceEntrySamples(timestamp: Int64) {

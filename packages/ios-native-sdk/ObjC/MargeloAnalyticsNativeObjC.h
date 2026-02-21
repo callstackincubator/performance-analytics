@@ -15,6 +15,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 + (instancetype)shared;
 
++ (double)processStartUptimeMs;
++ (BOOL)isPrewarmed;
+
 - (void)setupWithApiToken:(NSString *)apiToken
          sampleIntervalMs:(double)sampleIntervalMs
  enableBackgroundSampling:(BOOL)enableBackgroundSampling;

@@ -1,5 +1,8 @@
 #import "MargeloAnalyticsNativeObjC.h"
 
+#include <sys/sysctl.h>
+#import <QuartzCore/CABase.h>
+
 #if __has_include("MargeloAnalyticsNative-Swift.h")
 #import "MargeloAnalyticsNative-Swift.h"
 #elif __has_include(<MargeloAnalyticsNative/MargeloAnalyticsNative-Swift.h>)
@@ -56,11 +59,40 @@
 
 @end
 
+static double sProcessStartUptimeMs = 0;
+static BOOL sIsPrewarmed = NO;
+
 @implementation MargeloAnalyticsNativeObjC
 
 + (void)load
 {
+  sIsPrewarmed = [NSProcessInfo.processInfo.environment[@"ActivePrewarm"] isEqualToString:@"1"];
+
+  struct kinfo_proc kinfo;
+  size_t size = sizeof(kinfo);
+  int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid() };
+  if (sysctl(mib, 4, &kinfo, &size, NULL, 0) == 0) {
+    double processStartWallSec = (double)kinfo.kp_proc.p_starttime.tv_sec
+                                + (double)kinfo.kp_proc.p_starttime.tv_usec / 1e6;
+    double currentWallSec = [[NSDate date] timeIntervalSince1970];
+    double currentUptimeSec = CACurrentMediaTime();
+    double processStartUptimeSec = currentUptimeSec - (currentWallSec - processStartWallSec);
+    sProcessStartUptimeMs = processStartUptimeSec * 1000.0;
+  } else {
+    sProcessStartUptimeMs = CACurrentMediaTime() * 1000.0;
+  }
+
   [MargeloAnalyticsNative preRegisterBackgroundTaskIfNeeded];
+}
+
++ (double)processStartUptimeMs
+{
+  return sProcessStartUptimeMs;
+}
+
++ (BOOL)isPrewarmed
+{
+  return sIsPrewarmed;
 }
 
 + (instancetype)shared
