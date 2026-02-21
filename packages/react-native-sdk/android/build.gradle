@@ -183,25 +183,3 @@ dependencies {
   }
 }
 
-def patchMargeloCodegenCMakeTask = tasks.register("patchMargeloCodegenCMake") {
-  doLast {
-    def codegenCmakeLists = file("$buildDir/generated/source/codegen/jni/CMakeLists.txt")
-    if (!codegenCmakeLists.exists()) {
-      return
-    }
-
-    def source = codegenCmakeLists.getText("UTF-8")
-    def patched = source.replace(
-      "file(GLOB react_codegen_SRCS CONFIGURE_DEPENDS *.cpp react/renderer/components/MargeloAnalyticsSdkSpec/*.cpp)",
-      "file(GLOB react_codegen_SRCS CONFIGURE_DEPENDS *.cpp)"
-    )
-
-    if (patched != source) {
-      codegenCmakeLists.write(patched, "UTF-8")
-    }
-  }
-}
-
-tasks.matching { task -> task.name == "generateCodegenArtifactsFromSchema" }.configureEach {
-  finalizedBy(patchMargeloCodegenCMakeTask)
-}
