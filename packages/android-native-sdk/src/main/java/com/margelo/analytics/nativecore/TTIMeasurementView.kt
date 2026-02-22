@@ -9,6 +9,9 @@ class TTIMeasurementView(context: Context) : View(context) {
   private var measurementSent = false
   private var measurementListener: OnTTIMeasuredListener? = null
 
+  var isAutoInjected: Boolean = false
+  var ttiSource: String? = null
+
   fun setOnMeasurementListener(listener: OnTTIMeasuredListener) {
     measurementListener = listener
     registerDrawListener()
@@ -17,17 +20,21 @@ class TTIMeasurementView(context: Context) : View(context) {
   private fun registerDrawListener() {
     FirstDrawDoneListener.registerForNextDraw(this) {
       if (measurementSent) return@registerForNextDraw
+      if (AnalyticsNativeSdk.ttiCaptured) return@registerForNextDraw
       measurementSent = true
+      AnalyticsNativeSdk.markTTICaptured()
 
       val timestampMs = System.currentTimeMillis().toDouble()
       val ttiDurationMs = computeTTIDuration()
+      val dimensions = ttiSource?.let { mapOf("ttiSource" to it) } ?: emptyMap()
 
       ManualPerformanceEntries.record(
         PerformanceEntry(
           name = "margelo.tti",
           entryType = "measure",
           startTimeMs = timestampMs,
-          durationMs = ttiDurationMs ?: 0.0
+          durationMs = ttiDurationMs ?: 0.0,
+          dimensions = dimensions
         )
       )
 

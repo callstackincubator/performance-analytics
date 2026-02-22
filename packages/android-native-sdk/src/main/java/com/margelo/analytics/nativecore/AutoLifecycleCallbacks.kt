@@ -3,13 +3,18 @@ package com.margelo.analytics.nativecore
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import java.lang.ref.WeakReference
 
 internal object AutoLifecycleCallbacks : Application.ActivityLifecycleCallbacks {
   private var startedActivities = 0
   private var isChangingConfiguration = false
   private var didCaptureFirstActivityCreated = false
 
+  var currentActivity: WeakReference<Activity>? = null
+    private set
+
   override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+    currentActivity = WeakReference(activity)
     if (!didCaptureFirstActivityCreated) {
       didCaptureFirstActivityCreated = true
       AnalyticsNativeSdk.onFirstActivityCreated(System.nanoTime(), activity.javaClass.name)
@@ -24,7 +29,9 @@ internal object AutoLifecycleCallbacks : Application.ActivityLifecycleCallbacks 
     isChangingConfiguration = false
   }
 
-  override fun onActivityResumed(activity: Activity) = Unit
+  override fun onActivityResumed(activity: Activity) {
+    currentActivity = WeakReference(activity)
+  }
 
   override fun onActivityPaused(activity: Activity) = Unit
 

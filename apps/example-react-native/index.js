@@ -12,6 +12,7 @@ if (!appKey) {
 PerformanceAnalytics.init({
   apiToken: appKey,
   enableBackgroundSampling: false,
+  autoInjectTTI: true,
 });
 
 import { AppRegistry } from 'react-native';

@@ -1,5 +1,6 @@
 package com.margeloanalyticssdk
 
+import android.view.ViewGroup
 import androidx.annotation.Keep
 import com.facebook.jni.HybridData
 import com.facebook.proguard.annotations.DoNotStrip
@@ -8,17 +9,24 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactMarker
 import com.facebook.react.bridge.ReactMarkerConstants
+import com.facebook.react.bridge.UIManager
+import com.facebook.react.bridge.UIManagerListener
 import com.facebook.react.bridge.WritableArray
 import com.facebook.react.common.annotations.FrameworkAPI
+import com.facebook.react.common.annotations.UnstableReactNativeAPI
+import com.facebook.react.fabric.FabricUIManager
 import com.facebook.react.turbomodule.core.CallInvokerHolderImpl
+import com.facebook.react.uimanager.UIManagerHelper
+import com.facebook.react.uimanager.common.UIManagerType
 import com.margelo.analytics.nativecore.AnalyticsNativeConfig
 import com.margelo.analytics.nativecore.AnalyticsLogger
-import com.margelo.analytics.nativecore.DebugPayloadFile
 import com.margelo.analytics.nativecore.AnalyticsNativeSdk
+import com.margelo.analytics.nativecore.DebugPayloadFile
+import com.margelo.analytics.nativecore.TTIMeasurementView
 
 @DoNotStrip
 @Keep
-@OptIn(FrameworkAPI::class)
+@OptIn(FrameworkAPI::class, UnstableReactNativeAPI::class)
 @Suppress("KotlinJniMissingFunction")
 class MargeloAnalyticsSdkModule(reactContext: ReactApplicationContext) :
   NativeMargeloAnalyticsSdkSpec(reactContext) {
@@ -26,6 +34,7 @@ class MargeloAnalyticsSdkModule(reactContext: ReactApplicationContext) :
   @Suppress("unused")
   private val mHybridData: HybridData = initHybrid()
   private var didInstallCppBindings = false
+  private var didRegisterAutoTTIListener = false
 
   @Synchronized
   private fun installCppBindingsIfNeeded() {
@@ -52,7 +61,8 @@ class MargeloAnalyticsSdkModule(reactContext: ReactApplicationContext) :
   override fun setup(
     apiToken: String,
     sampleIntervalMs: Double,
-    enableBackgroundSampling: Boolean
+    enableBackgroundSampling: Boolean,
+    autoInjectTTI: Boolean
   ) {
     installCppBindingsIfNeeded()
     AnalyticsNativeSdk.setRuntimeMetricsProvider(ReactNativeRuntimeMetricsProvider)
@@ -62,9 +72,65 @@ class MargeloAnalyticsSdkModule(reactContext: ReactApplicationContext) :
       config = AnalyticsNativeConfig(
         apiToken = apiToken,
         sampleIntervalMs = sampleIntervalMs.toLong(),
-        enableBackgroundSampling = enableBackgroundSampling
+        enableBackgroundSampling = enableBackgroundSampling,
+        autoInjectTTI = false
       )
     )
+
+    if (autoInjectTTI) {
+      registerAutoTTIListenerIfNeeded()
+    }
+  }
+
+  @Suppress("DEPRECATION")
+  private fun registerAutoTTIListenerIfNeeded() {
+    if (didRegisterAutoTTIListener || AnalyticsNativeSdk.ttiCaptured) return
+    didRegisterAutoTTIListener = true
+
+    @Suppress("OPT_IN_USAGE")
+    val uiManager = try {
+      UIManagerHelper.getUIManager(
+        reactApplicationContext, UIManagerType.FABRIC
+      ) as? FabricUIManager
+    } catch (e: Throwable) {
+      AnalyticsLogger.w("Auto-TTI: Failed to get FabricUIManager: ${e.message}")
+      null
+    }
+
+    if (uiManager == null) {
+      AnalyticsLogger.w("Auto-TTI: FabricUIManager not available.")
+      return
+    }
+
+    @Suppress("OPT_IN_USAGE")
+    uiManager.addUIManagerEventListener(object : UIManagerListener {
+      override fun didDispatchMountItems(uiManager: UIManager) {
+        (uiManager as? FabricUIManager)?.removeUIManagerEventListener(this)
+        injectAutoTTIView()
+      }
+      override fun didMountItems(uiManager: UIManager) {}
+      override fun willMountItems(uiManager: UIManager) {}
+      override fun didScheduleMountItems(uiManager: UIManager) {}
+      override fun willDispatchViewUpdates(uiManager: UIManager) {}
+    })
+  }
+
+  private fun injectAutoTTIView() {
+    if (AnalyticsNativeSdk.ttiCaptured) return
+    val activity = reactApplicationContext.currentActivity ?: return
+    val decorView = activity.window?.decorView as? ViewGroup ?: return
+    val ttiView = TTIMeasurementView(activity)
+    ttiView.layoutParams = ViewGroup.LayoutParams(0, 0)
+    ttiView.isAutoInjected = true
+    ttiView.ttiSource = "auto-rn"
+    ttiView.setOnMeasurementListener { _, _, _ ->
+      AnalyticsLogger.w(
+        "TTI was automatically measured. For more accurate results, " +
+          "place TTIMeasurementView manually in your view hierarchy. " +
+          "See: https://docs.margelo.com/analytics/tti"
+      )
+    }
+    decorView.addView(ttiView)
   }
 
   override fun flushNow() {

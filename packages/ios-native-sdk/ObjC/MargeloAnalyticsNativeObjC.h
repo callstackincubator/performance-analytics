@@ -20,6 +20,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)setupWithApiToken:(NSString *)apiToken
          sampleIntervalMs:(double)sampleIntervalMs
+ enableBackgroundSampling:(BOOL)enableBackgroundSampling
+          autoInjectTTI:(BOOL)autoInjectTTI;
+
+- (void)setupWithApiToken:(NSString *)apiToken
+         sampleIntervalMs:(double)sampleIntervalMs
  enableBackgroundSampling:(BOOL)enableBackgroundSampling;
 
 - (void)flushNow;

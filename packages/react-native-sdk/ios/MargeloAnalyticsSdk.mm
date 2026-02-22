@@ -10,6 +10,13 @@
 #define HAS_ANALYTICS_NATIVE 0
 #endif
 
+#if __has_include(<MargeloAnalyticsNative/MargeloTTIMeasurementViewObjC.h>)
+#import <MargeloAnalyticsNative/MargeloTTIMeasurementViewObjC.h>
+#define HAS_TTI_VIEW 1
+#else
+#define HAS_TTI_VIEW 0
+#endif
+
 #ifdef RCT_NEW_ARCH_ENABLED
 #import "../cpp/entrypoint/InstallMargeloAnalyticsSdk.hpp"
 
@@ -163,7 +170,9 @@ NSDictionary<NSString *, NSNumber *> *MargeloAnalyticsGetStartupTiming(void) {
 @implementation MargeloAnalyticsSdk {
   id _Nullable _javaScriptDidLoadObserver;
   id _Nullable _contentDidAppearObserver;
+  id _Nullable _autoTTIObserver;
   bool _didInstallStartupTimingObservers;
+  bool _didInjectAutoTTI;
 #ifdef RCT_NEW_ARCH_ENABLED
   bool _didInstallCppBindings;
   NSString* _Nullable _installErrorMessage;
@@ -214,6 +223,10 @@ NSDictionary<NSString *, NSNumber *> *MargeloAnalyticsGetStartupTiming(void) {
 - (void)dealloc
 {
   [self removeStartupTimingObservers];
+  if (_autoTTIObserver) {
+    [[NSNotificationCenter defaultCenter] removeObserver:_autoTTIObserver];
+    _autoTTIObserver = nil;
+  }
 }
 
 - (void)installStartupTimingObserversIfNeeded
@@ -266,6 +279,7 @@ NSDictionary<NSString *, NSNumber *> *MargeloAnalyticsGetStartupTiming(void) {
 - (void)setup:(NSString *)apiToken
 sampleIntervalMs:(double)sampleIntervalMs
 enableBackgroundSampling:(BOOL)enableBackgroundSampling
+autoInjectTTI:(BOOL)autoInjectTTI
 {
 #ifdef RCT_NEW_ARCH_ENABLED
   if (![self ensureCppBindingsInstalled]) {
@@ -279,7 +293,69 @@ enableBackgroundSampling:(BOOL)enableBackgroundSampling
   [[MargeloAnalyticsNativeObjC shared] startAutomaticLifecycleTracking];
   [[MargeloAnalyticsNativeObjC shared] setupWithApiToken:apiToken
                                         sampleIntervalMs:sampleIntervalMs
-                                enableBackgroundSampling:enableBackgroundSampling];
+                                enableBackgroundSampling:enableBackgroundSampling
+                                         autoInjectTTI:NO];
+  if (autoInjectTTI) {
+    [self installAutoTTIObserverIfNeeded];
+  }
+#endif
+}
+
+- (void)installAutoTTIObserverIfNeeded
+{
+#if HAS_ANALYTICS_NATIVE && HAS_TTI_VIEW
+  if (_autoTTIObserver != nil) {
+    return;
+  }
+
+  __weak MargeloAnalyticsSdk *weakSelf = self;
+  _autoTTIObserver = [[NSNotificationCenter defaultCenter]
+      addObserverForName:MargeloAnalyticsContentDidAppearNotification
+                  object:nil
+                   queue:[NSOperationQueue mainQueue]
+              usingBlock:^(__unused NSNotification *notification) {
+                [weakSelf handleAutoTTIContentDidAppear];
+              }];
+#endif
+}
+
+- (void)handleAutoTTIContentDidAppear
+{
+#if HAS_ANALYTICS_NATIVE && HAS_TTI_VIEW
+  if (_didInjectAutoTTI) {
+    return;
+  }
+  _didInjectAutoTTI = true;
+
+  UIWindow *window = nil;
+  for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+    if (![scene isKindOfClass:[UIWindowScene class]]) {
+      continue;
+    }
+    for (UIWindow *w in ((UIWindowScene *)scene).windows) {
+      if (w.isKeyWindow) {
+        window = w;
+        break;
+      }
+    }
+    if (window) {
+      break;
+    }
+  }
+  if (!window) {
+    return;
+  }
+
+  MargeloTTIMeasurementViewObjC *ttiView =
+      [[MargeloTTIMeasurementViewObjC alloc] initWithFrame:CGRectZero];
+  ttiView.isAutoInjected = YES;
+  ttiView.ttiSource = @"auto-rn";
+  ttiView.onTTIMeasured = ^(__unused double timestampMs, __unused double ttiDurationMs) {
+    NSLog(@"[MargeloAnalyticsSdk][WARN] TTI was automatically measured. "
+          @"For more accurate results, place TTIMeasurementView manually "
+          @"in your view hierarchy. See: https://docs.margelo.com/analytics/tti");
+  };
+  [window addSubview:ttiView];
 #endif
 }
 

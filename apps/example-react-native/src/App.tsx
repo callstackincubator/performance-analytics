@@ -76,7 +76,10 @@ function formatPayloadFilesForDisplay(data: DebugStoredPayloadFiles): string {
     return typeof maybeTimestamp === 'number' ? maybeTimestamp : null;
   };
 
-  const toDisplayFile = (file: { fileName: string; content: string }): DisplayFile => {
+  const toDisplayFile = (file: {
+    fileName: string;
+    content: string;
+  }): DisplayFile => {
     try {
       const parsedContent = JSON.parse(file.content);
       return {
@@ -93,7 +96,9 @@ function formatPayloadFilesForDisplay(data: DebugStoredPayloadFiles): string {
     }
   };
 
-  const sortDisplayFiles = (files: Array<{ fileName: string; content: string }>) => {
+  const sortDisplayFiles = (
+    files: Array<{ fileName: string; content: string }>
+  ) => {
     return files
       .map(toDisplayFile)
       .sort((left, right) => {
@@ -132,8 +137,14 @@ function HomeScreen({ navigation }: HomeScreenProps) {
   const sessionId = `session-${nextSessionIndex}`;
 
   return (
-    <View style={styles.container}>
-      <TTIMeasurementView />
+    <View
+      style={styles.container}
+      onLayout={() => {
+        console.log('[HannoDebug] onLayout root!');
+      }}
+    >
+      {/* Testing auto injection. Uncomment to test manual setup */}
+      {/* <TTIMeasurementView /> */}
       <Text style={styles.title}>Margelo Analytics SDK</Text>
       <Text style={styles.body}>Navigation Playground</Text>
       <Button
@@ -295,7 +306,10 @@ function StoredFilesDebugScreen({ navigation }: StoredFilesDebugScreenProps) {
     <View style={styles.debugContainer}>
       <Text style={styles.title}>Stored Files Debug</Text>
       <View style={styles.debugButtons}>
-        <Button title={isLoading ? 'Reloading...' : 'Reload'} onPress={loadFiles} />
+        <Button
+          title={isLoading ? 'Reloading...' : 'Reload'}
+          onPress={loadFiles}
+        />
         <Button title="Go Home" onPress={() => navigation.popToTop()} />
       </View>
       {error ? <Text style={styles.errorText}>Error: {error}</Text> : null}
@@ -330,7 +344,10 @@ export default function App() {
         <Stack.Screen name="SessionDetails" component={SessionDetailsScreen} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
         <Stack.Screen name="FlushHistory" component={FlushHistoryScreen} />
-        <Stack.Screen name="StoredFilesDebug" component={StoredFilesDebugScreen} />
+        <Stack.Screen
+          name="StoredFilesDebug"
+          component={StoredFilesDebugScreen}
+        />
       </Stack.Navigator>
     </NavigationContainer>
   );

@@ -108,10 +108,22 @@ static BOOL sIsPrewarmed = NO;
 - (void)setupWithApiToken:(NSString *)apiToken
          sampleIntervalMs:(double)sampleIntervalMs
  enableBackgroundSampling:(BOOL)enableBackgroundSampling
+          autoInjectTTI:(BOOL)autoInjectTTI
 {
   [[MargeloAnalyticsNative shared] setupWithApiToken:apiToken
                                     sampleIntervalMs:sampleIntervalMs
-                            enableBackgroundSampling:enableBackgroundSampling];
+                            enableBackgroundSampling:enableBackgroundSampling
+                                     autoInjectTTI:autoInjectTTI];
+}
+
+- (void)setupWithApiToken:(NSString *)apiToken
+         sampleIntervalMs:(double)sampleIntervalMs
+ enableBackgroundSampling:(BOOL)enableBackgroundSampling
+{
+  [self setupWithApiToken:apiToken
+         sampleIntervalMs:sampleIntervalMs
+ enableBackgroundSampling:enableBackgroundSampling
+          autoInjectTTI:YES];
 }
 
 - (void)flushNow

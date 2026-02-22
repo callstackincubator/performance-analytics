@@ -4,7 +4,8 @@ export interface Spec extends TurboModule {
   setup(
     apiToken: string,
     sampleIntervalMs: number,
-    enableBackgroundSampling: boolean
+    enableBackgroundSampling: boolean,
+    autoInjectTTI: boolean
   ): void;
   flushNow(): void;
   readStoredPayloadFilesForDebug(): Promise<{

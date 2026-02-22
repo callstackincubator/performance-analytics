@@ -6,6 +6,8 @@ typedef void (^MargeloOnTTIMeasuredBlock)(double timestampMs, double ttiDuration
 
 @interface MargeloTTIMeasurementViewObjC : UIView
 @property (nonatomic, copy, nullable) MargeloOnTTIMeasuredBlock onTTIMeasured;
+@property (nonatomic, assign) BOOL isAutoInjected;
+@property (nonatomic, copy, nullable) NSString *ttiSource;
 @end
 
 NS_ASSUME_NONNULL_END

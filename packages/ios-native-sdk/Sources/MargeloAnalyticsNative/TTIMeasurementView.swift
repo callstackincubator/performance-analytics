@@ -10,21 +10,27 @@ public typealias OnTTIMeasuredCallback = (_ timestampMs: Double, _ ttiDurationMs
 public class TTIMeasurementView: UIView {
   private var measurementSent = false
   public var onMeasured: OnTTIMeasuredCallback?
+  public var isAutoInjected: Bool = false
+  public var ttiSource: String?
 
   public override func didMoveToWindow() {
     super.didMoveToWindow()
     guard !measurementSent, window != nil else { return }
+    guard !AnalyticsSDK.ttiCaptured else { return }
     measurementSent = true
+    AnalyticsSDK.markTTICaptured()
 
     let timestampMs = Date().timeIntervalSince1970 * 1000
     let ttiDurationMs = computeTTIDuration()
+    let dimensions: [String: String] = ttiSource.map { ["ttiSource": $0] } ?? [:]
 
     ManualPerformanceEntries.shared.record(
       entry: MargeloAnalyticsPerformanceEntry(
         name: "margelo.tti",
         entryType: "measure",
         startTimeMs: timestampMs,
-        durationMs: ttiDurationMs ?? 0
+        durationMs: ttiDurationMs ?? 0,
+        dimensions: dimensions
       )
     )
 

@@ -32,11 +32,27 @@ final class AnalyticsSDK: NSObject {
   private let appStartTimeStartKey = "appStartTimeStartUptimeMs"
   private let appStartTimeEndKey = "appStartTimeEndUptimeMs"
   private let appStartTimeTypeKey = "appStartTimeType"
+  private static let _ttiLock = NSLock()
+  private static var _ttiCaptured = false
+
+  static var ttiCaptured: Bool {
+    _ttiLock.lock()
+    defer { _ttiLock.unlock() }
+    return _ttiCaptured
+  }
+
+  static func markTTICaptured() {
+    _ttiLock.lock()
+    _ttiCaptured = true
+    _ttiLock.unlock()
+  }
+
   private let metricsSignatureLocale = Locale(identifier: "en_US_POSIX")
   private let queue = DispatchQueue(label: "com.margeloanalyticssdk.analytics")
   private var apiToken: String?
   private var sampleIntervalMs: Double = 10_000
   private var enableBackgroundSampling: Bool = false
+  private var autoInjectTTI: Bool = false
   private var isForeground: Bool = false
   private var appStartEpochMs: Int64 = 0
   private var sessionId: String?
@@ -46,6 +62,7 @@ final class AnalyticsSDK: NSObject {
   private let dataStore = DataStore()
   private var didRecordStartupTiming = false
   private var didRequestBatteryMonitoring = false
+  private var didInjectAutoTTI = false
   private var lastThermalMetricsSignature: String?
   private var lastBatteryMetricsSignature: String?
   private var lastBatterySampleEpochMs: Int64 = 0
@@ -136,6 +153,9 @@ final class AnalyticsSDK: NSObject {
       }
       self.ensureSession()
       self.startSampling()
+      if self.autoInjectTTI {
+        self.injectAutoTTIMeasurementViewIfNeeded()
+      }
     }
   }
 
@@ -152,18 +172,22 @@ final class AnalyticsSDK: NSObject {
     }
   }
 
-  func setup(apiToken: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool) {
+  func setup(apiToken: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool, autoInjectTTI: Bool = true) {
     queue.async {
       self.handleEarlyInitializationLocked()
       self.apiToken = apiToken
       self.sampleIntervalMs = max(1_000, sampleIntervalMs)
       self.enableBackgroundSampling = enableBackgroundSampling
+      self.autoInjectTTI = autoInjectTTI
       self.ensureSession()
       let movedSessions = self.dataStore.promoteStaleCurrentSessions(activeSessionId: self.sessionId)
       AnalyticsLogger.i(
         "Setup received. sampleIntervalMs=\(Int(self.sampleIntervalMs)) backgroundSampling=\(enableBackgroundSampling) tokenPresent=\(!apiToken.isEmpty) promoted=\(movedSessions)"
       )
       self.startSampling()
+      if autoInjectTTI {
+        self.injectAutoTTIMeasurementViewIfNeeded()
+      }
     }
   }
 
@@ -234,6 +258,40 @@ final class AnalyticsSDK: NSObject {
     }
     AnalyticsLogger.d("Background upload task registration ensured.")
   }
+
+  private func injectAutoTTIMeasurementViewIfNeeded() {
+    guard !didInjectAutoTTI else { return }
+    didInjectAutoTTI = true
+    #if os(iOS)
+    DispatchQueue.main.async {
+      guard !AnalyticsSDK.ttiCaptured else { return }
+      guard let window = Self.findKeyWindow() else {
+        AnalyticsLogger.w("Auto-TTI: could not find key window.")
+        return
+      }
+      let ttiView = TTIMeasurementView(frame: .zero)
+      ttiView.isAutoInjected = true
+      ttiView.ttiSource = "auto"
+      ttiView.onMeasured = { _, _ in
+        AnalyticsLogger.w(
+          "TTI was automatically measured. For more accurate results, " +
+          "place TTIMeasurementView manually in your view hierarchy. " +
+          "See: https://docs.margelo.com/analytics/tti"
+        )
+      }
+      window.addSubview(ttiView)
+    }
+    #endif
+  }
+
+  #if os(iOS)
+  private static func findKeyWindow() -> UIWindow? {
+    UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }
+      .flatMap { $0.windows }
+      .first { $0.isKeyWindow }
+  }
+  #endif
 
   private func ensureSession() {
     if sessionId == nil {

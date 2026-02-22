@@ -1,6 +1,8 @@
 package com.margelo.analytics.nativecore
 
+import android.app.Activity
 import android.content.Context
+import android.view.ViewGroup
 import org.json.JSONObject
 import java.lang.ref.WeakReference
 import java.util.Locale
@@ -44,6 +46,16 @@ object AnalyticsNativeSdk {
 
   @Volatile
   private var runtimeMetricsProvider: RuntimeMetricsProvider = NoopRuntimeMetricsProvider
+
+  @Volatile
+  var ttiCaptured: Boolean = false
+    private set
+
+  fun markTTICaptured() {
+    ttiCaptured = true
+  }
+
+  private var didInjectAutoTTI = false
 
   private var appStartNanos: Long = 0L
   private var firstActivityCreatedNanos: Long = 0L
@@ -93,7 +105,8 @@ object AnalyticsNativeSdk {
       context = context,
       apiToken = config.apiToken,
       sampleIntervalMs = config.sampleIntervalMs,
-      enableBackgroundSampling = config.enableBackgroundSampling
+      enableBackgroundSampling = config.enableBackgroundSampling,
+      autoInjectTTI = config.autoInjectTTI
     )
   }
 
@@ -101,7 +114,8 @@ object AnalyticsNativeSdk {
     context: Context,
     apiToken: String,
     sampleIntervalMs: Long,
-    enableBackgroundSampling: Boolean
+    enableBackgroundSampling: Boolean,
+    autoInjectTTI: Boolean = true
   ) {
     synchronized(lock) {
       val appContext = context.applicationContext
@@ -135,6 +149,10 @@ object AnalyticsNativeSdk {
         ensureSessionLocked()
         startSamplingLocked()
       }
+    }
+
+    if (autoInjectTTI) {
+      injectAutoTTIMeasurementViewIfNeeded()
     }
   }
 
@@ -550,6 +568,25 @@ object AnalyticsNativeSdk {
     lastThermalMetricsSignature = null
     lastBatteryMetricsSignature = null
     lastBatterySampleTimestampMs = 0L
+  }
+
+  private fun injectAutoTTIMeasurementViewIfNeeded() {
+    if (didInjectAutoTTI || ttiCaptured) return
+    didInjectAutoTTI = true
+    val activity = AutoLifecycleCallbacks.currentActivity?.get() ?: return
+    val decorView = activity.window?.decorView as? ViewGroup ?: return
+    val ttiView = TTIMeasurementView(activity)
+    ttiView.layoutParams = ViewGroup.LayoutParams(0, 0)
+    ttiView.isAutoInjected = true
+    ttiView.ttiSource = "auto"
+    ttiView.setOnMeasurementListener { _, _, _ ->
+      AnalyticsLogger.w(
+        "TTI was automatically measured. For more accurate results, " +
+          "place TTIMeasurementView manually in your view hierarchy. " +
+          "See: https://docs.margelo.com/analytics/tti"
+      )
+    }
+    decorView.addView(ttiView)
   }
 
   private fun Map<String, Any>.toJsonObject(): JSONObject? {

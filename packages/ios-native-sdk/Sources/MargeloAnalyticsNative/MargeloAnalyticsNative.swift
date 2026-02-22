@@ -11,13 +11,19 @@ public final class MargeloAnalyticsNative: NSObject {
     BackgroundTransport.shared.preRegisterTaskIfNeeded()
   }
 
-  @objc(setupWithApiToken:sampleIntervalMs:enableBackgroundSampling:)
-  public func setup(apiToken: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool) {
+  @objc(setupWithApiToken:sampleIntervalMs:enableBackgroundSampling:autoInjectTTI:)
+  public func setup(apiToken: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool, autoInjectTTI: Bool) {
     AnalyticsSDK.shared.setup(
       apiToken: apiToken,
       sampleIntervalMs: sampleIntervalMs,
-      enableBackgroundSampling: enableBackgroundSampling
+      enableBackgroundSampling: enableBackgroundSampling,
+      autoInjectTTI: autoInjectTTI
     )
+  }
+
+  @objc(setupWithApiToken:sampleIntervalMs:enableBackgroundSampling:)
+  public func setup(apiToken: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool) {
+    setup(apiToken: apiToken, sampleIntervalMs: sampleIntervalMs, enableBackgroundSampling: enableBackgroundSampling, autoInjectTTI: true)
   }
 
   @objc(flushNow)

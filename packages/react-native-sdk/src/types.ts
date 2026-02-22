@@ -2,6 +2,7 @@ export type AnalyticsConfig = {
   apiToken: string;
   sampleIntervalMs?: number;
   enableBackgroundSampling?: boolean;
+  autoInjectTTI?: boolean;
 };
 
 export type DebugPayloadFile = {

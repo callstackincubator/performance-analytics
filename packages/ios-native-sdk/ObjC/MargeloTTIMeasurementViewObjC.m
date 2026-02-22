@@ -32,4 +32,20 @@
   _swiftView.frame = self.bounds;
 }
 
+- (void)setIsAutoInjected:(BOOL)isAutoInjected {
+  _swiftView.isAutoInjected = isAutoInjected;
+}
+
+- (BOOL)isAutoInjected {
+  return _swiftView.isAutoInjected;
+}
+
+- (void)setTtiSource:(NSString *)ttiSource {
+  _swiftView.ttiSource = ttiSource;
+}
+
+- (NSString *)ttiSource {
+  return _swiftView.ttiSource;
+}
+
 @end
