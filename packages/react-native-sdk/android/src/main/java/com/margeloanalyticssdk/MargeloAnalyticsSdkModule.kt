@@ -104,12 +104,12 @@ class MargeloAnalyticsSdkModule(reactContext: ReactApplicationContext) :
 
     @Suppress("OPT_IN_USAGE")
     uiManager.addUIManagerEventListener(object : UIManagerListener {
-      override fun didDispatchMountItems(uiManager: UIManager) {
+      override fun didDispatchMountItems(uiManager: UIManager) {}
+      override fun didMountItems(uiManager: UIManager) {}
+      override fun willMountItems(uiManager: UIManager) {
         (uiManager as? FabricUIManager)?.removeUIManagerEventListener(this)
         injectAutoTTIView()
       }
-      override fun didMountItems(uiManager: UIManager) {}
-      override fun willMountItems(uiManager: UIManager) {}
       override fun didScheduleMountItems(uiManager: UIManager) {}
       override fun willDispatchViewUpdates(uiManager: UIManager) {}
     })
