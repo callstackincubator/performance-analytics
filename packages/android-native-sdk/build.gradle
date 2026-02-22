@@ -103,6 +103,7 @@ android {
 }
 
 dependencies {
+  implementation "androidx.core:core-ktx:1.13.1"
   implementation "androidx.work:work-runtime-ktx:2.10.0"
 
   if (findProject(":analytics-sdk-core-cpp-local") != null) {

@@ -12,12 +12,14 @@ export const PerformanceAnalytics = {
     const enableBackgroundSampling =
       config.enableBackgroundSampling ?? DEFAULT_ENABLE_BACKGROUND_SAMPLING;
     const autoInjectTTI = config.autoInjectTTI ?? true;
+    const enableTouchTracking = config.enableTouchTracking ?? true;
 
     MargeloAnalyticsSdk.setup(
       config.apiToken,
       sampleIntervalMs,
       enableBackgroundSampling,
-      autoInjectTTI
+      autoInjectTTI,
+      enableTouchTracking
     );
     installAutoLifecycleKeyboardTracking();
   },

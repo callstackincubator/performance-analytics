@@ -5,7 +5,8 @@ export interface Spec extends TurboModule {
     apiToken: string,
     sampleIntervalMs: number,
     enableBackgroundSampling: boolean,
-    autoInjectTTI: boolean
+    autoInjectTTI: boolean,
+    enableTouchTracking: boolean
   ): void;
   flushNow(): void;
   readStoredPayloadFilesForDebug(): Promise<{

@@ -28,6 +28,9 @@ object PerformanceTimelineMetrics {
       if (isDevtoolsDetail(entry["detail"])) {
         continue
       }
+      if (entryType == "event" && entryName.startsWith("touch")) {
+        continue
+      }
 
       val metrics = mutableMapOf(
         "performanceStartTimeMs" to startTimeMs,

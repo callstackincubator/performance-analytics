@@ -11,19 +11,25 @@ public final class MargeloAnalyticsNative: NSObject {
     BackgroundTransport.shared.preRegisterTaskIfNeeded()
   }
 
-  @objc(setupWithApiToken:sampleIntervalMs:enableBackgroundSampling:autoInjectTTI:)
-  public func setup(apiToken: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool, autoInjectTTI: Bool) {
+  @objc(setupWithApiToken:sampleIntervalMs:enableBackgroundSampling:autoInjectTTI:enableTouchTracking:)
+  public func setup(apiToken: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool, autoInjectTTI: Bool, enableTouchTracking: Bool) {
     AnalyticsSDK.shared.setup(
       apiToken: apiToken,
       sampleIntervalMs: sampleIntervalMs,
       enableBackgroundSampling: enableBackgroundSampling,
-      autoInjectTTI: autoInjectTTI
+      autoInjectTTI: autoInjectTTI,
+      enableTouchTracking: enableTouchTracking
     )
+  }
+
+  @objc(setupWithApiToken:sampleIntervalMs:enableBackgroundSampling:autoInjectTTI:)
+  public func setup(apiToken: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool, autoInjectTTI: Bool) {
+    setup(apiToken: apiToken, sampleIntervalMs: sampleIntervalMs, enableBackgroundSampling: enableBackgroundSampling, autoInjectTTI: autoInjectTTI, enableTouchTracking: true)
   }
 
   @objc(setupWithApiToken:sampleIntervalMs:enableBackgroundSampling:)
   public func setup(apiToken: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool) {
-    setup(apiToken: apiToken, sampleIntervalMs: sampleIntervalMs, enableBackgroundSampling: enableBackgroundSampling, autoInjectTTI: true)
+    setup(apiToken: apiToken, sampleIntervalMs: sampleIntervalMs, enableBackgroundSampling: enableBackgroundSampling, autoInjectTTI: true, enableTouchTracking: true)
   }
 
   @objc(flushNow)

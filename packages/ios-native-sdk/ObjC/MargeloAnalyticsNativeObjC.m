@@ -109,11 +109,25 @@ static BOOL sIsPrewarmed = NO;
          sampleIntervalMs:(double)sampleIntervalMs
  enableBackgroundSampling:(BOOL)enableBackgroundSampling
           autoInjectTTI:(BOOL)autoInjectTTI
+    enableTouchTracking:(BOOL)enableTouchTracking
 {
   [[MargeloAnalyticsNative shared] setupWithApiToken:apiToken
                                     sampleIntervalMs:sampleIntervalMs
                             enableBackgroundSampling:enableBackgroundSampling
-                                     autoInjectTTI:autoInjectTTI];
+                                     autoInjectTTI:autoInjectTTI
+                               enableTouchTracking:enableTouchTracking];
+}
+
+- (void)setupWithApiToken:(NSString *)apiToken
+         sampleIntervalMs:(double)sampleIntervalMs
+ enableBackgroundSampling:(BOOL)enableBackgroundSampling
+          autoInjectTTI:(BOOL)autoInjectTTI
+{
+  [self setupWithApiToken:apiToken
+         sampleIntervalMs:sampleIntervalMs
+ enableBackgroundSampling:enableBackgroundSampling
+          autoInjectTTI:autoInjectTTI
+    enableTouchTracking:YES];
 }
 
 - (void)setupWithApiToken:(NSString *)apiToken
@@ -123,7 +137,8 @@ static BOOL sIsPrewarmed = NO;
   [self setupWithApiToken:apiToken
          sampleIntervalMs:sampleIntervalMs
  enableBackgroundSampling:enableBackgroundSampling
-          autoInjectTTI:YES];
+          autoInjectTTI:YES
+    enableTouchTracking:YES];
 }
 
 - (void)flushNow

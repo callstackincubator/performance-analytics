@@ -199,6 +199,7 @@ function HomeScreen({ navigation }: HomeScreenProps) {
       />
       <Button
         title="Open Stored Files Debug"
+        testID="btn-nav-open-stored-files-debug"
         onPress={() => navigation.navigate('StoredFilesDebug')}
       />
       <Text style={styles.body}>flushNow() calls: {flushCount}</Text>

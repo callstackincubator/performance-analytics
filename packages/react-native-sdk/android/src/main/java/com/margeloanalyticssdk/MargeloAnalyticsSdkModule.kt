@@ -62,7 +62,8 @@ class MargeloAnalyticsSdkModule(reactContext: ReactApplicationContext) :
     apiToken: String,
     sampleIntervalMs: Double,
     enableBackgroundSampling: Boolean,
-    autoInjectTTI: Boolean
+    autoInjectTTI: Boolean,
+    enableTouchTracking: Boolean
   ) {
     installCppBindingsIfNeeded()
     AnalyticsNativeSdk.setRuntimeMetricsProvider(ReactNativeRuntimeMetricsProvider)
@@ -73,7 +74,8 @@ class MargeloAnalyticsSdkModule(reactContext: ReactApplicationContext) :
         apiToken = apiToken,
         sampleIntervalMs = sampleIntervalMs.toLong(),
         enableBackgroundSampling = enableBackgroundSampling,
-        autoInjectTTI = false
+        autoInjectTTI = false,
+        enableTouchTracking = enableTouchTracking
       )
     )
 

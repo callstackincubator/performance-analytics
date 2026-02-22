@@ -280,6 +280,7 @@ NSDictionary<NSString *, NSNumber *> *MargeloAnalyticsGetStartupTiming(void) {
 sampleIntervalMs:(double)sampleIntervalMs
 enableBackgroundSampling:(BOOL)enableBackgroundSampling
 autoInjectTTI:(BOOL)autoInjectTTI
+enableTouchTracking:(BOOL)enableTouchTracking
 {
 #ifdef RCT_NEW_ARCH_ENABLED
   if (![self ensureCppBindingsInstalled]) {
@@ -294,7 +295,8 @@ autoInjectTTI:(BOOL)autoInjectTTI
   [[MargeloAnalyticsNativeObjC shared] setupWithApiToken:apiToken
                                         sampleIntervalMs:sampleIntervalMs
                                 enableBackgroundSampling:enableBackgroundSampling
-                                         autoInjectTTI:NO];
+                                         autoInjectTTI:NO
+                                   enableTouchTracking:enableTouchTracking];
   if (autoInjectTTI) {
     [self installAutoTTIObserverIfNeeded];
   }

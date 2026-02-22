@@ -3,6 +3,7 @@ package com.margelo.analytics.nativecore
 import android.app.Activity
 import android.content.Context
 import android.view.ViewGroup
+import com.margelo.analytics.nativecore.touch.TouchTracker
 import org.json.JSONObject
 import java.lang.ref.WeakReference
 import java.util.Locale
@@ -106,7 +107,8 @@ object AnalyticsNativeSdk {
       apiToken = config.apiToken,
       sampleIntervalMs = config.sampleIntervalMs,
       enableBackgroundSampling = config.enableBackgroundSampling,
-      autoInjectTTI = config.autoInjectTTI
+      autoInjectTTI = config.autoInjectTTI,
+      enableTouchTracking = config.enableTouchTracking
     )
   }
 
@@ -115,7 +117,8 @@ object AnalyticsNativeSdk {
     apiToken: String,
     sampleIntervalMs: Long,
     enableBackgroundSampling: Boolean,
-    autoInjectTTI: Boolean = true
+    autoInjectTTI: Boolean = true,
+    enableTouchTracking: Boolean = true
   ) {
     synchronized(lock) {
       val appContext = context.applicationContext
@@ -153,6 +156,13 @@ object AnalyticsNativeSdk {
 
     if (autoInjectTTI) {
       injectAutoTTIMeasurementViewIfNeeded()
+    }
+
+    if (enableTouchTracking) {
+      TouchTracker.enable()
+      AutoLifecycleCallbacks.currentActivity?.get()?.let {
+        TouchTracker.installOnActivity(it)
+      }
     }
   }
 

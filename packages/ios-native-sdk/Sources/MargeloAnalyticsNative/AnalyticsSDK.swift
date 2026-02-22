@@ -53,6 +53,7 @@ final class AnalyticsSDK: NSObject {
   private var sampleIntervalMs: Double = 10_000
   private var enableBackgroundSampling: Bool = false
   private var autoInjectTTI: Bool = false
+  private var enableTouchTracking: Bool = true
   private var isForeground: Bool = false
   private var appStartEpochMs: Int64 = 0
   private var sessionId: String?
@@ -172,13 +173,14 @@ final class AnalyticsSDK: NSObject {
     }
   }
 
-  func setup(apiToken: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool, autoInjectTTI: Bool = true) {
+  func setup(apiToken: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool, autoInjectTTI: Bool = true, enableTouchTracking: Bool = true) {
     queue.async {
       self.handleEarlyInitializationLocked()
       self.apiToken = apiToken
       self.sampleIntervalMs = max(1_000, sampleIntervalMs)
       self.enableBackgroundSampling = enableBackgroundSampling
       self.autoInjectTTI = autoInjectTTI
+      self.enableTouchTracking = enableTouchTracking
       self.ensureSession()
       let movedSessions = self.dataStore.promoteStaleCurrentSessions(activeSessionId: self.sessionId)
       AnalyticsLogger.i(
@@ -187,6 +189,11 @@ final class AnalyticsSDK: NSObject {
       self.startSampling()
       if autoInjectTTI {
         self.injectAutoTTIMeasurementViewIfNeeded()
+      }
+      if enableTouchTracking {
+        DispatchQueue.main.async {
+          TouchTracker.shared.install()
+        }
       }
     }
   }
@@ -523,6 +530,9 @@ final class AnalyticsSDK: NSObject {
         continue
       }
       if isDevToolsDetail(rawEntry["detail"]) {
+        continue
+      }
+      if entryType == "event" && entryName.hasPrefix("touch") {
         continue
       }
 

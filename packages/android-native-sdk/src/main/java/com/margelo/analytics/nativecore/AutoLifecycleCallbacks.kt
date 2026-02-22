@@ -3,6 +3,7 @@ package com.margelo.analytics.nativecore
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import com.margelo.analytics.nativecore.touch.TouchTracker
 import java.lang.ref.WeakReference
 
 internal object AutoLifecycleCallbacks : Application.ActivityLifecycleCallbacks {
@@ -31,6 +32,7 @@ internal object AutoLifecycleCallbacks : Application.ActivityLifecycleCallbacks 
 
   override fun onActivityResumed(activity: Activity) {
     currentActivity = WeakReference(activity)
+    TouchTracker.installOnActivity(activity)
   }
 
   override fun onActivityPaused(activity: Activity) = Unit

@@ -3,6 +3,7 @@ export type AnalyticsConfig = {
   sampleIntervalMs?: number;
   enableBackgroundSampling?: boolean;
   autoInjectTTI?: boolean;
+  enableTouchTracking?: boolean;
 };
 
 export type DebugPayloadFile = {
