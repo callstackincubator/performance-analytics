@@ -4,13 +4,15 @@ import Config from 'react-native-superconfig';
 
 enableScreens();
 
-const appKey = Config.APP_KEY;
-if (!appKey) {
-  throw new Error('APP_KEY is not defined in the environment variables');
+const host = Config.PERFKIT_HOST;
+const appKey = Config.PERFKIT_API_KEY;
+if (!host || !appKey) {
+  throw new Error('Set PERFKIT_HOST and PERFKIT_API_KEY in the example .env file');
 }
 
 PerformanceAnalytics.init({
-  apiToken: appKey,
+  host,
+  apiKey: appKey,
   enableBackgroundSampling: false,
   autoInjectTTI: true,
 });

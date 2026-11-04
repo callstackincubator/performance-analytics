@@ -35,7 +35,8 @@ const navigationIntegration = reactNavigationIntegration({
 
 if (!globalWithAnalyticsInit.__margeloExpoExampleInitialized) {
   PerformanceAnalytics.init({
-    apiToken: 'demo-token',
+    host: process.env.EXPO_PUBLIC_PERFKIT_HOST!,
+    apiKey: process.env.EXPO_PUBLIC_PERFKIT_API_KEY!,
     enableBackgroundSampling: false,
   });
   globalWithAnalyticsInit.__margeloExpoExampleInitialized = true;
@@ -48,7 +49,7 @@ export {
 
 export const unstable_settings = {
   // Ensure that reloading on `/modal` keeps a back button present.
-  initialRouteName: '(tabs)',
+  anchor: '(tabs)',
 };
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.

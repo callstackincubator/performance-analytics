@@ -125,7 +125,7 @@ afterEvaluate {
         pom {
           name = "Margelo Analytics Native Android"
           description = "Native Android performance analytics SDK for Margelo Analytics"
-          url = "https://github.com/hannojg/margelo-analytics-sdk"
+          url = "https://github.com/margelo/perfkit-sdk"
 
           licenses {
             license {
@@ -143,9 +143,9 @@ afterEvaluate {
           }
 
           scm {
-            connection = "scm:git:https://github.com/hannojg/margelo-analytics-sdk.git"
-            developerConnection = "scm:git:ssh://git@github.com/hannojg/margelo-analytics-sdk.git"
-            url = "https://github.com/hannojg/margelo-analytics-sdk"
+            connection = "scm:git:https://github.com/margelo/perfkit-sdk.git"
+            developerConnection = "scm:git:ssh://git@github.com/margelo/perfkit-sdk.git"
+            url = "https://github.com/margelo/perfkit-sdk"
           }
         }
       }

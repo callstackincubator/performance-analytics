@@ -4,6 +4,10 @@
  */
 
 import { Text as DefaultText, View as DefaultView } from 'react-native';
+import type {
+  TextProps as NativeTextProps,
+  ViewProps as NativeViewProps,
+} from 'react-native';
 
 import Colors from '@/constants/Colors';
 import { useColorScheme } from './useColorScheme';
@@ -13,8 +17,8 @@ type ThemeProps = {
   darkColor?: string;
 };
 
-export type TextProps = ThemeProps & DefaultText['props'];
-export type ViewProps = ThemeProps & DefaultView['props'];
+export type TextProps = ThemeProps & NativeTextProps;
+export type ViewProps = ThemeProps & NativeViewProps;
 
 export function useThemeColor(
   props: { light?: string; dark?: string },
@@ -39,7 +43,10 @@ export function Text(props: TextProps) {
 
 export function View(props: ViewProps) {
   const { style, lightColor, darkColor, ...otherProps } = props;
-  const backgroundColor = useThemeColor({ light: lightColor, dark: darkColor }, 'background');
+  const backgroundColor = useThemeColor(
+    { light: lightColor, dark: darkColor },
+    'background'
+  );
 
   return <DefaultView style={[{ backgroundColor }, style]} {...otherProps} />;
 }

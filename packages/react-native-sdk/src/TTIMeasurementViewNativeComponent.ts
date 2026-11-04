@@ -1,15 +1,13 @@
-import type { HostComponent, ViewProps } from 'react-native';
-import codegenNativeComponent from 'react-native/Libraries/Utilities/codegenNativeComponent';
-// @ts-expect-error - CodegenTypes is used by codegen at build time
-import type { Double, DirectEventHandler } from 'react-native/Libraries/Types/CodegenTypes';
+import { codegenNativeComponent } from 'react-native';
+import type { CodegenTypes, HostComponent, ViewProps } from 'react-native';
 
 type TTIMeasuredEvent = {
-  timestampMs: Double;
-  ttiDurationMs: Double;
+  timestampMs: CodegenTypes.Double;
+  ttiDurationMs: CodegenTypes.Double;
 };
 
 export interface NativeProps extends ViewProps {
-  onTTIMeasured?: DirectEventHandler<TTIMeasuredEvent> | null;
+  onTTIMeasured?: CodegenTypes.DirectEventHandler<TTIMeasuredEvent> | null;
 }
 
 export default codegenNativeComponent<NativeProps>(

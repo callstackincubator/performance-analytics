@@ -19,7 +19,7 @@ Pod::Spec.new do |s|
   s.platforms    = { :ios => ios_min_version }
   s.swift_versions = ["5.9"]
   s.source       = {
-    :git => "https://github.com/hannojg/margelo-analytics-sdk.git",
+    :git => "https://github.com/margelo/perfkit-sdk.git",
     :tag => "v#{s.version}"
   }
 

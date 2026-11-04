@@ -37,6 +37,7 @@ expoAutolinking.useExpoVersionCatalog()
 
 include ':app'
 includeBuild(expoAutolinking.reactNativeGradlePlugin)
+
 include ':analytics-sdk-core-cpp-local'
 project(':analytics-sdk-core-cpp-local').projectDir = new File(rootProject.projectDir, '../../../packages/core-cpp')
 include ':analytics-sdk-android-local'

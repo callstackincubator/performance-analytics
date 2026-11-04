@@ -61,7 +61,8 @@ object AnalyticsNativeSdk {
   private var appStartNanos: Long = 0L
   private var firstActivityCreatedNanos: Long = 0L
   private var firstActivityCreatedName: String? = null
-  private var apiToken: String? = null
+  private var host: String? = null
+  private var apiKey: String? = null
   private var sampleIntervalMs: Long = DEFAULT_SAMPLE_INTERVAL_MS
   private var enableBackgroundSampling: Boolean = false
   private var inForeground: Boolean = false
@@ -104,7 +105,8 @@ object AnalyticsNativeSdk {
   fun setup(context: Context, config: AnalyticsNativeConfig) {
     setup(
       context = context,
-      apiToken = config.apiToken,
+      host = config.host,
+      apiKey = config.apiKey,
       sampleIntervalMs = config.sampleIntervalMs,
       enableBackgroundSampling = config.enableBackgroundSampling,
       autoInjectTTI = config.autoInjectTTI,
@@ -114,7 +116,8 @@ object AnalyticsNativeSdk {
 
   fun setup(
     context: Context,
-    apiToken: String,
+    host: String,
+    apiKey: String,
     sampleIntervalMs: Long,
     enableBackgroundSampling: Boolean,
     autoInjectTTI: Boolean = true,
@@ -123,11 +126,12 @@ object AnalyticsNativeSdk {
     synchronized(lock) {
       val appContext = context.applicationContext
       appContextRef = WeakReference(appContext)
-      this.apiToken = apiToken
+      this.host = host
+      this.apiKey = apiKey
       this.sampleIntervalMs = sampleIntervalMs.coerceAtLeast(MIN_SAMPLE_INTERVAL_MS)
       this.enableBackgroundSampling = enableBackgroundSampling
       if (dataStore == null) {
-        dataStore = DataStore(appContext.getExternalFilesDir(null)!!)
+        dataStore = DataStore(appContext.filesDir)
       }
       if (sessionId == null) {
         sessionId = UUID.randomUUID().toString()
@@ -136,12 +140,12 @@ object AnalyticsNativeSdk {
       val movedSessions = dataStore?.promoteStaleCurrentSessions(sessionId) ?: 0
       AnalyticsLogger.i(
         "Setup received. sampleIntervalMs=${this.sampleIntervalMs} backgroundSampling=$enableBackgroundSampling " +
-          "tokenPresent=${apiToken.isNotBlank()} promoted=$movedSessions"
+          "tokenPresent=${apiKey.isNotBlank()} promoted=$movedSessions"
       )
       val hasPendingPayloads = dataStore?.pendingPayloadFiles()?.isNotEmpty() == true
       if (hasPendingPayloads) {
         AnalyticsLogger.i("Pending payloads detected during setup. Scheduling upload.")
-        BackgroundTransport.schedule(appContext, this.apiToken)
+        BackgroundTransport.schedule(appContext, this.host, this.apiKey)
         flushCallbackExecutor.execute {
           val uploadResult = uploadPending(appContext)
           AnalyticsLogger.i("Setup-triggered uploadPending result=$uploadResult")
@@ -173,7 +177,7 @@ object AnalyticsNativeSdk {
       if (context != null && dataStore == null) {
         dataStore = DataStore(context.applicationContext.filesDir)
       }
-      if (!apiToken.isNullOrBlank()) {
+      if (!apiKey.isNullOrBlank()) {
         ensureSessionLocked()
         val callbackExecutor = scheduler ?: flushCallbackExecutor
         collectAndBufferSampleLocked(callbackExecutor) {
@@ -201,7 +205,7 @@ object AnalyticsNativeSdk {
 
       // Materialize the active session payload for debug reads so callers can inspect
       // the generated JSON even while the app is still in foreground.
-      if (!apiToken.isNullOrBlank()) {
+      if (!apiKey.isNullOrBlank()) {
         ensureSessionLocked()
       }
       drainPerformanceEntriesLocked()
@@ -259,7 +263,7 @@ object AnalyticsNativeSdk {
     synchronized(lock) {
       inForeground = true
       AnalyticsLogger.d("App entered foreground.")
-      if (!apiToken.isNullOrBlank()) {
+      if (!apiKey.isNullOrBlank()) {
         ensureSessionLocked()
         startSamplingLocked()
       } else {
@@ -277,7 +281,7 @@ object AnalyticsNativeSdk {
       }
       drainPerformanceEntriesLocked()
       flushToDiskLocked()
-      appContextRef?.get()?.let { BackgroundTransport.schedule(it, apiToken) }
+      appContextRef?.get()?.let { BackgroundTransport.schedule(it, host, apiKey) }
     }
   }
 
@@ -290,14 +294,14 @@ object AnalyticsNativeSdk {
       dataStore
     } ?: return false
 
-    val result = BackgroundTransport.uploadPending(localStore, apiToken)
+    val result = BackgroundTransport.uploadPending(localStore, host, apiKey)
     AnalyticsLogger.i("uploadPending() finished result=$result")
     return result
   }
 
   fun onReactNativeStartupMarker() {
     synchronized(lock) {
-      if (apiToken.isNullOrBlank()) {
+      if (apiKey.isNullOrBlank()) {
         return
       }
       ensureSessionLocked()

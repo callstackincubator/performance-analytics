@@ -46,20 +46,20 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/hannojg/margelo-analytics-sdk.git"
+    "url": "git+https://github.com/margelo/perfkit-sdk.git"
   },
   "author": "Hanno J. Gödecke <hanno@margelo.com> (https://github.com/hannojg)",
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/hannojg/margelo-analytics-sdk/issues"
+    "url": "https://github.com/margelo/perfkit-sdk/issues"
   },
-  "homepage": "https://github.com/hannojg/margelo-analytics-sdk#readme",
+  "homepage": "https://github.com/margelo/perfkit-sdk#readme",
   "publishConfig": {
     "registry": "https://registry.npmjs.org/"
   },
   "peerDependencies": {
     "react": "*",
-    "react-native": "*"
+    "react-native": ">=0.87.0"
   },
   "react-native-builder-bob": {
     "source": "src",

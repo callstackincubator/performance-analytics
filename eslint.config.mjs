@@ -20,10 +20,11 @@ export default defineConfig([
     plugins: { prettier },
     rules: {
       'react/react-in-jsx-scope': 'off',
+      '@react-native/no-deep-imports': 'error',
       'prettier/prettier': 'error',
     },
   },
   {
-    ignores: ['node_modules/', 'lib/'],
+    ignores: ['node_modules/', 'packages/react-native-sdk/lib/**'],
   },
 ]);
