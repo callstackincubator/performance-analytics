@@ -15,21 +15,21 @@ NS_ASSUME_NONNULL_BEGIN
 
 + (instancetype)shared;
 
-+ (double)processStartUptimeMs;
-+ (BOOL)isPrewarmed;
-
-- (void)setupWithApiToken:(NSString *)apiToken
+- (void)setupWithHost:(NSURL *)host
+                   apiKey:(NSString *)apiKey
          sampleIntervalMs:(double)sampleIntervalMs
  enableBackgroundSampling:(BOOL)enableBackgroundSampling
-          autoInjectTTI:(BOOL)autoInjectTTI
-    enableTouchTracking:(BOOL)enableTouchTracking;
+            autoInjectTTI:(BOOL)autoInjectTTI
+      enableTouchTracking:(BOOL)enableTouchTracking;
 
-- (void)setupWithApiToken:(NSString *)apiToken
+- (void)setupWithHost:(NSURL *)host
+                   apiKey:(NSString *)apiKey
          sampleIntervalMs:(double)sampleIntervalMs
  enableBackgroundSampling:(BOOL)enableBackgroundSampling
-          autoInjectTTI:(BOOL)autoInjectTTI;
+            autoInjectTTI:(BOOL)autoInjectTTI;
 
-- (void)setupWithApiToken:(NSString *)apiToken
+- (void)setupWithHost:(NSURL *)host
+                   apiKey:(NSString *)apiKey
          sampleIntervalMs:(double)sampleIntervalMs
  enableBackgroundSampling:(BOOL)enableBackgroundSampling;
 

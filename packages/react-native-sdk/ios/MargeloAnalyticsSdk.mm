@@ -214,7 +214,9 @@ NSDictionary<NSString *, NSNumber *> *MargeloAnalyticsGetStartupTiming(void) {
 }
 
 - (void)installJSIBindingsWithRuntime:(facebook::jsi::Runtime&)runtime
+                        callInvoker:(const std::shared_ptr<facebook::react::CallInvoker>&)callInvoker
 {
+  _callInvoker = callInvoker;
   _runtime = &runtime;
   [self ensureCppBindingsInstalled];
 }
@@ -276,7 +278,8 @@ NSDictionary<NSString *, NSNumber *> *MargeloAnalyticsGetStartupTiming(void) {
 #endif
 }
 
-- (void)setup:(NSString *)apiToken
+- (void)setup:(NSString *)host
+apiKey:(NSString *)apiKey
 sampleIntervalMs:(double)sampleIntervalMs
 enableBackgroundSampling:(BOOL)enableBackgroundSampling
 autoInjectTTI:(BOOL)autoInjectTTI
@@ -290,13 +293,17 @@ enableTouchTracking:(BOOL)enableTouchTracking
 
 #if HAS_ANALYTICS_NATIVE
   [self installStartupTimingObserversIfNeeded];
-  [[MargeloAnalyticsNativeObjC shared] setRuntimeMetricsProvider:[RNRuntimeMetricsProvider shared]];
-  [[MargeloAnalyticsNativeObjC shared] startAutomaticLifecycleTracking];
-  [[MargeloAnalyticsNativeObjC shared] setupWithApiToken:apiToken
-                                        sampleIntervalMs:sampleIntervalMs
-                                enableBackgroundSampling:enableBackgroundSampling
-                                         autoInjectTTI:NO
-                                   enableTouchTracking:enableTouchTracking];
+  MargeloAnalyticsNativeObjC* nativeSdk = [MargeloAnalyticsNativeObjC shared];
+  RNRuntimeMetricsProvider* metricsProvider = [RNRuntimeMetricsProvider shared];
+  NSURL* hostUrl = [NSURL URLWithString:host];
+  [nativeSdk setRuntimeMetricsProvider:metricsProvider];
+  [nativeSdk startAutomaticLifecycleTracking];
+  [nativeSdk setupWithHost:hostUrl
+                    apiKey:apiKey
+          sampleIntervalMs:sampleIntervalMs
+  enableBackgroundSampling:enableBackgroundSampling
+             autoInjectTTI:NO
+       enableTouchTracking:enableTouchTracking];
   if (autoInjectTTI) {
     [self installAutoTTIObserverIfNeeded];
   }
@@ -388,9 +395,6 @@ enableTouchTracking:(BOOL)enableTouchTracking
 - (std::shared_ptr<facebook::react::TurboModule>)getTurboModule:
     (const facebook::react::ObjCTurboModule::InitParams &)params
 {
-#ifdef RCT_NEW_ARCH_ENABLED
-  _callInvoker = params.jsInvoker;
-#endif
   return std::make_shared<facebook::react::NativeMargeloAnalyticsSdkSpecJSI>(params);
 }
 

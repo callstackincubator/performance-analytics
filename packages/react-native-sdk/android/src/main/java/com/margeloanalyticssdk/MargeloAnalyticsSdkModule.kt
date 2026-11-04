@@ -59,7 +59,8 @@ class MargeloAnalyticsSdkModule(reactContext: ReactApplicationContext) :
   }
 
   override fun setup(
-    apiToken: String,
+    host: String,
+    apiKey: String,
     sampleIntervalMs: Double,
     enableBackgroundSampling: Boolean,
     autoInjectTTI: Boolean,
@@ -68,16 +69,16 @@ class MargeloAnalyticsSdkModule(reactContext: ReactApplicationContext) :
     installCppBindingsIfNeeded()
     AnalyticsNativeSdk.setRuntimeMetricsProvider(ReactNativeRuntimeMetricsProvider)
 
-    AnalyticsNativeSdk.setup(
-      context = reactApplicationContext,
-      config = AnalyticsNativeConfig(
-        apiToken = apiToken,
-        sampleIntervalMs = sampleIntervalMs.toLong(),
-        enableBackgroundSampling = enableBackgroundSampling,
-        autoInjectTTI = false,
-        enableTouchTracking = enableTouchTracking
-      )
+    val samplingIntervalMs = sampleIntervalMs.toLong()
+    val nativeConfig = AnalyticsNativeConfig(
+      host = host,
+      apiKey = apiKey,
+      sampleIntervalMs = samplingIntervalMs,
+      enableBackgroundSampling = enableBackgroundSampling,
+      autoInjectTTI = false,
+      enableTouchTracking = enableTouchTracking
     )
+    AnalyticsNativeSdk.setup(context = reactApplicationContext, config = nativeConfig)
 
     if (autoInjectTTI) {
       registerAutoTTIListenerIfNeeded()

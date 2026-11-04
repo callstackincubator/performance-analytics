@@ -8,11 +8,11 @@ final class BackgroundTransport {
   static let shared = BackgroundTransport()
 
   private let taskIdentifier = "com.margeloanalyticssdk.upload"
-  private let endpoint = URL(string: "https://api-preview.perfkit.io/v1/ingest/mobile")
   private let queue = DispatchQueue(label: "com.margeloanalyticssdk.backgroundtransport")
   private var didRegisterTask = false
   private var registeredDataStore: DataStore?
-  private var registeredApiTokenProvider: (() -> String?)?
+  private var registeredHost: URL?
+  private var registeredApiKey: String?
 
   private init() {}
 
@@ -21,10 +21,11 @@ final class BackgroundTransport {
     registerTaskIfNeeded()
   }
 
-  func registerTaskIfNeeded(dataStore: DataStore, apiTokenProvider: @escaping () -> String?) {
+  func registerTaskIfNeeded(dataStore: DataStore, host: URL, apiKey: String) {
     queue.sync {
       self.registeredDataStore = dataStore
-      self.registeredApiTokenProvider = apiTokenProvider
+      self.registeredHost = host
+      self.registeredApiKey = apiKey
     }
     AnalyticsLogger.d("Registered upload context (dataStore + token provider).")
     registerTaskIfNeeded()
@@ -74,7 +75,11 @@ final class BackgroundTransport {
     #endif
   }
 
-  func flushPending(dataStore: DataStore, apiToken: String?) -> Bool {
+  func flushPending(dataStore: DataStore, host: URL?, apiKey: String?) -> Bool {
+    guard let host, let apiKey, !apiKey.isEmpty else {
+      AnalyticsLogger.w("Upload requires a configured host and API key.")
+      return false
+    }
     let files = dataStore.pendingPayloadFiles()
     if files.isEmpty {
       AnalyticsLogger.d("No pending payload files to upload.")
@@ -87,7 +92,7 @@ final class BackgroundTransport {
         AnalyticsLogger.w("Upload aborted. Failed reading payload file: \(file.lastPathComponent)")
         return false
       }
-      if !sendPayload(payloadData, apiToken: apiToken) {
+      if !sendPayload(payloadData, host: host, apiKey: apiKey) {
         AnalyticsLogger.w("Upload failed for payload file: \(file.lastPathComponent)")
         return false
       }
@@ -106,44 +111,39 @@ final class BackgroundTransport {
       AnalyticsLogger.w("BG upload task expired before completion.")
     }
     scheduleBackgroundUpload()
-    let context = queue.sync { () -> (DataStore, (() -> String?))? in
-      guard let dataStore = self.registeredDataStore, let apiTokenProvider = self.registeredApiTokenProvider else {
+    let context = queue.sync { () -> (DataStore, URL, String)? in
+      guard let dataStore = self.registeredDataStore, let host = self.registeredHost, let apiKey = self.registeredApiKey else {
         return nil
       }
-      return (dataStore, apiTokenProvider)
+      return (dataStore, host, apiKey)
     }
-    guard let (dataStore, apiTokenProvider) = context else {
+    guard let (dataStore, host, apiKey) = context else {
       AnalyticsLogger.w("BG upload task missing registered context.")
       task.setTaskCompleted(success: false)
       return
     }
-    let success = flushPending(dataStore: dataStore, apiToken: apiTokenProvider())
+    let success = flushPending(dataStore: dataStore, host: host, apiKey: apiKey)
     AnalyticsLogger.i("BG upload task completed success=\(success)")
     task.setTaskCompleted(success: success)
   }
   #endif
 
-  private func sendPayload(_ payload: Data, apiToken: String?) -> Bool {
-    guard let endpoint else {
-      AnalyticsLogger.w("Upload endpoint is not configured.")
-      return false
-    }
+  private func sendPayload(_ payload: Data, host: URL, apiKey: String) -> Bool {
+    let endpoint = host.appendingPathComponent("api/v1/sessions")
     guard let compressedPayload = gzipCompress(payload) else {
       AnalyticsLogger.w("Failed to gzip payload before upload.")
       return false
     }
 
     AnalyticsLogger.d(
-      "Uploading payload bytes=\(payload.count) gzippedBytes=\(compressedPayload.count) tokenPresent=\(!(apiToken ?? "").isEmpty)"
+      "Uploading payload bytes=\(payload.count) gzippedBytes=\(compressedPayload.count) tokenPresent=\(!apiKey.isEmpty)"
     )
 
     var request = URLRequest(url: endpoint)
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.setValue("gzip", forHTTPHeaderField: "Content-Encoding")
-    if let apiToken, !apiToken.isEmpty {
-      request.setValue(apiToken, forHTTPHeaderField: "x-api-key")
-    }
+    request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
     request.httpBody = compressedPayload
     request.timeoutInterval = 10
 

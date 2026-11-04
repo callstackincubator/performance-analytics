@@ -4,7 +4,7 @@
   "private": true,
   "description": "Native iOS SDK package sources for Margelo Analytics",
   "scripts": {
-    "build:spm": "swift build",
+    "build:spm": "cd ../.. && xcodebuild -scheme MargeloAnalyticsNative -destination 'generic/platform=iOS Simulator' build",
     "lint:pod": "pod lib lint MargeloAnalyticsNative.podspec --allow-warnings"
   }
 }

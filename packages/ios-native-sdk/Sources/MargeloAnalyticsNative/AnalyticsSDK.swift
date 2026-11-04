@@ -49,7 +49,8 @@ final class AnalyticsSDK: NSObject {
 
   private let metricsSignatureLocale = Locale(identifier: "en_US_POSIX")
   private let queue = DispatchQueue(label: "com.margeloanalyticssdk.analytics")
-  private var apiToken: String?
+  private var host: URL?
+  private var apiKey: String?
   private var sampleIntervalMs: Double = 10_000
   private var enableBackgroundSampling: Bool = false
   private var autoInjectTTI: Bool = false
@@ -74,10 +75,9 @@ final class AnalyticsSDK: NSObject {
   private override init() {}
 
   func getAppStartInfo() -> AppStartInfo? {
-    let processStartUptimeMs = MargeloAnalyticsNativeObjC.processStartUptimeMs()
-    guard processStartUptimeMs > 0 else { return nil }
+    guard let processStartUptimeMs = StartupTiming.processStartUptimeMs else { return nil }
 
-    if MargeloAnalyticsNativeObjC.isPrewarmed() {
+    if StartupTiming.isPrewarmed {
       let startMs = firstForegroundUptimeMs > 0 ? firstForegroundUptimeMs : processStartUptimeMs
       return AppStartInfo(startUptimeMs: startMs, startType: .warm)
     }
@@ -148,7 +148,7 @@ final class AnalyticsSDK: NSObject {
       }
       self.isForeground = true
       AnalyticsLogger.d("App entered foreground.")
-      guard self.apiToken != nil else {
+      guard self.apiKey != nil else {
         AnalyticsLogger.d("Foreground ignored: setup() not called yet.")
         return
       }
@@ -173,10 +173,12 @@ final class AnalyticsSDK: NSObject {
     }
   }
 
-  func setup(apiToken: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool, autoInjectTTI: Bool = true, enableTouchTracking: Bool = true) {
+  func setup(host: URL, apiKey: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool, autoInjectTTI: Bool = true, enableTouchTracking: Bool = true) {
     queue.async {
       self.handleEarlyInitializationLocked()
-      self.apiToken = apiToken
+      self.host = host
+      self.apiKey = apiKey
+      BackgroundTransport.shared.registerTaskIfNeeded(dataStore: self.dataStore, host: host, apiKey: apiKey)
       self.sampleIntervalMs = max(1_000, sampleIntervalMs)
       self.enableBackgroundSampling = enableBackgroundSampling
       self.autoInjectTTI = autoInjectTTI
@@ -184,7 +186,7 @@ final class AnalyticsSDK: NSObject {
       self.ensureSession()
       let movedSessions = self.dataStore.promoteStaleCurrentSessions(activeSessionId: self.sessionId)
       AnalyticsLogger.i(
-        "Setup received. sampleIntervalMs=\(Int(self.sampleIntervalMs)) backgroundSampling=\(enableBackgroundSampling) tokenPresent=\(!apiToken.isEmpty) promoted=\(movedSessions)"
+        "Setup received. sampleIntervalMs=\(Int(self.sampleIntervalMs)) backgroundSampling=\(enableBackgroundSampling) tokenPresent=\(!apiKey.isEmpty) promoted=\(movedSessions)"
       )
       self.startSampling()
       if autoInjectTTI {
@@ -200,7 +202,7 @@ final class AnalyticsSDK: NSObject {
 
   func flushNow() {
     queue.async {
-      guard self.apiToken != nil else {
+      guard self.apiKey != nil else {
         AnalyticsLogger.w("flushNow() skipped: setup() has not provided an API token yet.")
         return
       }
@@ -208,7 +210,7 @@ final class AnalyticsSDK: NSObject {
       self.ensureSession()
       self.collectAndBufferSample {
         self.flushToDisk()
-        let uploadResult = BackgroundTransport.shared.flushPending(dataStore: self.dataStore, apiToken: self.apiToken)
+        let uploadResult = BackgroundTransport.shared.flushPending(dataStore: self.dataStore, host: self.host, apiKey: self.apiKey)
         AnalyticsLogger.i("flushNow() uploadPending result=\(uploadResult)")
       }
     }
@@ -260,9 +262,7 @@ final class AnalyticsSDK: NSObject {
   }
 
   private func registerBackgroundTasksIfNeeded() {
-    BackgroundTransport.shared.registerTaskIfNeeded(dataStore: dataStore) { [weak self] in
-      self?.apiToken
-    }
+    BackgroundTransport.shared.preRegisterTaskIfNeeded()
     AnalyticsLogger.d("Background upload task registration ensured.")
   }
 

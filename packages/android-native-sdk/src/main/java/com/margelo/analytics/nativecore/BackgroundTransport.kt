@@ -15,23 +15,24 @@ import java.net.URL
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPOutputStream
 
-private const val INPUT_API_TOKEN = "apiToken"
+private const val INPUT_API_KEY = "apiKey"
+private const val INPUT_HOST = "host"
 
 object BackgroundTransport {
   private const val WORK_NAME = "margelo-analytics-upload"
   private const val BACKOFF_BASE_SECONDS = 30L
-  private const val ENDPOINT = "https://api-preview.perfkit.io/v1/ingest/mobile"
 
-  fun schedule(context: Context, apiToken: String?) {
+  fun schedule(context: Context, host: String?, apiKey: String?) {
     AnalyticsLogger.d("Scheduling background upload work.")
     val constraints = Constraints.Builder()
       .setRequiredNetworkType(NetworkType.CONNECTED)
       .build()
 
+    val input = workDataOf(INPUT_HOST to host, INPUT_API_KEY to apiKey)
     val request = OneTimeWorkRequestBuilder<AnalyticsUploadWorker>()
       .setConstraints(constraints)
       .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_BASE_SECONDS, TimeUnit.SECONDS)
-      .setInputData(workDataOf(INPUT_API_TOKEN to apiToken))
+      .setInputData(input)
       .build()
 
     WorkManager.getInstance(context)
@@ -41,7 +42,11 @@ object BackgroundTransport {
     )
   }
 
-  fun uploadPending(dataStore: DataStore, apiToken: String?): Boolean {
+  fun uploadPending(dataStore: DataStore, host: String?, apiKey: String?): Boolean {
+    if (host.isNullOrBlank() || apiKey.isNullOrBlank()) {
+      AnalyticsLogger.w("Upload requires a configured host and API key.")
+      return false
+    }
     val payloadFiles = dataStore.pendingPayloadFiles()
     if (payloadFiles.isEmpty()) {
       AnalyticsLogger.d("No pending payload files to upload.")
@@ -51,7 +56,7 @@ object BackgroundTransport {
     payloadFiles.forEach { file ->
       AnalyticsLogger.d("Uploading payload file: ${file.name}")
       val payload = dataStore.readPayload(file) ?: return false
-      if (!sendPayload(payload, apiToken)) {
+      if (!sendPayload(payload, host, apiKey)) {
         AnalyticsLogger.w("Upload failed for payload file: ${file.name}")
         return false
       }
@@ -62,18 +67,18 @@ object BackgroundTransport {
     return true
   }
 
-  private fun sendPayload(payload: String, apiToken: String?): Boolean {
+  private fun sendPayload(payload: String, host: String, apiKey: String): Boolean {
     return try {
-      val connection = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
+      val endpoint = host.trimEnd('/') + "/api/v1/sessions"
+      val url = URL(endpoint)
+      val connection = (url.openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
         connectTimeout = 10_000
         readTimeout = 10_000
         doOutput = true
         setRequestProperty("Content-Type", "application/json")
         setRequestProperty("Content-Encoding", "gzip")
-        if (!apiToken.isNullOrBlank()) {
-          setRequestProperty("x-api-key", apiToken)
-        }
+        setRequestProperty("x-api-key", apiKey)
       }
 
       GZIPOutputStream(connection.outputStream).use { output ->
@@ -95,10 +100,15 @@ class AnalyticsUploadWorker(context: Context, workerParams: WorkerParameters) :
   Worker(context, workerParams) {
 
   override fun doWork(): Result {
-    val apiToken = inputData.getString(INPUT_API_TOKEN)
-    AnalyticsLogger.i("AnalyticsUploadWorker started. tokenPresent=${!apiToken.isNullOrBlank()}")
+    val host = inputData.getString(INPUT_HOST)
+    val apiKey = inputData.getString(INPUT_API_KEY)
+    if (host.isNullOrBlank() || apiKey.isNullOrBlank()) {
+      AnalyticsLogger.e("Background upload has no host or API key.")
+      return Result.failure()
+    }
+    AnalyticsLogger.i("AnalyticsUploadWorker started. tokenPresent=${!apiKey.isNullOrBlank()}")
     val dataStore = DataStore(applicationContext.filesDir)
-    return if (BackgroundTransport.uploadPending(dataStore, apiToken)) {
+    return if (BackgroundTransport.uploadPending(dataStore, host, apiKey)) {
       AnalyticsLogger.i("AnalyticsUploadWorker succeeded.")
       Result.success()
     } else {

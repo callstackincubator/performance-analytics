@@ -2,7 +2,8 @@ import { TurboModuleRegistry, type TurboModule } from 'react-native';
 
 export interface Spec extends TurboModule {
   setup(
-    apiToken: string,
+    host: string,
+    apiKey: string,
     sampleIntervalMs: number,
     enableBackgroundSampling: boolean,
     autoInjectTTI: boolean,
