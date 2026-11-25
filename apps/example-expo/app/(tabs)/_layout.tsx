@@ -4,6 +4,7 @@ import { Link, Tabs } from 'expo-router';
 import { Pressable } from 'react-native';
 import type { ColorValue } from 'react-native';
 
+import { navigationIntegration } from '@/integrations/navigation';
 import Colors from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
 import { useClientOnlyValue } from '@/components/useClientOnlyValue';
@@ -26,6 +27,7 @@ export default function TabLayout() {
 
   return (
     <Tabs
+      screenListeners={navigationIntegration.screenListeners}
       screenOptions={{
         tabBarActiveTintColor: Colors[colorScheme ?? 'light'].tint,
         // Disable the static render of the header on web

@@ -155,6 +155,7 @@ object AnalyticsNativeSdk {
       }
     }
 
+    FrameCollector.enable()
     if (autoInjectFCP) {
       observeNativeFCPIfNeeded()
     }
@@ -363,6 +364,7 @@ object AnalyticsNativeSdk {
       return
     }
 
+    bufferFrameSamplesLocked()
     runtimeMetricsProvider.getHeapInfoAsync(
       executor = callbackExecutor,
       callback = HeapMetricsCallback { jsHeapMetrics ->
@@ -405,7 +407,29 @@ object AnalyticsNativeSdk {
     )
   }
 
+  fun markFrameScope(screen: String, phase: String, from: String, transition: String) {
+    FrameCollector.mark(screen, phase, from, transition)
+  }
+
+  fun finishFrameTransition(transition: String, outcome: String) {
+    FrameCollector.finish(transition, outcome)
+  }
+
+  internal fun onFrameListenerDrained() {
+    synchronized(lock) {
+      if (!inForeground) flushToDiskLocked()
+    }
+  }
+
+  private fun bufferFrameSamplesLocked() {
+    val store = dataStore ?: return
+    val timestamp = System.currentTimeMillis()
+    val samples = FrameCollector.drain(timestamp)
+    if (samples.isNotEmpty()) store.addSamples(samples)
+  }
+
   private fun flushToDiskLocked() {
+    bufferFrameSamplesLocked()
     val currentSessionId = sessionId ?: return
     val currentDeviceInfo = deviceInfo ?: return
     val currentDataStore = dataStore ?: return

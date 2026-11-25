@@ -14,6 +14,13 @@ export interface Spec extends TurboModule {
     launchStart?: number;
     startType?: 'cold' | 'warm';
   };
+  markFrameScope(
+    screen: string,
+    phase: string,
+    from: string,
+    transition: string
+  ): void;
+  finishFrameTransition(transition: string, outcome: string): void;
   flushNow(): void;
   readStoredPayloadFilesForDebug(): Promise<{
     current: Array<{

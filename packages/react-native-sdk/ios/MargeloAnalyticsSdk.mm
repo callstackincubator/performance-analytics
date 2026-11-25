@@ -318,6 +318,20 @@ enableTouchTracking:(BOOL)enableTouchTracking
 #endif
 }
 
+- (void)markFrameScope:(NSString *)screen phase:(NSString *)phase from:(NSString *)from transition:(NSString *)transition
+{
+#if HAS_ANALYTICS_NATIVE
+  [[MargeloAnalyticsNativeObjC shared] markFrameScope:screen phase:phase from:from transition:transition];
+#endif
+}
+
+- (void)finishFrameTransition:(NSString *)transition outcome:(NSString *)outcome
+{
+#if HAS_ANALYTICS_NATIVE
+  [[MargeloAnalyticsNativeObjC shared] finishFrameTransition:transition outcome:outcome];
+#endif
+}
+
 - (void)flushNow
 {
 #if HAS_ANALYTICS_NATIVE

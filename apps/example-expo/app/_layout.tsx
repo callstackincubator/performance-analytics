@@ -15,23 +15,14 @@ import { useEffect } from 'react';
 import 'react-native-reanimated';
 import {
   PerformanceAnalytics,
-  reactNavigationIntegration,
-  type ReactNavigationLogger,
 } from 'margelo-analytics-sdk';
 
+import { navigationIntegration } from '@/integrations/navigation';
 import { useColorScheme } from '@/components/useColorScheme';
 
 const globalWithAnalyticsInit = globalThis as {
   __margeloExpoExampleInitialized?: boolean;
 };
-
-const reactNavigationLogger: ReactNavigationLogger = (message, context) => {
-  console.log(`[margelo.reactNavigation] ${message}`, context ?? {});
-};
-
-const navigationIntegration = reactNavigationIntegration({
-  logger: reactNavigationLogger,
-});
 
 if (!globalWithAnalyticsInit.__margeloExpoExampleInitialized) {
   PerformanceAnalytics.init({
@@ -94,7 +85,7 @@ function RootLayoutNav() {
 
   return (
     <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <Stack>
+      <Stack screenListeners={navigationIntegration.screenListeners}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
       </Stack>
