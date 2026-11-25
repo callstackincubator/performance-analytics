@@ -55,6 +55,10 @@ object AnalyticsNativeSdk {
   private var pendingFCPView: WeakReference<View>? = null
 
   private var appStartNanos: Long = 0L
+  val processStartUptimeMs: Double?
+    get() = synchronized(lock) {
+      if (appStartNanos == 0L) null else appStartNanos / 1_000_000.0
+    }
   private var firstActivityCreatedNanos: Long = 0L
   private var firstActivityCreatedName: String? = null
   private var host: String? = null
@@ -75,16 +79,12 @@ object AnalyticsNativeSdk {
    * Returns the effective app start info, accounting for cold vs warm start.
    * Cold start: uses process start time (appStartNanos).
    * Warm start: uses first activity creation time (firstActivityCreatedNanos).
-   * Returns null if app start time has not been captured yet.
+   * Returns null until both early initialization and first activity creation have been observed.
    */
   fun getAppStartInfo(): AppStartInfo? = synchronized(lock) { resolveAppStartInfoLocked() }
 
   private fun resolveAppStartInfoLocked(): AppStartInfo? {
-    if (appStartNanos == 0L) return null
-
-    if (firstActivityCreatedNanos == 0L) {
-      return AppStartInfo(appStartNanos, AppStartType.COLD)
-    }
+    if (appStartNanos == 0L || firstActivityCreatedNanos == 0L) return null
 
     val deltaNanos = firstActivityCreatedNanos - appStartNanos
     return if (deltaNanos in 0..COLD_START_THRESHOLD_NS) {
@@ -229,7 +229,7 @@ object AnalyticsNativeSdk {
     synchronized(lock) {
       val appContext = context.applicationContext
       appContextRef = WeakReference(appContext)
-      this.appStartNanos = appStartNanos
+      if (this.appStartNanos == 0L) this.appStartNanos = appStartNanos
       if (dataStore == null) {
         dataStore = DataStore(appContext.filesDir)
       }
@@ -409,10 +409,16 @@ object AnalyticsNativeSdk {
     val currentSessionId = sessionId ?: return
     val currentDeviceInfo = deviceInfo ?: return
     val currentDataStore = dataStore ?: return
+    val metadata = sessionMetadata ?: JSONObject()
+    val startInfo = resolveAppStartInfoLocked()
+    if (startInfo != null) {
+      val startType = startInfo.startType.name.lowercase()
+      metadata.put("appStartType", startType)
+    }
     val file = currentDataStore.flushCurrentSessionToDisk(
       sessionId = currentSessionId,
       device = currentDeviceInfo,
-      sessionMetadata = sessionMetadata
+      sessionMetadata = metadata
     )
     if (file != null) {
       AnalyticsLogger.d("Session flush complete: ${file.absolutePath}")
@@ -435,11 +441,12 @@ object AnalyticsNativeSdk {
       return
     }
 
+    val appStartInfo = resolveAppStartInfoLocked() ?: return
     didRecordStartupTiming = true
 
     val augmentedMetrics = startupTimingMetrics.toMutableMap()
     val dimensions = mutableMapOf<String, String>()
-    appendAppStartTimeMetrics(augmentedMetrics, dimensions)
+    appendAppStartTimeMetrics(augmentedMetrics, dimensions, appStartInfo)
 
     currentDataStore.addSamples(
       listOf(
@@ -454,16 +461,16 @@ object AnalyticsNativeSdk {
     AnalyticsLogger.d("Captured startup timing metrics (${augmentedMetrics.size} keys).")
   }
 
-  private fun appendAppStartTimeMetrics(metrics: MutableMap<String, Double>, dimensions: MutableMap<String, String>) {
+  private fun appendAppStartTimeMetrics(
+    metrics: MutableMap<String, Double>,
+    dimensions: MutableMap<String, String>,
+    appStartInfo: AppStartInfo
+  ) {
     val rnEndTimeMs = metrics[STARTUP_TIMING_END_KEY] ?: return
 
-    val appStartInfo = resolveAppStartInfoLocked()
-    if (appStartInfo == null) {
-      AnalyticsLogger.w("Cannot compute app start time: appStartNanos not captured.")
-      return
-    }
-
     val startMs = appStartInfo.startNanos / 1_000_000.0
+    metrics[APP_START_TIME_TYPE_KEY] = appStartInfo.startType.metricValue
+    metrics[APP_START_TIME_START_KEY] = startMs
     val durationMs = rnEndTimeMs - startMs
 
     if (durationMs < 0) {
@@ -475,9 +482,7 @@ object AnalyticsNativeSdk {
     }
 
     metrics[APP_START_TIME_KEY] = durationMs
-    metrics[APP_START_TIME_START_KEY] = startMs
     metrics[APP_START_TIME_END_KEY] = rnEndTimeMs
-    metrics[APP_START_TIME_TYPE_KEY] = appStartInfo.startType.metricValue
 
     firstActivityCreatedName?.let { dimensions["appStartActivityName"] = it }
 
@@ -600,9 +605,10 @@ object AnalyticsNativeSdk {
       val endNanos = System.nanoTime()
       val start = getAppStartInfo() ?: return@registerForNextDraw
       val durationMs = (endNanos - start.startNanos) / 1_000_000.0
-      val dimensions = mapOf("fcpSource" to source)
+      val startType = start.startType.name.lowercase()
+      val dimensions = mapOf("fcpSource" to source, "appStartType" to startType)
       val entry = PerformanceEntry(
-        name = "margelo.fcp",
+        name = "app.fcp",
         entryType = "measure",
         startTimeMs = timestampMs - durationMs,
         durationMs = durationMs,

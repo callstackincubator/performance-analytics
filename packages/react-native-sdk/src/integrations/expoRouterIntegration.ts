@@ -1,4 +1,4 @@
-const PREFETCH_MEASURE_NAME = 'margelo.navigation.prefetch';
+const PREFETCH_MEASURE_NAME = 'app.navigation.prefetch';
 const MISSING_PERFORMANCE_API_ERROR =
   'Expo Router integration requires the Web Performance API (React Native 0.84+)';
 const PREFETCH_WRAPPED_MARKER = '__margeloPrefetchWrapped';

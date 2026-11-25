@@ -309,6 +309,15 @@ enableTouchTracking:(BOOL)enableTouchTracking
 #endif
 }
 
+- (NSDictionary *)getStartupMarks
+{
+#if HAS_ANALYTICS_NATIVE
+  return [MargeloAnalyticsNativeObjC shared].startupMarks;
+#else
+  return @{};
+#endif
+}
+
 - (void)flushNow
 {
 #if HAS_ANALYTICS_NATIVE

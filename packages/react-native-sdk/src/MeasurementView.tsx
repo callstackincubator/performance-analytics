@@ -5,6 +5,8 @@ import NativeMeasurementView from './MeasurementViewNativeComponent';
 export interface FirstDrawnFinishedEvent {
   /** Unix time in milliseconds, captured on the native UI thread. */
   timestampMs: number;
+  /** Native draw time on the same monotonic clock as performance.now(). */
+  uptimeMs: number;
 }
 
 export interface MeasurementViewProps extends ViewProps {

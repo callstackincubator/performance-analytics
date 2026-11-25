@@ -121,6 +121,11 @@
   [[MargeloAnalyticsNative shared] observeFirstContentfulPaintInView:view source:source];
 }
 
+- (NSDictionary<NSString *, id> *)startupMarks
+{
+  return [MargeloAnalyticsNative shared].startupMarks;
+}
+
 - (void)flushNow
 {
   [[MargeloAnalyticsNative shared] flushNow];

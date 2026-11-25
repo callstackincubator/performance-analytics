@@ -4,7 +4,7 @@ import QuartzCore
 import UIKit
 #endif
 
-enum AppStartType {
+enum AppStartType: String {
   case cold
   case warm
 
@@ -56,19 +56,9 @@ final class AnalyticsSDK: NSObject {
   private var lastBatterySampleEpochMs: Int64 = 0
   private var runtimeMetricsProvider: MargeloAnalyticsRuntimeMetricsProvider?
   private var lifecycleObservers: [NSObjectProtocol] = []
-  private var firstForegroundUptimeMs: Double = 0
+  private var observeFCPAfterActivation: (() -> Void)?
 
   private override init() {}
-
-  func getAppStartInfo() -> AppStartInfo? {
-    guard let processStartUptimeMs = StartupTiming.processStartUptimeMs else { return nil }
-
-    if StartupTiming.isPrewarmed {
-      let startMs = firstForegroundUptimeMs > 0 ? firstForegroundUptimeMs : processStartUptimeMs
-      return AppStartInfo(startUptimeMs: startMs, startType: .warm)
-    }
-    return AppStartInfo(startUptimeMs: processStartUptimeMs, startType: .cold)
-  }
 
   func setRuntimeMetricsProvider(_ provider: MargeloAnalyticsRuntimeMetricsProvider?) {
     queue.async {
@@ -127,11 +117,12 @@ final class AnalyticsSDK: NSObject {
 
   @objc(handleDidBecomeActive)
   func handleDidBecomeActive() {
+    StartupTiming.recordActivation()
+    DispatchQueue.main.async {
+      self.observeFCPAfterActivation?()
+      self.observeFCPAfterActivation = nil
+    }
     queue.async {
-      if self.firstForegroundUptimeMs == 0 {
-        self.firstForegroundUptimeMs = CACurrentMediaTime() * 1000.0
-        AnalyticsLogger.d("First foreground. uptimeMs=\(self.firstForegroundUptimeMs)")
-      }
       self.isForeground = true
       AnalyticsLogger.d("App entered foreground.")
       guard self.apiKey != nil else {
@@ -262,6 +253,12 @@ final class AnalyticsSDK: NSObject {
   // The host and marker are accessed on the main thread.
   func observeFirstContentfulPaint(in host: UIView, source: String) {
     guard !fcpCaptured, pendingFCPView?.superview !== host else { return }
+    if StartupTiming.isPrewarmed && StartupTiming.launch == nil {
+      observeFCPAfterActivation = { [weak host] in
+        if let host { self.observeFirstContentfulPaint(in: host, source: source) }
+      }
+      return
+    }
     let marker = MeasurementView(frame: .zero)
     marker.isUserInteractionEnabled = false
     marker.onFirstDrawnFinished = { [weak marker] timestampMs in
@@ -270,14 +267,14 @@ final class AnalyticsSDK: NSObject {
       self.fcpCaptured = true
       let endUptimeMs = CACurrentMediaTime() * 1000
       self.queue.async {
-        guard let start = self.getAppStartInfo() else { return }
+        guard let start = StartupTiming.launch else { return }
         let durationMs = endUptimeMs - start.startUptimeMs
         let entry = MargeloAnalyticsPerformanceEntry(
-          name: "margelo.fcp",
+          name: "app.fcp",
           entryType: "measure",
           startTimeMs: timestampMs - durationMs,
           durationMs: durationMs,
-          dimensions: ["fcpSource": source]
+          dimensions: ["fcpSource": source, "appStartType": start.startType.rawValue]
         )
         ManualPerformanceEntries.shared.record(entry: entry)
       }
@@ -440,10 +437,12 @@ final class AnalyticsSDK: NSObject {
       AnalyticsLogger.d("flushToDisk() skipped: session or device info missing.")
       return
     }
+    var metadata = sessionMetadata ?? [:]
+    metadata["appStartType"] = StartupTiming.launch?.startType.rawValue
     dataStore.flushCurrentSessionToDisk(
       sessionId: sessionId,
       device: deviceInfo,
-      sessionMetadata: sessionMetadata ?? [:]
+      sessionMetadata: metadata
     )
     AnalyticsLogger.d("flushToDisk() completed for sessionId=\(sessionId)")
   }
@@ -468,6 +467,7 @@ final class AnalyticsSDK: NSObject {
       return
     }
 
+    if StartupTiming.isPrewarmed && StartupTiming.launch == nil { return }
     didRecordStartupTiming = true
 
     var dimensions: [String: String] = [:]
@@ -485,12 +485,14 @@ final class AnalyticsSDK: NSObject {
   private func appendAppStartTimeMetrics(_ metrics: inout [String: Double], dimensions: inout [String: String]) {
     guard let rnEndTimeMs = metrics[startupTimingEndKey] else { return }
 
-    guard let appStartInfo = getAppStartInfo() else {
+    guard let appStartInfo = StartupTiming.launch else {
       AnalyticsLogger.w("Cannot compute app start time: app start uptime not captured.")
       return
     }
 
     let startMs = appStartInfo.startUptimeMs
+    metrics[appStartTimeTypeKey] = appStartInfo.startType.metricValue
+    metrics[appStartTimeStartKey] = startMs
     let durationMs = rnEndTimeMs - startMs
 
     if durationMs < 0 {
@@ -501,9 +503,7 @@ final class AnalyticsSDK: NSObject {
     }
 
     metrics[appStartTimeKey] = durationMs
-    metrics[appStartTimeStartKey] = startMs
     metrics[appStartTimeEndKey] = rnEndTimeMs
-    metrics[appStartTimeTypeKey] = appStartInfo.startType.metricValue
 
     AnalyticsLogger.i(
       "App start time: \(durationMs)ms (type=\(appStartInfo.startType), startMs=\(startMs), endMs=\(rnEndTimeMs))"

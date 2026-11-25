@@ -13,6 +13,7 @@ import {
   reactNavigationIntegration,
   MeasurementView,
   type DebugStoredPayloadFiles,
+  type FirstDrawnFinishedEvent,
 } from 'margelo-analytics-sdk';
 
 type RootStackParamList = {
@@ -129,6 +130,19 @@ function formatPayloadFilesForDisplay(data: DebugStoredPayloadFiles): string {
   );
 }
 
+let recordedHomeLCP = false;
+
+function recordHomeLCP({ uptimeMs }: FirstDrawnFinishedEvent) {
+  if (recordedHomeLCP) return;
+  const appStartType = PerformanceAnalytics.getAppStartType();
+  if (appStartType === undefined) return;
+  performance.measure('home.lcp', {
+    start: 'app.launchStart',
+    end: uptimeMs,
+  });
+  recordedHomeLCP = true;
+}
+
 function HomeScreen({ navigation }: HomeScreenProps) {
   const [flushCount, setFlushCount] = useState(0);
   const [screenTransitions, setScreenTransitions] = useState(0);
@@ -143,12 +157,8 @@ function HomeScreen({ navigation }: HomeScreenProps) {
         console.log('[HannoDebug] onLayout root!');
       }}
     >
-      <MeasurementView
-        onFirstDrawnFinished={({ timestampMs }) => {
-          console.log('Home first draw', timestampMs);
-        }}
-      />
       <Text style={styles.title}>Margelo Analytics SDK</Text>
+      <MeasurementView onFirstDrawnFinished={recordHomeLCP} />
       <Text style={styles.body}>Navigation Playground</Text>
       <Button
         title="Flush Now"

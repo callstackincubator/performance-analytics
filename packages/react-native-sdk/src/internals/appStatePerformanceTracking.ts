@@ -1,7 +1,8 @@
 import { AppState, Platform } from 'react-native';
+import { getAppStartType } from './startupMarks';
 
-const APP_FOREGROUND_MEASURE_NAME = 'margelo.app.foreground';
-const APP_BACKGROUND_MEASURE_NAME = 'margelo.app.background';
+const APP_FOREGROUND_MEASURE_NAME = 'app.foreground';
+const APP_BACKGROUND_MEASURE_NAME = 'app.background';
 
 let didInstallAppStatePerformanceTracking = false;
 
@@ -41,6 +42,7 @@ export function installAppStatePerformanceTracking(): void {
   let isForeground = isActiveState(previousState);
 
   const emitForeground = (nextState: AppStateTransitionValue): void => {
+    getAppStartType();
     emitAppStateTransitionMeasure(
       APP_FOREGROUND_MEASURE_NAME,
       previousState,

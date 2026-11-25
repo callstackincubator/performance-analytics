@@ -1,6 +1,6 @@
 import type { NavigationContainerRef, NavigationRoute } from './types';
 
-const ROUTE_CHANGE_MEASURE_NAME = 'margelo.navigation.route-change';
+const ROUTE_CHANGE_MEASURE_NAME = 'app.navigation.route-change';
 const MISSING_PERFORMANCE_API_ERROR =
   'React Navigation integration requires the Web Performance API (React Native 0.84+)';
 const INVALID_NAVIGATION_CONTAINER_ERROR =

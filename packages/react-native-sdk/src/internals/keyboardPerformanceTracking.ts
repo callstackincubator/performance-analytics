@@ -1,7 +1,7 @@
 import { Keyboard, type KeyboardEvent } from 'react-native';
 
-const KEYBOARD_SHOW_MEASURE_NAME = 'margelo.keyboard.show';
-const KEYBOARD_HIDE_MEASURE_NAME = 'margelo.keyboard.hide';
+const KEYBOARD_SHOW_MEASURE_NAME = 'app.keyboard.show';
+const KEYBOARD_HIDE_MEASURE_NAME = 'app.keyboard.hide';
 
 let didInstallKeyboardPerformanceTracking = false;
 

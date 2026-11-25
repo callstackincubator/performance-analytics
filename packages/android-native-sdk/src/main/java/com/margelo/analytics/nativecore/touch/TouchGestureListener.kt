@@ -191,7 +191,7 @@ internal class TouchGestureListener(
 
     ManualPerformanceEntries.record(
       PerformanceEntry(
-        name = "margelo.touch.$gestureType",
+        name = "app.touch.$gestureType",
         entryType = "user_interaction",
         startTimeMs = now.toDouble(),
         durationMs = 0.0,

@@ -37,6 +37,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)observeFirstContentfulPaintInView:(UIView *)view source:(NSString *)source;
 
+@property(nonatomic, readonly) NSDictionary<NSString *, id> *startupMarks;
+
 - (void)flushNow;
 
 - (void)attemptRecordStartupTimingIfNeeded;

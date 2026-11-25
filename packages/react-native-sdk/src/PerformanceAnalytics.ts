@@ -1,5 +1,6 @@
 import MargeloAnalyticsSdk from './NativeMargeloAnalyticsSdk';
 import { installAutoLifecycleKeyboardTracking } from './internals/installAutoLifecycleKeyboardTracking';
+import { getAppStartType } from './internals/startupMarks';
 import type { AnalyticsConfig } from './AnalyticsConfig';
 import type { DebugStoredPayloadFiles } from './types';
 
@@ -35,7 +36,11 @@ export const PerformanceAnalytics = {
       enableTouchTracking
     );
     installAutoLifecycleKeyboardTracking();
+    getAppStartType();
   },
+
+  /** The first visible launch type, or undefined while its native anchor is unavailable. */
+  getAppStartType,
 
   /** Persist current samples and upload completed sessions; the active session stays local. */
   flushNow(): void {

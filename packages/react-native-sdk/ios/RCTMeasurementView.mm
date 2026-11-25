@@ -1,4 +1,5 @@
 #import "RCTMeasurementView.h"
+#import <QuartzCore/QuartzCore.h>
 
 #import <react/renderer/components/MargeloAnalyticsSdkSpec/ComponentDescriptors.h>
 #import <react/renderer/components/MargeloAnalyticsSdkSpec/EventEmitters.h>
@@ -29,8 +30,10 @@ using namespace facebook::react;
 
 - (void)emitFirstDrawnFinished:(double)timestampMs {
   if (_eventEmitter) {
+    const double uptimeMs = CACurrentMediaTime() * 1000;
     MeasurementViewEventEmitter::OnFirstDrawnFinished event = {
       .timestampMs = timestampMs,
+      .uptimeMs = uptimeMs,
     };
     static_cast<const MeasurementViewEventEmitter &>(*_eventEmitter).onFirstDrawnFinished(event);
   }
