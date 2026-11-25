@@ -1,5 +1,7 @@
 #import <Foundation/Foundation.h>
 
+@class UIView;
+
 NS_ASSUME_NONNULL_BEGIN
 
 @protocol MargeloAnalyticsNativeRuntimeMetricsProvider <NSObject>
@@ -19,19 +21,21 @@ NS_ASSUME_NONNULL_BEGIN
                    apiKey:(NSString *)apiKey
          sampleIntervalMs:(double)sampleIntervalMs
  enableBackgroundSampling:(BOOL)enableBackgroundSampling
-            autoInjectTTI:(BOOL)autoInjectTTI
+            autoInjectFCP:(BOOL)autoInjectFCP
       enableTouchTracking:(BOOL)enableTouchTracking;
 
 - (void)setupWithHost:(NSURL *)host
                    apiKey:(NSString *)apiKey
          sampleIntervalMs:(double)sampleIntervalMs
  enableBackgroundSampling:(BOOL)enableBackgroundSampling
-            autoInjectTTI:(BOOL)autoInjectTTI;
+            autoInjectFCP:(BOOL)autoInjectFCP;
 
 - (void)setupWithHost:(NSURL *)host
                    apiKey:(NSString *)apiKey
          sampleIntervalMs:(double)sampleIntervalMs
  enableBackgroundSampling:(BOOL)enableBackgroundSampling;
+
+- (void)observeFirstContentfulPaintInView:(UIView *)view source:(NSString *)source;
 
 - (void)flushNow;
 

@@ -45,6 +45,33 @@ performance measures automatically:
 - `margelo.keyboard.show`
 - `margelo.keyboard.hide`
 
+### First contentful paint and custom draw markers
+
+By default, PerfKit records `margelo.fcp` once per app process. Call
+`PerformanceAnalytics.init` before mounting your React root so the SDK can
+observe its first content. The duration runs from app start to the native draw
+pass following React Native's first root child. Set `autoInjectFCP: false`
+to disable this automatic measure.
+
+Mount a `MeasurementView` alongside the content you want to time. Its
+`onFirstDrawnFinished` callback fires once per mount, after the native draw
+pass, with a Unix timestamp in milliseconds. Each marker works independently,
+including when automatic FCP is disabled.
+
+```tsx
+import { MeasurementView } from 'margelo-analytics-sdk';
+
+<MeasurementView
+  onFirstDrawnFinished={({ timestampMs }) => {
+    reportHeroDraw(timestampMs);
+  }}
+/>
+```
+
+This replaces `autoInjectTTI`, `TTIMeasurementView`, and the automatic
+`margelo.tti` entry. Apps can define their own interactive or content-ready
+milestones using the callback.
+
 ## Native APIs (v1)
 
 Android (`MargeloAnalyticsNative`) and iOS (`MargeloAnalyticsNative`) support:

@@ -11,8 +11,8 @@ export type AnalyticsConfig = {
   sampleIntervalMs?: number;
   /** Continue sampling while the app is in the background. @default false */
   enableBackgroundSampling?: boolean;
-  /** Record time to interactive automatically. @default true */
-  autoInjectTTI?: boolean;
+  /** Measure the React root's first contentful paint automatically. @default true */
+  autoInjectFCP?: boolean;
   /** Record touch interactions automatically. @default true */
   enableTouchTracking?: boolean;
 };

@@ -1,4 +1,4 @@
-import Foundation
+import UIKit
 
 @objc(MargeloAnalyticsNative)
 public final class MargeloAnalyticsNative: NSObject {
@@ -12,26 +12,31 @@ public final class MargeloAnalyticsNative: NSObject {
     BackgroundTransport.shared.preRegisterTaskIfNeeded()
   }
 
-  @objc(setupWithHost:apiKey:sampleIntervalMs:enableBackgroundSampling:autoInjectTTI:enableTouchTracking:)
-  public func setup(host: URL, apiKey: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool, autoInjectTTI: Bool, enableTouchTracking: Bool) {
+  @objc(setupWithHost:apiKey:sampleIntervalMs:enableBackgroundSampling:autoInjectFCP:enableTouchTracking:)
+  public func setup(host: URL, apiKey: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool, autoInjectFCP: Bool, enableTouchTracking: Bool) {
     AnalyticsSDK.shared.setup(
       host: host,
       apiKey: apiKey,
       sampleIntervalMs: sampleIntervalMs,
       enableBackgroundSampling: enableBackgroundSampling,
-      autoInjectTTI: autoInjectTTI,
+      autoInjectFCP: autoInjectFCP,
       enableTouchTracking: enableTouchTracking
     )
   }
 
-  @objc(setupWithHost:apiKey:sampleIntervalMs:enableBackgroundSampling:autoInjectTTI:)
-  public func setup(host: URL, apiKey: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool, autoInjectTTI: Bool) {
-    setup(host: host, apiKey: apiKey, sampleIntervalMs: sampleIntervalMs, enableBackgroundSampling: enableBackgroundSampling, autoInjectTTI: autoInjectTTI, enableTouchTracking: true)
+  @objc(setupWithHost:apiKey:sampleIntervalMs:enableBackgroundSampling:autoInjectFCP:)
+  public func setup(host: URL, apiKey: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool, autoInjectFCP: Bool) {
+    setup(host: host, apiKey: apiKey, sampleIntervalMs: sampleIntervalMs, enableBackgroundSampling: enableBackgroundSampling, autoInjectFCP: autoInjectFCP, enableTouchTracking: true)
   }
 
   @objc(setupWithHost:apiKey:sampleIntervalMs:enableBackgroundSampling:)
   public func setup(host: URL, apiKey: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool) {
-    setup(host: host, apiKey: apiKey, sampleIntervalMs: sampleIntervalMs, enableBackgroundSampling: enableBackgroundSampling, autoInjectTTI: true, enableTouchTracking: true)
+    setup(host: host, apiKey: apiKey, sampleIntervalMs: sampleIntervalMs, enableBackgroundSampling: enableBackgroundSampling, autoInjectFCP: true, enableTouchTracking: true)
+  }
+
+  @objc(observeFirstContentfulPaintInView:source:)
+  public func observeFirstContentfulPaint(in view: UIView, source: String) {
+    AnalyticsSDK.shared.observeFirstContentfulPaint(in: view, source: source)
   }
 
   @objc(flushNow)

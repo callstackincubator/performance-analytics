@@ -6,7 +6,7 @@ export interface Spec extends TurboModule {
     apiKey: string,
     sampleIntervalMs: number,
     enableBackgroundSampling: boolean,
-    autoInjectTTI: boolean,
+    autoInjectFCP: boolean,
     enableTouchTracking: boolean
   ): void;
   flushNow(): void;

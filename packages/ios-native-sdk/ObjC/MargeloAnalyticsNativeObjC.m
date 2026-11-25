@@ -77,7 +77,7 @@
                    apiKey:(NSString *)apiKey
          sampleIntervalMs:(double)sampleIntervalMs
  enableBackgroundSampling:(BOOL)enableBackgroundSampling
-            autoInjectTTI:(BOOL)autoInjectTTI
+            autoInjectFCP:(BOOL)autoInjectFCP
       enableTouchTracking:(BOOL)enableTouchTracking
 {
   MargeloAnalyticsNative* nativeSdk = [MargeloAnalyticsNative shared];
@@ -85,7 +85,7 @@
                     apiKey:apiKey
           sampleIntervalMs:sampleIntervalMs
   enableBackgroundSampling:enableBackgroundSampling
-             autoInjectTTI:autoInjectTTI
+             autoInjectFCP:autoInjectFCP
        enableTouchTracking:enableTouchTracking];
 }
 
@@ -93,13 +93,13 @@
                    apiKey:(NSString *)apiKey
          sampleIntervalMs:(double)sampleIntervalMs
  enableBackgroundSampling:(BOOL)enableBackgroundSampling
-            autoInjectTTI:(BOOL)autoInjectTTI
+            autoInjectFCP:(BOOL)autoInjectFCP
 {
   [self setupWithHost:host
                    apiKey:apiKey
          sampleIntervalMs:sampleIntervalMs
  enableBackgroundSampling:enableBackgroundSampling
-            autoInjectTTI:autoInjectTTI
+            autoInjectFCP:autoInjectFCP
       enableTouchTracking:YES];
 }
 
@@ -112,8 +112,13 @@
                    apiKey:apiKey
          sampleIntervalMs:sampleIntervalMs
  enableBackgroundSampling:enableBackgroundSampling
-            autoInjectTTI:YES
+            autoInjectFCP:YES
       enableTouchTracking:YES];
+}
+
+- (void)observeFirstContentfulPaintInView:(UIView *)view source:(NSString *)source
+{
+  [[MargeloAnalyticsNative shared] observeFirstContentfulPaintInView:view source:source];
 }
 
 - (void)flushNow
