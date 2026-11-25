@@ -198,7 +198,7 @@ final class TouchTracker {
 
     ManualPerformanceEntries.shared.record(
       entry: MargeloAnalyticsPerformanceEntry(
-        name: "margelo.touch.\(gestureType)",
+        name: "app.touch.\(gestureType)",
         entryType: "user_interaction",
         startTimeMs: nowMs,
         durationMs: 0,

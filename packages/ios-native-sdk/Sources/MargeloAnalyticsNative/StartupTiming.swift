@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import QuartzCore
+import UIKit
 
 enum StartupTiming {
   static let isPrewarmed = ProcessInfo.processInfo.environment["ActivePrewarm"] == "1"
@@ -29,8 +30,33 @@ enum StartupTiming {
     return (uptimeSeconds - elapsedSeconds) * 1_000
   }()
 
+  private static let lock = NSLock()
+  private static var firstActivationMs: Double?
+  private static let activationObserver = NotificationCenter.default.addObserver(
+    forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil
+  ) { _ in recordActivation() }
+
+  static func recordActivation() {
+    guard isPrewarmed else { return }
+    let uptimeMs = CACurrentMediaTime() * 1_000
+    lock.lock()
+    defer { lock.unlock() }
+    if firstActivationMs == nil { firstActivationMs = uptimeMs }
+  }
+
+  static var launch: AppStartInfo? {
+    if isPrewarmed {
+      lock.lock()
+      defer { lock.unlock() }
+      guard let firstActivationMs else { return nil }
+      return AppStartInfo(startUptimeMs: firstActivationMs, startType: .warm)
+    }
+    guard let processStartUptimeMs else { return nil }
+    return AppStartInfo(startUptimeMs: processStartUptimeMs, startType: .cold)
+  }
+
   static func capture() {
-    _ = isPrewarmed
+    if isPrewarmed { _ = activationObserver }
     _ = processStartUptimeMs
   }
 }

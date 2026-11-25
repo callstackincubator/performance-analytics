@@ -9,6 +9,11 @@ export interface Spec extends TurboModule {
     autoInjectFCP: boolean,
     enableTouchTracking: boolean
   ): void;
+  getStartupMarks(): {
+    processStart?: number;
+    launchStart?: number;
+    startType?: 'cold' | 'warm';
+  };
   flushNow(): void;
   readStoredPayloadFilesForDebug(): Promise<{
     current: Array<{

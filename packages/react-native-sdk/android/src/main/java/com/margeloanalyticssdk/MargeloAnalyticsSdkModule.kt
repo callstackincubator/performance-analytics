@@ -8,6 +8,7 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactMarker
 import com.facebook.react.bridge.ReactMarkerConstants
+import com.facebook.react.bridge.WritableMap
 import com.facebook.react.bridge.WritableArray
 import com.facebook.react.common.annotations.FrameworkAPI
 import com.facebook.react.common.annotations.UnstableReactNativeAPI
@@ -90,6 +91,20 @@ class MargeloAnalyticsSdkModule(reactContext: ReactApplicationContext) :
   override fun invalidate() {
     ReactMarker.removeListener(contentAppearedListener)
     super.invalidate()
+  }
+
+  override fun getStartupMarks(): WritableMap {
+    val marks = Arguments.createMap()
+    val processStart = AnalyticsNativeSdk.processStartUptimeMs
+    if (processStart != null) marks.putDouble("processStart", processStart)
+    val launch = AnalyticsNativeSdk.getAppStartInfo()
+    if (launch != null) {
+      val startMs = launch.startNanos / 1_000_000.0
+      val type = launch.startType.name.lowercase()
+      marks.putDouble("launchStart", startMs)
+      marks.putString("startType", type)
+    }
+    return marks
   }
 
   override fun flushNow() {

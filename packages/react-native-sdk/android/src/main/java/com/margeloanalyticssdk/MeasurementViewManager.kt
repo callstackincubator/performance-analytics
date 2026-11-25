@@ -16,11 +16,12 @@ class MeasurementViewManager : SimpleViewManager<MeasurementView>() {
   override fun createViewInstance(reactContext: ThemedReactContext): MeasurementView {
     val view = MeasurementView(reactContext)
     view.onFirstDrawnFinished = { timestampMs ->
+      val uptimeMs = System.nanoTime() / 1_000_000.0
       val surfaceId = UIManagerHelper.getSurfaceId(view)
       val eventDispatcher = UIManagerHelper.getEventDispatcherForReactTag(
         reactContext, view.id
       )
-      val event = FirstDrawnFinishedEvent(surfaceId, view.id, timestampMs)
+      val event = FirstDrawnFinishedEvent(surfaceId, view.id, timestampMs, uptimeMs)
       eventDispatcher?.dispatchEvent(event)
     }
     return view
@@ -34,12 +35,14 @@ class MeasurementViewManager : SimpleViewManager<MeasurementView>() {
   private class FirstDrawnFinishedEvent(
     surfaceId: Int,
     viewId: Int,
-    private val drawTimestampMs: Double
+    private val drawTimestampMs: Double,
+    private val drawUptimeMs: Double
   ) : Event<FirstDrawnFinishedEvent>(surfaceId, viewId) {
     override fun getEventName() = "topFirstDrawnFinished"
 
     override fun getEventData() = Arguments.createMap().apply {
       putDouble("timestampMs", drawTimestampMs)
+      putDouble("uptimeMs", drawUptimeMs)
     }
   }
 

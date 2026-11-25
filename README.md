@@ -40,33 +40,85 @@ during React Native configuration.
 After `PerformanceAnalytics.init(...)`, the React Native SDK also records these
 performance measures automatically:
 
-- `margelo.app.foreground`
-- `margelo.app.background`
-- `margelo.keyboard.show`
-- `margelo.keyboard.hide`
+- `app.foreground`
+- `app.background`
+- `app.keyboard.show`
+- `app.keyboard.hide`
 
 ### First contentful paint and custom draw markers
 
-By default, PerfKit records `margelo.fcp` once per app process. Call
+By default, PerfKit records `app.fcp` once per app process. Call
 `PerformanceAnalytics.init` before mounting your React root so the SDK can
-observe its first content. The duration runs from app start to the native draw
-pass following React Native's first root child. Set `autoInjectFCP: false`
+observe its first content. The duration runs from `app.launchStart` to the
+native draw pass following React Native's first root child. Set `autoInjectFCP: false`
 to disable this automatic measure.
 
-Mount a `MeasurementView` alongside the content you want to time. Its
-`onFirstDrawnFinished` callback fires once per mount, after the native draw
-pass, with a Unix timestamp in milliseconds. Each marker works independently,
-including when automatic FCP is disabled.
+PerfKit registers two React Native performance marks for the first visible app
+open in a process. Both are available with automatic FCP disabled.
+
+| Mark | Cold start | Warm start |
+| --- | --- | --- |
+| `app.processStart` | iOS process creation or Android SDK early initialization | Same timestamp, including time spent in the background |
+| `app.launchStart` | Same as `app.processStart` | First activity creation on Android or first activation on prewarmed iOS |
+
+Android classifies a first activity created within three seconds of early
+initialization as cold. iOS recognizes prewarm through `ActivePrewarm`. An
+iOS background launch without that flag is classified as cold.
+`PerformanceAnalytics.getAppStartType()` returns `'cold'` or `'warm'` once
+the launch anchor is available. Subsequent foregrounds keep the original marks.
+
+For example, suppose Home is the initial route and its populated feed is the
+largest content you want to measure. Initialize PerfKit before registering
+the React root, then mount the marker when the feed replaces the skeleton
+on the visible Home screen.
 
 ```tsx
-import { MeasurementView } from 'margelo-analytics-sdk';
+import {
+  MeasurementView,
+  PerformanceAnalytics,
+  type FirstDrawnFinishedEvent,
+} from 'margelo-analytics-sdk';
 
-<MeasurementView
-  onFirstDrawnFinished={({ timestampMs }) => {
-    reportHeroDraw(timestampMs);
-  }}
-/>
+PerformanceAnalytics.init({ host, apiKey, autoInjectFCP: true });
+
+let recordedHomeLCP = false;
+
+function recordHomeLCP({ uptimeMs }: FirstDrawnFinishedEvent) {
+  if (recordedHomeLCP) return;
+  const appStartType = PerformanceAnalytics.getAppStartType();
+  if (appStartType === undefined) return;
+
+  performance.measure('home.lcp', {
+    start: 'app.launchStart',
+    end: uptimeMs,
+  });
+  recordedHomeLCP = true;
+}
+
+function HomeScreen() {
+  const feed = useHomeFeed();
+  if (feed === undefined) return <HomeSkeleton />;
+
+  return (
+    <>
+      <HomeFeed items={feed} />
+      <MeasurementView onFirstDrawnFinished={recordHomeLCP} />
+    </>
+  );
+}
 ```
+
+The callback fires once per mount. `uptimeMs` uses the same clock as
+`performance.now()`. `timestampMs` gives the same draw in Unix milliseconds.
+The guard counts Home once if navigation remounts it.
+PerfKit includes the measure in the uploaded session. Group FCP and custom
+Home LCP measures by `sessionMetadata.appStartType` (`cold` or `warm`).
+Automatic FCP also carries `dimensions.appStartType`. The startup sample
+records `appStartTimeType` (1 cold, 2 warm).
+
+SDK-owned performance entry names now use the `app.*` prefix. Update saved
+queries for FCP, app state, keyboard, navigation, and touch entries. Previously
+uploaded sessions retain their original names.
 
 This replaces `autoInjectTTI`, `TTIMeasurementView`, and the automatic
 `margelo.tti` entry. Apps can define their own interactive or content-ready

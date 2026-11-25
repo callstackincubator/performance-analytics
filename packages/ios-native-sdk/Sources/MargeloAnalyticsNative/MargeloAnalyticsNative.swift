@@ -39,6 +39,16 @@ public final class MargeloAnalyticsNative: NSObject {
     AnalyticsSDK.shared.observeFirstContentfulPaint(in: view, source: source)
   }
 
+  @objc public var startupMarks: [String: Any] {
+    var marks: [String: Any] = [:]
+    marks["processStart"] = StartupTiming.processStartUptimeMs
+    if let launch = StartupTiming.launch {
+      marks["launchStart"] = launch.startUptimeMs
+      marks["startType"] = launch.startType.rawValue
+    }
+    return marks
+  }
+
   @objc(flushNow)
   public func flushNow() {
     AnalyticsSDK.shared.flushNow()
