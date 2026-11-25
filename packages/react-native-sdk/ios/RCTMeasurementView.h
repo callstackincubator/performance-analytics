@@ -3,7 +3,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface RCTTTIMeasurementView : RCTViewComponentView
+@interface RCTMeasurementView : RCTViewComponentView
 
 @end
 

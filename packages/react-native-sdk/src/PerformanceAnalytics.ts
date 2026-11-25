@@ -23,7 +23,7 @@ export const PerformanceAnalytics = {
     const hostUrl = host.toString();
     const sampleIntervalMs = config.sampleIntervalMs ?? 10_000;
     const enableBackgroundSampling = config.enableBackgroundSampling ?? false;
-    const autoInjectTTI = config.autoInjectTTI ?? true;
+    const autoInjectFCP = config.autoInjectFCP ?? true;
     const enableTouchTracking = config.enableTouchTracking ?? true;
 
     MargeloAnalyticsSdk.setup(
@@ -31,7 +31,7 @@ export const PerformanceAnalytics = {
       apiKey,
       sampleIntervalMs,
       enableBackgroundSampling,
-      autoInjectTTI,
+      autoInjectFCP,
       enableTouchTracking
     );
     installAutoLifecycleKeyboardTracking();

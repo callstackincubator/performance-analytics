@@ -1,8 +1,9 @@
 package com.margelo.analytics.nativecore
 
-import android.app.Activity
 import android.content.Context
-import android.view.ViewGroup
+import android.os.Handler
+import android.os.Looper
+import android.view.View
 import com.margelo.analytics.nativecore.touch.TouchTracker
 import org.json.JSONObject
 import java.lang.ref.WeakReference
@@ -48,15 +49,10 @@ object AnalyticsNativeSdk {
   @Volatile
   private var runtimeMetricsProvider: RuntimeMetricsProvider = NoopRuntimeMetricsProvider
 
-  @Volatile
-  var ttiCaptured: Boolean = false
-    private set
-
-  fun markTTICaptured() {
-    ttiCaptured = true
-  }
-
-  private var didInjectAutoTTI = false
+  private val mainHandler = Handler(Looper.getMainLooper())
+  private var autoInjectNativeFCP = false
+  private var fcpCaptured = false
+  private var pendingFCPView: WeakReference<View>? = null
 
   private var appStartNanos: Long = 0L
   private var firstActivityCreatedNanos: Long = 0L
@@ -109,7 +105,7 @@ object AnalyticsNativeSdk {
       apiKey = config.apiKey,
       sampleIntervalMs = config.sampleIntervalMs,
       enableBackgroundSampling = config.enableBackgroundSampling,
-      autoInjectTTI = config.autoInjectTTI,
+      autoInjectFCP = config.autoInjectFCP,
       enableTouchTracking = config.enableTouchTracking
     )
   }
@@ -120,7 +116,7 @@ object AnalyticsNativeSdk {
     apiKey: String,
     sampleIntervalMs: Long,
     enableBackgroundSampling: Boolean,
-    autoInjectTTI: Boolean = true,
+    autoInjectFCP: Boolean = true,
     enableTouchTracking: Boolean = true
   ) {
     synchronized(lock) {
@@ -130,6 +126,7 @@ object AnalyticsNativeSdk {
       this.apiKey = apiKey
       this.sampleIntervalMs = sampleIntervalMs.coerceAtLeast(MIN_SAMPLE_INTERVAL_MS)
       this.enableBackgroundSampling = enableBackgroundSampling
+      autoInjectNativeFCP = autoInjectFCP
       if (dataStore == null) {
         dataStore = DataStore(appContext.filesDir)
       }
@@ -158,8 +155,8 @@ object AnalyticsNativeSdk {
       }
     }
 
-    if (autoInjectTTI) {
-      injectAutoTTIMeasurementViewIfNeeded()
+    if (autoInjectFCP) {
+      observeNativeFCPIfNeeded()
     }
 
     if (enableTouchTracking) {
@@ -262,6 +259,7 @@ object AnalyticsNativeSdk {
   fun onAppForeground() {
     synchronized(lock) {
       inForeground = true
+      if (autoInjectNativeFCP) observeNativeFCPIfNeeded()
       AnalyticsLogger.d("App entered foreground.")
       if (!apiKey.isNullOrBlank()) {
         ensureSessionLocked()
@@ -584,23 +582,35 @@ object AnalyticsNativeSdk {
     lastBatterySampleTimestampMs = 0L
   }
 
-  private fun injectAutoTTIMeasurementViewIfNeeded() {
-    if (didInjectAutoTTI || ttiCaptured) return
-    didInjectAutoTTI = true
-    val activity = AutoLifecycleCallbacks.currentActivity?.get() ?: return
-    val decorView = activity.window?.decorView as? ViewGroup ?: return
-    val ttiView = TTIMeasurementView(activity)
-    ttiView.layoutParams = ViewGroup.LayoutParams(0, 0)
-    ttiView.isAutoInjected = true
-    ttiView.ttiSource = "auto"
-    ttiView.setOnMeasurementListener { _, _, _ ->
-      AnalyticsLogger.w(
-        "TTI was automatically measured. For more accurate results, " +
-          "place TTIMeasurementView manually in your view hierarchy. " +
-          "See: https://docs.margelo.com/analytics/tti"
-      )
+  private fun observeNativeFCPIfNeeded() {
+    mainHandler.post {
+      val activity = AutoLifecycleCallbacks.currentActivity?.get() ?: return@post
+      observeFirstContentfulPaint(activity.window.decorView, "auto")
     }
-    decorView.addView(ttiView)
+  }
+
+  /** Called on the UI thread when the app or React root has content to draw. */
+  fun observeFirstContentfulPaint(root: View, source: String) {
+    if (fcpCaptured || pendingFCPView?.get() === root) return
+    pendingFCPView = WeakReference(root)
+    FirstDrawDoneListener.registerForNextDraw(root) {
+      if (fcpCaptured) return@registerForNextDraw
+      pendingFCPView = null
+      val timestampMs = System.currentTimeMillis().toDouble()
+      val endNanos = System.nanoTime()
+      val start = getAppStartInfo() ?: return@registerForNextDraw
+      val durationMs = (endNanos - start.startNanos) / 1_000_000.0
+      val dimensions = mapOf("fcpSource" to source)
+      val entry = PerformanceEntry(
+        name = "margelo.fcp",
+        entryType = "measure",
+        startTimeMs = timestampMs - durationMs,
+        durationMs = durationMs,
+        dimensions = dimensions
+      )
+      fcpCaptured = true
+      ManualPerformanceEntries.record(entry)
+    }
   }
 
   private fun Map<String, Any>.toJsonObject(): JSONObject? {

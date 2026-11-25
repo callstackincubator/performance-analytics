@@ -18,8 +18,8 @@ export type {
   ExpoRouterLogger,
   ExpoRouterSanitizeContext,
 } from './integrations/expoRouterIntegration';
-export { TTIMeasurementView } from './TTIMeasurementView';
+export { MeasurementView } from './MeasurementView';
 export type {
-  TTIMeasurementViewProps,
-  TTIMeasuredEvent,
-} from './TTIMeasurementView';
+  MeasurementViewProps,
+  FirstDrawnFinishedEvent,
+} from './MeasurementView';

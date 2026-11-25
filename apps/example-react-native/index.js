@@ -14,7 +14,7 @@ PerformanceAnalytics.init({
   host,
   apiKey: appKey,
   enableBackgroundSampling: false,
-  autoInjectTTI: true,
+  autoInjectFCP: true,
 });
 
 import { AppRegistry } from 'react-native';

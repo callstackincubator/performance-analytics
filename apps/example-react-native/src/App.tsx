@@ -11,7 +11,7 @@ import { Button, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   PerformanceAnalytics,
   reactNavigationIntegration,
-  TTIMeasurementView,
+  MeasurementView,
   type DebugStoredPayloadFiles,
 } from 'margelo-analytics-sdk';
 
@@ -143,8 +143,11 @@ function HomeScreen({ navigation }: HomeScreenProps) {
         console.log('[HannoDebug] onLayout root!');
       }}
     >
-      {/* Testing auto injection. Uncomment to test manual setup */}
-      {/* <TTIMeasurementView /> */}
+      <MeasurementView
+        onFirstDrawnFinished={({ timestampMs }) => {
+          console.log('Home first draw', timestampMs);
+        }}
+      />
       <Text style={styles.title}>Margelo Analytics SDK</Text>
       <Text style={styles.body}>Navigation Playground</Text>
       <Button

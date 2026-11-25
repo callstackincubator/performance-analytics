@@ -2231,7 +2231,7 @@ SPEC CHECKSUMS:
   fmt: ba0886e864ebb21d14c98b2e12e164b8002f5b93
   glog: 3cf7cb46f743c4bc758ae3e6d9c15bd1b4cfd6d4
   hermes-engine: 79484fc4e58f328d01b9339ef899ca633d3702ee
-  MargeloAnalyticsNative: df9761a8cb367a2ab76b523dc80cc4590d6eb14a
+  MargeloAnalyticsNative: c18112dfc6cf0c1e945e2f86038fa71728e69f05
   MargeloAnalyticsSdk: 8132cb05eb14d44a624385c968a368eda938c7a5
   NitroModules: f1a11047ebbb0202a7d0033d6e99ad0527d34b00
   NitroSuperconfig: e2bd67a01440b754d6fd06c5d72fca9640fb9e59

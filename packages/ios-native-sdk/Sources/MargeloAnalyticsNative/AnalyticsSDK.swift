@@ -32,28 +32,13 @@ final class AnalyticsSDK: NSObject {
   private let appStartTimeStartKey = "appStartTimeStartUptimeMs"
   private let appStartTimeEndKey = "appStartTimeEndUptimeMs"
   private let appStartTimeTypeKey = "appStartTimeType"
-  private static let _ttiLock = NSLock()
-  private static var _ttiCaptured = false
-
-  static var ttiCaptured: Bool {
-    _ttiLock.lock()
-    defer { _ttiLock.unlock() }
-    return _ttiCaptured
-  }
-
-  static func markTTICaptured() {
-    _ttiLock.lock()
-    _ttiCaptured = true
-    _ttiLock.unlock()
-  }
-
   private let metricsSignatureLocale = Locale(identifier: "en_US_POSIX")
   private let queue = DispatchQueue(label: "com.margeloanalyticssdk.analytics")
   private var host: URL?
   private var apiKey: String?
   private var sampleIntervalMs: Double = 10_000
   private var enableBackgroundSampling: Bool = false
-  private var autoInjectTTI: Bool = false
+  private var autoInjectFCP: Bool = false
   private var enableTouchTracking: Bool = true
   private var isForeground: Bool = false
   private var appStartEpochMs: Int64 = 0
@@ -64,7 +49,8 @@ final class AnalyticsSDK: NSObject {
   private let dataStore = DataStore()
   private var didRecordStartupTiming = false
   private var didRequestBatteryMonitoring = false
-  private var didInjectAutoTTI = false
+  private var fcpCaptured = false
+  private weak var pendingFCPView: MeasurementView?
   private var lastThermalMetricsSignature: String?
   private var lastBatteryMetricsSignature: String?
   private var lastBatterySampleEpochMs: Int64 = 0
@@ -154,8 +140,8 @@ final class AnalyticsSDK: NSObject {
       }
       self.ensureSession()
       self.startSampling()
-      if self.autoInjectTTI {
-        self.injectAutoTTIMeasurementViewIfNeeded()
+      if self.autoInjectFCP {
+        self.observeNativeFCPIfNeeded()
       }
     }
   }
@@ -173,7 +159,7 @@ final class AnalyticsSDK: NSObject {
     }
   }
 
-  func setup(host: URL, apiKey: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool, autoInjectTTI: Bool = true, enableTouchTracking: Bool = true) {
+  func setup(host: URL, apiKey: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool, autoInjectFCP: Bool = true, enableTouchTracking: Bool = true) {
     queue.async {
       self.handleEarlyInitializationLocked()
       self.host = host
@@ -181,7 +167,7 @@ final class AnalyticsSDK: NSObject {
       BackgroundTransport.shared.registerTaskIfNeeded(dataStore: self.dataStore, host: host, apiKey: apiKey)
       self.sampleIntervalMs = max(1_000, sampleIntervalMs)
       self.enableBackgroundSampling = enableBackgroundSampling
-      self.autoInjectTTI = autoInjectTTI
+      self.autoInjectFCP = autoInjectFCP
       self.enableTouchTracking = enableTouchTracking
       self.ensureSession()
       let movedSessions = self.dataStore.promoteStaleCurrentSessions(activeSessionId: self.sessionId)
@@ -189,8 +175,8 @@ final class AnalyticsSDK: NSObject {
         "Setup received. sampleIntervalMs=\(Int(self.sampleIntervalMs)) backgroundSampling=\(enableBackgroundSampling) tokenPresent=\(!apiKey.isEmpty) promoted=\(movedSessions)"
       )
       self.startSampling()
-      if autoInjectTTI {
-        self.injectAutoTTIMeasurementViewIfNeeded()
+      if autoInjectFCP {
+        self.observeNativeFCPIfNeeded()
       }
       if enableTouchTracking {
         DispatchQueue.main.async {
@@ -266,29 +252,38 @@ final class AnalyticsSDK: NSObject {
     AnalyticsLogger.d("Background upload task registration ensured.")
   }
 
-  private func injectAutoTTIMeasurementViewIfNeeded() {
-    guard !didInjectAutoTTI else { return }
-    didInjectAutoTTI = true
-    #if os(iOS)
+  private func observeNativeFCPIfNeeded() {
     DispatchQueue.main.async {
-      guard !AnalyticsSDK.ttiCaptured else { return }
-      guard let window = Self.findKeyWindow() else {
-        AnalyticsLogger.w("Auto-TTI: could not find key window.")
-        return
-      }
-      let ttiView = TTIMeasurementView(frame: .zero)
-      ttiView.isAutoInjected = true
-      ttiView.ttiSource = "auto"
-      ttiView.onMeasured = { _, _ in
-        AnalyticsLogger.w(
-          "TTI was automatically measured. For more accurate results, " +
-          "place TTIMeasurementView manually in your view hierarchy. " +
-          "See: https://docs.margelo.com/analytics/tti"
-        )
-      }
-      window.addSubview(ttiView)
+      guard let window = Self.findKeyWindow() else { return }
+      self.observeFirstContentfulPaint(in: window, source: "auto")
     }
-    #endif
+  }
+
+  // The host and marker are accessed on the main thread.
+  func observeFirstContentfulPaint(in host: UIView, source: String) {
+    guard !fcpCaptured, pendingFCPView?.superview !== host else { return }
+    let marker = MeasurementView(frame: .zero)
+    marker.isUserInteractionEnabled = false
+    marker.onFirstDrawnFinished = { [weak marker] timestampMs in
+      marker?.removeFromSuperview()
+      guard !self.fcpCaptured else { return }
+      self.fcpCaptured = true
+      let endUptimeMs = CACurrentMediaTime() * 1000
+      self.queue.async {
+        guard let start = self.getAppStartInfo() else { return }
+        let durationMs = endUptimeMs - start.startUptimeMs
+        let entry = MargeloAnalyticsPerformanceEntry(
+          name: "margelo.fcp",
+          entryType: "measure",
+          startTimeMs: timestampMs - durationMs,
+          durationMs: durationMs,
+          dimensions: ["fcpSource": source]
+        )
+        ManualPerformanceEntries.shared.record(entry: entry)
+      }
+    }
+    pendingFCPView = marker
+    host.addSubview(marker)
   }
 
   #if os(iOS)

@@ -31,6 +31,6 @@ class MargeloAnalyticsSdkPackage : BaseReactPackage() {
   }
 
   override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> {
-    return listOf(TTIMeasurementViewManager())
+    return listOf(MeasurementViewManager())
   }
 }

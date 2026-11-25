@@ -1,15 +1,14 @@
 import { codegenNativeComponent } from 'react-native';
 import type { CodegenTypes, HostComponent, ViewProps } from 'react-native';
 
-type TTIMeasuredEvent = {
+type FirstDrawnFinishedEvent = {
   timestampMs: CodegenTypes.Double;
-  ttiDurationMs: CodegenTypes.Double;
 };
 
 export interface NativeProps extends ViewProps {
-  onTTIMeasured?: CodegenTypes.DirectEventHandler<TTIMeasuredEvent> | null;
+  onFirstDrawnFinished?: CodegenTypes.DirectEventHandler<FirstDrawnFinishedEvent> | null;
 }
 
 export default codegenNativeComponent<NativeProps>(
-  'TTIMeasurementView'
+  'MeasurementView'
 ) as HostComponent<NativeProps>;
