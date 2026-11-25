@@ -353,7 +353,7 @@ export default function App() {
         navigationIntegration.registerNavigationContainer(navigationRef)
       }
     >
-      <Stack.Navigator initialRouteName="Home">
+      <Stack.Navigator initialRouteName="Home" screenListeners={navigationIntegration.screenListeners}>
         <Stack.Screen name="Home" component={HomeScreen} />
         <Stack.Screen name="SessionDetails" component={SessionDetailsScreen} />
         <Stack.Screen name="Settings" component={SettingsScreen} />

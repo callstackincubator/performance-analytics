@@ -49,6 +49,18 @@ public final class MargeloAnalyticsNative: NSObject {
     return marks
   }
 
+  @objc(markFrameScope:phase:from:transition:)
+  public func markFrameScope(_ screen: String, phase: String, from: String, transition: String) {
+    if #available(iOS 18.0, *) {
+      FrameCollector.shared.mark(screen: screen, phase: phase, from: from, transition: transition)
+    }
+  }
+
+  @objc(finishFrameTransition:outcome:)
+  public func finishFrameTransition(_ transition: String, outcome: String) {
+    if #available(iOS 18.0, *) { FrameCollector.shared.finish(transition: transition, outcome: outcome) }
+  }
+
   @objc(flushNow)
   public func flushNow() {
     AnalyticsSDK.shared.flushNow()

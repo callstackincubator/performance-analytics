@@ -124,6 +124,54 @@ This replaces `autoInjectTTI`, `TTIMeasurementView`, and the automatic
 `margelo.tti` entry. Apps can define their own interactive or content-ready
 milestones using the callback.
 
+### Frames and screen navigation
+
+After setup, the SDK collects foreground frame timing even when the app has no screen markers.
+To split each screen's frames into **entering** and **steady**, register the root React Navigation
+container on readiness and attach the same integration's listeners to each participating navigator.
+The Expo Router example uses the same integration for its root stack and nested tabs.
+
+```tsx
+const navigation = reactNavigationIntegration();
+const ref = createNavigationContainerRef();
+
+<NavigationContainer ref={ref} onReady={() => navigation.registerNavigationContainer(ref)}>
+  <Stack.Navigator screenListeners={navigation.screenListeners}>
+    {/* screens */}
+  </Stack.Navigator>
+</NavigationContainer>
+```
+
+For a custom navigator, call the public markers from its transition callbacks. Use stable screen
+names such as `ProductDetails` across visits. Keep the handle for the individual transition.
+
+```ts
+import { screenNavigation } from 'margelo-analytics-sdk';
+
+screenNavigation.screen('Feed'); // Feed is visible and settled.
+const opening = screenNavigation.beginTransition('Feed', 'ProductDetails');
+// In the animation completion callback:
+opening.settle();
+// A cancelled gesture calls opening.cancel() instead.
+```
+
+A frame during an observed transition belongs to the destination and carries its source and
+transition ID. A cancelled gesture restores the source. A superseding transition interrupts the
+previous handle. A route change without an observed animation boundary has an unknown phase.
+React Navigation markers take effect when JavaScript delivers the callbacks. A busy JS thread
+can shift these boundaries relative to the native animation. Frame durations are measured natively.
+
+| Measurement | Availability | Meaning |
+| --- | --- | --- |
+| Android late frames | Android 7+ | Hardware-rendered activity window frames. Android 12+ compares total duration to the OS frame deadline. Older versions use the display refresh budget. First draws are excluded. Dropped callback reports are recorded separately. |
+| iOS late frames and estimated hitch time | iOS 18+ | Passive UIKit updates in foreground window scenes. Counts app commits past their deadline and estimates missed presentation time from refresh cadence. GPU and compositor delays can differ from this estimate. |
+| Apple MetricKit hitch ratios | iOS 14+ | OS-reported scroll hitch ratio for the payload period. With the iOS 26+ SDK and runtime, animation hitch ratio is also recorded. Apple supplies the units and reporting period. |
+
+The Performance page computes aggregate and per-screen late-frame rates from summed frame counts.
+Unknown-phase and unattributed frames contribute to totals. iOS hitch time is additive across scopes.
+MetricKit ratios appear in their own dated reports. Google Play Android vitals and MetricKit each
+apply their own reporting and aggregation rules.
+
 ## Native APIs (v1)
 
 Android (`MargeloAnalyticsNative`) and iOS (`MargeloAnalyticsNative`) support:

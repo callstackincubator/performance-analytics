@@ -1,3 +1,5 @@
+import { screenNavigation } from '../screenNavigation';
+import { navigationFrames } from './navigationFrames';
 import type { NavigationContainerRef, NavigationRoute } from './types';
 
 const ROUTE_CHANGE_MEASURE_NAME = 'app.navigation.route-change';
@@ -39,6 +41,7 @@ export type ReactNavigationIntegrationOptions = {
 
 export type ReactNavigationIntegration = {
   registerNavigationContainer: (ref: RegisterNavigationContainerInput) => void;
+  screenListeners: ReturnType<typeof navigationFrames>['screenListeners'];
 };
 
 function isNavigationContainerRef(
@@ -135,7 +138,14 @@ export function reactNavigationIntegration(
   let previousRoute: RouteIdentity | null = null;
   let hasTrackedRoute = false;
 
+  const frames = navigationFrames(
+    () =>
+      registeredContainer?.getRootState?.() ?? registeredContainer?.getState(),
+    screenNavigation
+  );
+
   return {
+    screenListeners: frames.screenListeners,
     registerNavigationContainer(ref: RegisterNavigationContainerInput): void {
       if (performance === null) {
         log(MISSING_PERFORMANCE_API_ERROR);
@@ -158,6 +168,7 @@ export function reactNavigationIntegration(
 
       if (removeStateListener !== null) {
         removeStateListener();
+        frames.reset();
       }
 
       registeredContainer = navigationContainer;
@@ -184,6 +195,7 @@ export function reactNavigationIntegration(
           return;
         }
 
+        frames.routeChanged(currentRoute);
         const isInitialRoute = !hasTrackedRoute;
         if (isInitialRoute && !trackInitialRoute) {
           previousRoute = currentRoute;

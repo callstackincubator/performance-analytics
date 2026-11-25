@@ -25,6 +25,16 @@ object MargeloAnalyticsNative {
   }
 
   @JvmStatic
+  fun markFrameScope(screen: String, phase: String, from: String, transition: String) {
+    AnalyticsNativeSdk.markFrameScope(screen, phase, from, transition)
+  }
+
+  @JvmStatic
+  fun finishFrameTransition(transition: String, outcome: String) {
+    AnalyticsNativeSdk.finishFrameTransition(transition, outcome)
+  }
+
+  @JvmStatic
   fun measure(name: String, startMark: String, endMark: String? = null): Boolean {
     return AnalyticsNativeSdk.measure(name, startMark, endMark)
   }

@@ -126,6 +126,16 @@
   return [MargeloAnalyticsNative shared].startupMarks;
 }
 
+- (void)markFrameScope:(NSString *)screen phase:(NSString *)phase from:(NSString *)from transition:(NSString *)transition
+{
+  [[MargeloAnalyticsNative shared] markFrameScope:screen phase:phase from:from transition:transition];
+}
+
+- (void)finishFrameTransition:(NSString *)transition outcome:(NSString *)outcome
+{
+  [[MargeloAnalyticsNative shared] finishFrameTransition:transition outcome:outcome];
+}
+
 - (void)flushNow
 {
   [[MargeloAnalyticsNative shared] flushNow];

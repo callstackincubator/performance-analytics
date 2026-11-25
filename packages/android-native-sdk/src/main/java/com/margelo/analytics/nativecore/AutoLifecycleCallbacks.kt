@@ -7,6 +7,7 @@ import com.margelo.analytics.nativecore.touch.TouchTracker
 import java.lang.ref.WeakReference
 
 internal object AutoLifecycleCallbacks : Application.ActivityLifecycleCallbacks {
+  val resumedActivities = mutableSetOf<Activity>()
   private var startedActivities = 0
   private var isChangingConfiguration = false
   private var didCaptureFirstActivityCreated = false
@@ -32,10 +33,15 @@ internal object AutoLifecycleCallbacks : Application.ActivityLifecycleCallbacks 
 
   override fun onActivityResumed(activity: Activity) {
     currentActivity = WeakReference(activity)
+    resumedActivities.add(activity)
+    FrameCollector.attach(activity.window)
     TouchTracker.installOnActivity(activity)
   }
 
-  override fun onActivityPaused(activity: Activity) = Unit
+  override fun onActivityPaused(activity: Activity) {
+    resumedActivities.remove(activity)
+    FrameCollector.detach(activity.window)
+  }
 
   override fun onActivityStopped(activity: Activity) {
     isChangingConfiguration = activity.isChangingConfigurations

@@ -14,4 +14,5 @@ export type NavigationContainerRef = {
   addListener(event: 'state', listener: () => void): () => void;
   getCurrentRoute(): NavigationRoute | undefined;
   getState(): NavigationState | undefined;
+  getRootState?(): NavigationState | undefined;
 };

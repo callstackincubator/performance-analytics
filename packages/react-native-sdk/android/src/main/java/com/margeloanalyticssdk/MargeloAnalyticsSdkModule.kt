@@ -107,6 +107,14 @@ class MargeloAnalyticsSdkModule(reactContext: ReactApplicationContext) :
     return marks
   }
 
+  override fun markFrameScope(screen: String, phase: String, from: String, transition: String) {
+    AnalyticsNativeSdk.markFrameScope(screen, phase, from, transition)
+  }
+
+  override fun finishFrameTransition(transition: String, outcome: String) {
+    AnalyticsNativeSdk.finishFrameTransition(transition, outcome)
+  }
+
   override fun flushNow() {
     AnalyticsNativeSdk.flushNow(reactApplicationContext)
   }

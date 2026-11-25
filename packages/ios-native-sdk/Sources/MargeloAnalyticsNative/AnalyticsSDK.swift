@@ -47,6 +47,7 @@ final class AnalyticsSDK: NSObject {
   private var sessionMetadata: [String: Any]?
   private var timer: DispatchSourceTimer?
   private let dataStore = DataStore()
+  private var metricKitHitches: MetricKitHitchCollector?
   private var didRecordStartupTiming = false
   private var didRequestBatteryMonitoring = false
   private var fcpCaptured = false
@@ -165,6 +166,17 @@ final class AnalyticsSDK: NSObject {
       AnalyticsLogger.i(
         "Setup received. sampleIntervalMs=\(Int(self.sampleIntervalMs)) backgroundSampling=\(enableBackgroundSampling) tokenPresent=\(!apiKey.isEmpty) promoted=\(movedSessions)"
       )
+      if self.metricKitHitches == nil {
+        self.metricKitHitches = MetricKitHitchCollector { [weak self] timestamp, metrics, dimensions in
+          guard let self else { return }
+          self.queue.async {
+            self.dataStore.addSample(type: "metricKitHitches", timestamp: timestamp,
+                                     metrics: metrics, dimensions: dimensions)
+            self.flushToDisk()
+          }
+        }
+      }
+      if #available(iOS 18.0, *) { FrameCollector.shared.enable() }
       self.startSampling()
       if autoInjectFCP {
         self.observeNativeFCPIfNeeded()
@@ -340,6 +352,7 @@ final class AnalyticsSDK: NSObject {
   }
 
   private func collectAndBufferSample(onComplete: (() -> Void)? = nil) {
+    bufferFrames()
     getJSHeapInfoAsync { [weak self] jsHeapInfo in
       guard let self else {
         onComplete?()
@@ -428,7 +441,15 @@ final class AnalyticsSDK: NSObject {
     }
   }
 
+  private func bufferFrames() {
+    if #available(iOS 18.0, *) {
+      let timestamp = Int64(Date().timeIntervalSince1970 * 1000)
+      FrameCollector.shared.drain(into: dataStore, timestamp: timestamp)
+    }
+  }
+
   private func flushToDisk() {
+    bufferFrames()
     let timestamp = Int64(Date().timeIntervalSince1970 * 1000)
     bufferRuntimePerformanceEntrySamples(timestamp: timestamp)
     bufferManualPerformanceEntrySamples(timestamp: timestamp)
