@@ -1,23 +1,38 @@
 import Foundation
 import Darwin
 
-// SPIKE 0.2 (throwaway): lab-mode sink. Batches 100 ms samples and POSTs them to <host>/lab/samples,
-// and runs NTP-style pings against <host>/lab/ping. Host query: ?batch=<ms>&gz=0|1&ping=<ms>
+/// Lab-mode streamer. Only ever started by `AnalyticsSDK.setup` when `LabMode.resolve` returned a config
+/// (build flag + lab host). Samples continuously on its own timer, buffers in memory, and talks to the
+/// host over a dedicated protocol:
+///
+///   POST <host>/lab/samples  {"v":1,"samples":[{"seq","tm","cpuMs","memBytes"}],"pings":[{"t0","t1","th"}],
+///                             "clock":{"t0","t1","th","rtt","n"}?, "sendTm", "held"}
+///   POST <host>/lab/ping     {} -> {"th": <host epoch ms>, "hold"?: <ms>}
+///
+/// `tm`/`t0`/`t1`/`sendTm` are monotonic uptime ms (`CLOCK_UPTIME_RAW`). The device wall clock is never used.
+/// Network I/O happens only while no measurement window is open (see `holdFlush` / `releaseFlush`).
 final class LabSink {
   static let shared = LabSink()
-  private let q = DispatchQueue(label: "lab.sink", qos: .userInteractive)
-  private var base: URL?
-  private var batchMs = 1000.0
-  private var pingMs = 250.0
-  private var seq = 0
+
+  private let q = DispatchQueue(label: "com.margeloanalyticssdk.lab", qos: .userInteractive)
+  private(set) var config: LabModeConfig?
   private var samples: [[String: Any]] = []
   private var pings: [[String: Double]] = []
-  private var lastFlush = 0.0
-  private var timer: DispatchSourceTimer?
+  private var group: [(t0: Double, t1: Double, th: Double)] = []
+  private var bestClock: [String: Double]?
+  private var seq = 0
+  private var lastFlushMs = 0.0
   private var sampleTimer: DispatchSourceTimer?
-  private let session: URLSession = {
+  private var holdDeadlineMs: Double?
+  private var windowApiUsed = false
+  private var burstRemaining = 0
+  private var pendingHostHoldMs: Double?
+  private let pingsPerGroup = 10
+  private let maxBufferedSamples = 20_000
+  private lazy var session: URLSession = {
     let c = URLSessionConfiguration.ephemeral
     c.httpShouldUsePipelining = true
+    c.httpMaximumConnectionsPerHost = 1
     c.timeoutIntervalForRequest = 5
     c.waitsForConnectivity = false
     return URLSession(configuration: c)
@@ -25,69 +40,125 @@ final class LabSink {
 
   static func nowMs() -> Double { Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) / 1e6 }
 
-  func start(host: URL) {
+  var isActive: Bool { q.sync { config != nil } }
+
+  func start(config: LabModeConfig) {
     q.async {
-      guard self.base == nil, host.port == 7777 else { return }
-      // host path "/b<batchMs>" e.g. http://ip:7777/b500
-      let m = host.path.replacingOccurrences(of: "/", with: "")
-      if m.hasPrefix("b"), let d = Double(m.dropFirst()) { self.batchMs = d }
-      var b = URLComponents(url: host, resolvingAgainstBaseURL: false); b?.path = ""; b?.query = nil
-      self.base = b?.url
+      guard self.config == nil else { return }
+      self.config = config
+      self.lastFlushMs = LabSink.nowMs()
       let t = DispatchSource.makeTimerSource(queue: self.q)
-      t.schedule(deadline: .now(), repeating: .milliseconds(Int(self.pingMs)))
-      t.setEventHandler { [weak self] in self?.ping() }
-      self.timer = t; t.resume()
-      let st = DispatchSource.makeTimerSource(queue: self.q)
-      st.schedule(deadline: .now(), repeating: .milliseconds(100), leeway: .milliseconds(1))
-      st.setEventHandler { [weak self] in
-        let cpu = MetricsCollector.collectCPU()["cpuTotalTimeMs"] ?? 0
-        let mem = MetricsCollector.collectMemory()["processMemoryFootprintBytes"] ?? 0
-        self?.record(cpuTotalMs: cpu, footprint: mem)
-      }
-      self.sampleTimer = st; st.resume()
+      t.schedule(deadline: .now(), repeating: .nanoseconds(Int(config.sampleIntervalMs * 1_000_000)), leeway: .milliseconds(1))
+      t.setEventHandler { [weak self] in self?.tick() }
+      self.sampleTimer = t
+      t.resume()
+      AnalyticsLogger.i("Lab sink started intervalMs=\(Int(config.sampleIntervalMs)) host=\(config.host)")
     }
   }
 
-  var isActive: Bool { base != nil }
-
-  func record(cpuTotalMs: Double, footprint: Double) {
-    do {
-      guard self.base != nil else { return }
-      self.seq += 1
-      self.samples.append(["seq": self.seq, "tm": LabSink.nowMs(), "tw": Date().timeIntervalSince1970 * 1000,
-                           "cpu": cpuTotalMs, "mem": footprint])
-      let now = LabSink.nowMs()
-      if now - self.lastFlush >= self.batchMs { self.flush(now) }
+  /// Open a measurement window: keep sampling but do no network I/O until `releaseFlush()` or `maxMs` elapse.
+  func holdFlush(maxMs: Double) {
+    q.async {
+      guard self.config != nil else { return }
+      self.windowApiUsed = true
+      let capped = min(max(maxMs, 0), LabMode.maxHoldMs)
+      self.holdDeadlineMs = LabSink.nowMs() + capped
     }
   }
+
+  /// Close the window: flush everything buffered, then run a ping burst.
+  func releaseFlush() {
+    q.async { self.release() }
+  }
+
+  // MARK: - Sampling (q)
+
+  private func tick() {
+    guard let config else { return }
+    let now = LabSink.nowMs()
+    var sample: [String: Any] = ["seq": seq + 1, "tm": now]
+    if config.metrics.contains(.cpu), let cpu = MetricsCollector.collectCumulativeCPUTimeMs() { sample["cpuMs"] = cpu }
+    if config.metrics.contains(.memory), let mem = MetricsCollector.collectPhysFootprintBytes() { sample["memBytes"] = mem }
+    seq += 1
+    if samples.count >= maxBufferedSamples { samples.removeFirst(samples.count - maxBufferedSamples + 1) }
+    samples.append(sample)
+
+    if let deadline = holdDeadlineMs {
+      if now >= deadline { release() }
+      return
+    }
+    if burstRemaining == 0, now - lastFlushMs >= config.flushIntervalMs - 1 {
+      flush(now)
+      if !windowApiUsed { sendPing() } // continuous mode: one ping per flush
+    }
+  }
+
+  private func release() {
+    guard config != nil, holdDeadlineMs != nil else { return }
+    holdDeadlineMs = nil
+    flush(LabSink.nowMs())
+    burstRemaining = pingsPerGroup
+    sendPing()
+  }
+
+  // MARK: - Transport (q)
 
   private func flush(_ now: Double) {
-    lastFlush = now
-    guard let base else { return }
-    let body: [String: Any] = ["samples": samples, "pings": pings, "sendTm": now]
-    samples.removeAll(); pings.removeAll()
-    guard let data = try? JSONSerialization.data(withJSONObject: body) else { return }
-    var r = URLRequest(url: base.appendingPathComponent("lab/samples"))
+    guard let config else { return }
+    lastFlushMs = now
+    if samples.isEmpty && pings.isEmpty && bestClock == nil { return }
+    var body: [String: Any] = ["v": 1, "samples": samples, "pings": pings, "sendTm": now, "held": holdDeadlineMs != nil]
+    if let bestClock { body["clock"] = bestClock }
+    samples.removeAll(keepingCapacity: true)
+    pings.removeAll(keepingCapacity: true)
+    bestClock = nil
+    post("lab/samples", body: body, host: config.host) { _ in }
+  }
+
+  private func sendPing() {
+    guard let config else { return }
+    let t0 = LabSink.nowMs()
+    post("lab/ping", body: [:], host: config.host) { [weak self] data in
+      let t1 = LabSink.nowMs()
+      guard let self else { return }
+      self.q.async {
+        if let data, let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let th = j["th"] as? Double {
+          self.recordPing(t0: t0, t1: t1, th: th)
+          if let hold = j["hold"] as? Double, hold > 0 { self.pendingHostHoldMs = hold }
+        }
+        self.advanceBurst()
+      }
+    }
+  }
+
+  private func recordPing(t0: Double, t1: Double, th: Double) {
+    pings.append(["t0": t0, "t1": t1, "th": th])
+    group.append((t0, t1, th))
+    guard group.count >= pingsPerGroup, let best = group.min(by: { ($0.t1 - $0.t0) < ($1.t1 - $1.t0) }) else { return }
+    bestClock = ["t0": best.t0, "t1": best.t1, "th": best.th, "rtt": best.t1 - best.t0, "n": Double(group.count)]
+    group.removeAll(keepingCapacity: true)
+  }
+
+  private func advanceBurst() {
+    if burstRemaining > 0 {
+      burstRemaining -= 1
+      if burstRemaining > 0 { sendPing(); return }
+      flush(LabSink.nowMs()) // deliver the pings / best clock
+    }
+    if let hold = pendingHostHoldMs {
+      pendingHostHoldMs = nil
+      holdFlush(maxMs: hold)
+    }
+  }
+
+  private func post(_ path: String, body: [String: Any], host: URL, completion: @escaping (Data?) -> Void) {
+    guard let data = try? JSONSerialization.data(withJSONObject: body) else { completion(nil); return }
+    var r = URLRequest(url: host.appendingPathComponent(path))
     r.httpMethod = "POST"
     r.setValue("application/json", forHTTPHeaderField: "Content-Type")
     r.httpBody = data
-    session.dataTask(with: r) { _, _, err in if let err { NSLog("lab post err \(err)") } }.resume()
-  }
-
-  private func ping() {
-    guard let base else { return }
-    var r = URLRequest(url: base.appendingPathComponent("lab/ping"))
-    r.httpMethod = "POST"
-    r.httpBody = Data("{}".utf8)
-    let t0 = LabSink.nowMs()
-    session.dataTask(with: r) { data, _, _ in
-      let t1 = LabSink.nowMs()
-      guard let data, let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let th = j["th"] as? Double else { return }
-      self.q.async {
-        self.pings.append(["t0": t0, "t1": t1, "th": th])
-        if let b = j["batch"] as? Double { self.batchMs = b }
-        if let u = j["base"] as? String, let url = URL(string: u), url != self.base { self.base = url }
-      }
+    session.dataTask(with: r) { data, _, err in
+      if err != nil { completion(nil) } else { completion(data) }
     }.resume()
   }
 }

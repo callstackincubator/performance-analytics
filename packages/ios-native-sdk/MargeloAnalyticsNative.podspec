@@ -29,10 +29,15 @@ Pod::Spec.new do |s|
     "ObjC/MargeloMeasurementViewObjC.h"
   ]
 
+  # Local-only lab mode (perfkit-cli): `PERFKIT_LAB=1 pod install` compiles the PERFKIT_LAB Swift
+  # condition in. Without it the lab code path is dead and the SDK behaves exactly as a normal build.
+  lab_conditions = ENV["PERFKIT_LAB"] == "1" ? " PERFKIT_LAB" : ""
+
   s.pod_target_xcconfig = {
     "DEFINES_MODULE" => "YES",
     "SWIFT_VERSION" => "5.9",
-    "CLANG_CXX_LANGUAGE_STANDARD" => "c++20"
+    "CLANG_CXX_LANGUAGE_STANDARD" => "c++20",
+    "SWIFT_ACTIVE_COMPILATION_CONDITIONS" => "$(inherited)#{lab_conditions}"
   }
 
   s.frameworks = ["UIKit", "BackgroundTasks"]

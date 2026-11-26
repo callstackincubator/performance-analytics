@@ -9,6 +9,11 @@ export interface Spec extends TurboModule {
     autoInjectFCP: boolean,
     enableTouchTracking: boolean
   ): void;
+  configureLab(
+    sampleIntervalMs: number | null,
+    metrics: Array<string> | null
+  ): void;
+  labWindow(open: boolean, maxMs: number): void;
   getStartupMarks(): {
     processStart?: number;
     launchStart?: number;

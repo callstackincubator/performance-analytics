@@ -5,6 +5,7 @@
   "description": "Native iOS SDK package sources for Margelo Analytics",
   "scripts": {
     "build:spm": "cd ../.. && xcodebuild -scheme MargeloAnalyticsNative -destination 'generic/platform=iOS Simulator' build",
+    "test": "cd ../.. && D=${PERFKIT_TEST_DEST:-'platform=iOS Simulator,name=iPhone 17,OS=26.5'}; xcodebuild test -scheme MargeloAnalyticsNative -destination \"$D\" && PERFKIT_LAB=1 TEST_RUNNER_PERFKIT_LAB=1 xcodebuild test -scheme MargeloAnalyticsNative -destination \"$D\" SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) PERFKIT_LAB'",
     "lint:pod": "pod lib lint MargeloAnalyticsNative.podspec --allow-warnings"
   }
 }

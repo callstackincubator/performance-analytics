@@ -5,6 +5,7 @@ import com.facebook.jni.HybridData
 import com.facebook.proguard.annotations.DoNotStrip
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
+import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactMarker
 import com.facebook.react.bridge.ReactMarkerConstants
@@ -114,6 +115,11 @@ class MargeloAnalyticsSdkModule(reactContext: ReactApplicationContext) :
   override fun finishFrameTransition(transition: String, outcome: String) {
     AnalyticsNativeSdk.finishFrameTransition(transition, outcome)
   }
+
+  // Lab mode is iOS-only for now (Android lab mode is a later ticket).
+  override fun configureLab(sampleIntervalMs: Double?, metrics: ReadableArray?) = Unit
+
+  override fun labWindow(open: Boolean, maxMs: Double) = Unit
 
   override fun flushNow() {
     AnalyticsNativeSdk.flushNow(reactApplicationContext)

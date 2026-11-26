@@ -1,4 +1,4 @@
-// SPIKE 0.2: node analyze.mjs lab-raw.jsonl  -> interval, latency, clock offset stats
+// Test harness: node analyze.mjs lab-raw.jsonl  -> interval, latency, clock offset, monotonicity, CPU delta stats
 import fs from 'node:fs';
 const rows = fs.readFileSync(process.argv[2], 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 const q = (a, p) => { const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; };
@@ -32,3 +32,12 @@ console.log('newest-sample-in-batch latency', sum(bl), 'batch size', sum(rows.fi
 const gaps = rows.filter((r) => r.samples?.length).map((r) => r.recv); const gd = gaps.slice(1).map((v, i) => v - gaps[i]);
 console.log('batch arrival gap ms', sum(gd));
 console.log('bytes/batch', sum(rows.map((r) => r.bytes)));
+// monotonic stamps + cumulative CPU / memory
+const seqs = smp.map((s) => s.seq); console.log('seq gaps', seqs.slice(1).filter((v, i) => v !== seqs[i] + 1).length, 'tm non-monotonic', d.filter((v) => v <= 0).length);
+const cpu = smp.filter((s) => s.cpuMs != null); const cd = cpu.slice(1).map((s, i) => s.cpuMs - cpu[i].cpuMs);
+console.log('cpuMs cumulative: decreases', cd.filter((v) => v < 0).length, 'total', f((cpu.at(-1)?.cpuMs ?? 0) - (cpu[0]?.cpuMs ?? 0)), 'ms over', f(((cpu.at(-1)?.tm ?? 0) - (cpu[0]?.tm ?? 0)) / 1000), 's');
+const mem = smp.filter((s) => s.memBytes != null).map((s) => s.memBytes / 1048576); if (mem.length) console.log('memBytes MiB', sum(mem));
+// windows: gaps in batch arrival longer than 1 s are held windows
+const arr = rows.filter((r) => r.samples?.length); const held = arr.filter((r) => r.samples.length > 12).map((r) => r.samples.length);
+console.log('big batches (held windows flushed)', held.length, held.join(','));
+console.log('clock best-of-10 reports', rows.filter((r) => r.clock).length);

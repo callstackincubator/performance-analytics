@@ -1,12 +1,15 @@
-// SPIKE 0.2 (throwaway): host sink + clock-ping endpoint. Usage: node lab-sink.mjs [port] [outfile.jsonl]
+// Test harness (NOT the CLI sink; that is ticket 2.2). Implements the SDK lab protocol:
+//   POST /lab/samples  (JSON batch, no gzip)   POST /lab/ping -> {th, hold?}
+// Control: GET /lab/hold?ms=5000 arms a one-shot measurement window, delivered in the next ping reply.
+// Usage: node lab-sink.mjs [port] [outfile.jsonl]
 import http from 'node:http';
 import zlib from 'node:zlib';
 import fs from 'node:fs';
 const port = Number(process.argv[2] ?? 7777);
 const out = fs.createWriteStream(process.argv[3] ?? 'lab-raw.jsonl');
 const hostNow = () => performance.timeOrigin + performance.now(); // epoch ms, sub-ms
-const cfg = {}; // pushed to the device in every ping reply: /lab/set?batch=100&base=http://x:7777
-const stats = { batches: 0, samples: 0, sessions: 0 };
+let pendingHold = 0; // one-shot, consumed by the next ping reply
+const stats = { batches: 0, samples: 0 };
 
 http.createServer((req, res) => {
   const chunks = [];
@@ -17,7 +20,9 @@ http.createServer((req, res) => {
     if (req.headers['content-encoding'] === 'gzip') body = zlib.gunzipSync(body);
     if (req.url.startsWith('/lab/ping')) {
       res.writeHead(200, { 'content-type': 'application/json' });
-      return res.end(JSON.stringify({ th: hostNow(), ...cfg })); // host stamp taken as close to send as possible
+      const reply = { th: hostNow() }; // host stamp taken as close to send as possible
+      if (pendingHold) { reply.hold = pendingHold; pendingHold = 0; }
+      return res.end(JSON.stringify(reply));
     }
     if (req.url.startsWith('/lab/samples')) {
       stats.batches++;
@@ -27,14 +32,7 @@ http.createServer((req, res) => {
       res.writeHead(204);
       return res.end();
     }
-    if (req.url.startsWith('/api/v1/sessions')) { // what the stock SDK POSTs
-      stats.sessions++;
-      const j = JSON.parse(body.toString());
-      console.log(`[stock] POST sessions bytes=${body.length} samples=${j.samples?.length}`);
-      res.writeHead(200, { 'content-type': 'application/json' });
-      return res.end('{"ok":true}');
-    }
-    if (req.url.startsWith('/lab/set')) { const u = new URL(req.url, 'http://x'); for (const [k, v] of u.searchParams) cfg[k] = k === 'batch' ? Number(v) : v; res.writeHead(200); return res.end(JSON.stringify(cfg)); }
+    if (req.url.startsWith('/lab/hold')) { pendingHold = Number(new URL(req.url, 'http://x').searchParams.get('ms') ?? 0); res.writeHead(200); return res.end(String(pendingHold)); }
     if (req.url.startsWith('/lab/stats')) { res.writeHead(200); return res.end(JSON.stringify(stats)); }
     res.writeHead(404); res.end();
   });

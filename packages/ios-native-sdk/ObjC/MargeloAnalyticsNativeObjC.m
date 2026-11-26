@@ -116,6 +116,21 @@
       enableTouchTracking:YES];
 }
 
+- (void)configureLabWithSampleIntervalMs:(NSNumber *)sampleIntervalMs metrics:(NSArray<NSString *> *)metrics
+{
+  [[MargeloAnalyticsNative shared] configureLabWithSampleIntervalMs:sampleIntervalMs metrics:metrics];
+}
+
+- (void)labHoldFlushWithMaxMs:(double)maxMs
+{
+  [[MargeloAnalyticsNative shared] labHoldFlushWithMaxMs:maxMs];
+}
+
+- (void)labReleaseFlush
+{
+  [[MargeloAnalyticsNative shared] labReleaseFlush];
+}
+
 - (void)observeFirstContentfulPaintInView:(UIView *)view source:(NSString *)source
 {
   [[MargeloAnalyticsNative shared] observeFirstContentfulPaintInView:view source:source];

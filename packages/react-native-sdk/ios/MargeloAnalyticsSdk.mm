@@ -332,6 +332,24 @@ enableTouchTracking:(BOOL)enableTouchTracking
 #endif
 }
 
+- (void)configureLab:(NSNumber *)sampleIntervalMs metrics:(NSArray<NSString *> *)metrics
+{
+#if HAS_ANALYTICS_NATIVE
+  [[MargeloAnalyticsNativeObjC shared] configureLabWithSampleIntervalMs:sampleIntervalMs metrics:metrics];
+#endif
+}
+
+- (void)labWindow:(BOOL)open maxMs:(double)maxMs
+{
+#if HAS_ANALYTICS_NATIVE
+  if (open) {
+    [[MargeloAnalyticsNativeObjC shared] labHoldFlushWithMaxMs:maxMs];
+  } else {
+    [[MargeloAnalyticsNativeObjC shared] labReleaseFlush];
+  }
+#endif
+}
+
 - (void)flushNow
 {
 #if HAS_ANALYTICS_NATIVE

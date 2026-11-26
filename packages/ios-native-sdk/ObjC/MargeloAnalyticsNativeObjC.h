@@ -35,6 +35,13 @@ NS_ASSUME_NONNULL_BEGIN
          sampleIntervalMs:(double)sampleIntervalMs
  enableBackgroundSampling:(BOOL)enableBackgroundSampling;
 
+/// Lab mode only: honored when the build has the PERFKIT_LAB flag and a lab host was supplied. Call before setup.
+- (void)configureLabWithSampleIntervalMs:(NSNumber * _Nullable)sampleIntervalMs metrics:(NSArray<NSString *> * _Nullable)metrics;
+/// Lab mode only: open a measurement window (no network I/O until released or maxMs elapses).
+- (void)labHoldFlushWithMaxMs:(double)maxMs;
+/// Lab mode only: close the window; buffered samples are flushed and the clock is re-synced.
+- (void)labReleaseFlush;
+
 - (void)observeFirstContentfulPaintInView:(UIView *)view source:(NSString *)source;
 
 @property(nonatomic, readonly) NSDictionary<NSString *, id> *startupMarks;

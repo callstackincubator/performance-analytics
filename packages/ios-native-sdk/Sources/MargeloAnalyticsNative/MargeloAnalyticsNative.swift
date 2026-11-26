@@ -34,6 +34,21 @@ public final class MargeloAnalyticsNative: NSObject {
     setup(host: host, apiKey: apiKey, sampleIntervalMs: sampleIntervalMs, enableBackgroundSampling: enableBackgroundSampling, autoInjectFCP: true, enableTouchTracking: true)
   }
 
+  @objc(configureLabWithSampleIntervalMs:metrics:)
+  public func configureLab(sampleIntervalMs: NSNumber?, metrics: [String]?) {
+    AnalyticsSDK.shared.configureLab(sampleIntervalMs: sampleIntervalMs?.doubleValue, metrics: metrics)
+  }
+
+  @objc(labHoldFlushWithMaxMs:)
+  public func labHoldFlush(maxMs: Double) {
+    AnalyticsSDK.shared.labHoldFlush(maxMs: maxMs)
+  }
+
+  @objc(labReleaseFlush)
+  public func labReleaseFlush() {
+    AnalyticsSDK.shared.labReleaseFlush()
+  }
+
   @objc(observeFirstContentfulPaintInView:source:)
   public func observeFirstContentfulPaint(in view: UIView, source: String) {
     AnalyticsSDK.shared.observeFirstContentfulPaint(in: view, source: source)

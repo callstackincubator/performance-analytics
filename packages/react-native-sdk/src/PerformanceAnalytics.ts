@@ -27,6 +27,13 @@ export const PerformanceAnalytics = {
     const autoInjectFCP = config.autoInjectFCP ?? true;
     const enableTouchTracking = config.enableTouchTracking ?? true;
 
+    if (config.lab) {
+      MargeloAnalyticsSdk.configureLab(
+        config.lab.sampleIntervalMs ?? null,
+        config.lab.metrics ?? null
+      );
+    }
+
     MargeloAnalyticsSdk.setup(
       hostUrl,
       apiKey,
@@ -45,6 +52,20 @@ export const PerformanceAnalytics = {
   /** Persist current samples and upload completed sessions; the active session stays local. */
   flushNow(): void {
     MargeloAnalyticsSdk.flushNow();
+  },
+
+  /**
+   * Lab mode only (no-op otherwise): a measurement window keeps the lab sampler running but suspends all lab
+   * network traffic, so the observer does not perturb what it measures. `open(maxMs)` buffers in memory until
+   * `close()` or `maxMs` (capped at 60 s) elapses; closing flushes the buffer and re-syncs the clock.
+   */
+  lab: {
+    open(maxMs = 30_000): void {
+      MargeloAnalyticsSdk.labWindow(true, maxMs);
+    },
+    close(): void {
+      MargeloAnalyticsSdk.labWindow(false, 0);
+    },
   },
 
   /** Read the current and pending session files for debugging. */

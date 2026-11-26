@@ -1,0 +1,102 @@
+import XCTest
+@testable import MargeloAnalyticsNative
+
+/// Both gates. Run twice: plain, and with `PERFKIT_LAB=1` (compiles the flag in). `testCompiledInMatchesBuild`
+/// pins which build flavour the run is.
+final class LabModeTests: XCTestCase {
+  private let host = "http://192.168.1.5:7777"
+  private var warnings: [String] = []
+
+  private func resolve(
+    compiledIn: Bool, args: [String] = [], env: [String: String] = [:],
+    plist: [String: Any] = [:], overrides: LabOverrides? = nil
+  ) -> LabModeConfig? {
+    LabMode.resolve(compiledIn: compiledIn, arguments: args, environment: env, infoPlist: plist,
+                    overrides: overrides, warn: { self.warnings.append($0) })
+  }
+
+  func testCompiledInMatchesBuild() {
+    let flagged = ProcessInfo.processInfo.environment["PERFKIT_LAB"] == "1"
+    XCTAssertEqual(LabMode.compiledIn, flagged)
+  }
+
+  // MARK: Without the flag: exactly as before
+
+  func testNoFlagNeverEnablesLabEvenWithHost() {
+    XCTAssertNil(resolve(compiledIn: false, env: [LabMode.hostKey: host]))
+    XCTAssertNil(resolve(compiledIn: false, args: ["-PERFKIT_LAB_HOST", host]))
+    XCTAssertNil(resolve(compiledIn: false, plist: [LabMode.plistHostKey: host]))
+    XCTAssertFalse(warnings.isEmpty, "requesting lab without the flag must warn")
+  }
+
+  func testNoFlagKeepsDefaultFloorAndNoSink() {
+    XCTAssertEqual(LabMode.clampSampleInterval(100, lab: nil), 1_000)
+    XCTAssertEqual(LabMode.clampSampleInterval(10_000, lab: nil), 10_000)
+    let ignored = resolve(compiledIn: false, env: [LabMode.hostKey: host],
+                          overrides: LabOverrides(sampleIntervalMs: 100, metrics: ["cpu"]))
+    XCTAssertNil(ignored)
+    XCTAssertEqual(LabMode.clampSampleInterval(100, lab: ignored), 1_000)
+  }
+
+  func testNoFlagNoHostIsSilent() {
+    XCTAssertNil(resolve(compiledIn: false))
+    XCTAssertTrue(warnings.isEmpty)
+  }
+
+  func testBuildWithoutFlagHasNoActiveSink() {
+    guard !LabMode.compiledIn else { return }
+    XCTAssertNil(LabMode.resolve(environment: [LabMode.hostKey: host], warn: { _ in }))
+    XCTAssertFalse(LabSink.shared.isActive)
+  }
+
+  // MARK: With the flag
+
+  func testFlagWithoutHostStaysOffAndWarns() {
+    XCTAssertNil(resolve(compiledIn: true))
+    XCTAssertEqual(warnings.count, 1)
+  }
+
+  func testHostSourcesAndPrecedence() {
+    XCTAssertEqual(resolve(compiledIn: true, env: [LabMode.hostKey: host])?.host.absoluteString, host)
+    XCTAssertEqual(resolve(compiledIn: true, plist: [LabMode.plistHostKey: host])?.host.absoluteString, host)
+    let cfg = resolve(compiledIn: true, args: ["-PERFKIT_LAB_HOST", "http://10.0.0.2:1"],
+                      env: [LabMode.hostKey: host], plist: [LabMode.plistHostKey: "http://x:2"])
+    XCTAssertEqual(cfg?.host.absoluteString, "http://10.0.0.2:1")
+  }
+
+  func testHostIsReducedToOriginAndValidated() {
+    XCTAssertEqual(resolve(compiledIn: true, env: [LabMode.hostKey: "http://u:p@h:7777/a?b=1#c"])?.host.absoluteString, "http://h:7777")
+    XCTAssertNil(resolve(compiledIn: true, env: [LabMode.hostKey: "ftp://h:1"]))
+    XCTAssertNil(resolve(compiledIn: true, env: [LabMode.hostKey: "not a url"]))
+  }
+
+  func testDefaultsAndFloor() {
+    let cfg = resolve(compiledIn: true, env: [LabMode.hostKey: host])
+    XCTAssertEqual(cfg?.sampleIntervalMs, 100)
+    XCTAssertEqual(cfg?.flushIntervalMs, 250)
+    XCTAssertEqual(cfg?.metrics, [.cpu, .memory])
+    XCTAssertEqual(LabMode.clampSampleInterval(10, lab: cfg), 100)
+    XCTAssertEqual(LabMode.clampSampleInterval(500, lab: cfg), 500)
+    let low = resolve(compiledIn: true, env: [LabMode.hostKey: host], overrides: LabOverrides(sampleIntervalMs: 5, metrics: nil))
+    XCTAssertEqual(low?.sampleIntervalMs, 100)
+  }
+
+  func testMetricSelection() {
+    let cfg = resolve(compiledIn: true, env: [LabMode.hostKey: host], overrides: LabOverrides(sampleIntervalMs: nil, metrics: ["memory", "bogus"]))
+    XCTAssertEqual(cfg?.metrics, [.memory])
+    let fromEnv = resolve(compiledIn: true, env: [LabMode.hostKey: host, LabMode.metricsKey: "cpu"])
+    XCTAssertEqual(fromEnv?.metrics, [.cpu])
+  }
+
+  // MARK: Collectors
+
+  func testCumulativeCPUIsMonotonic() {
+    guard let a = MetricsCollector.collectCumulativeCPUTimeMs() else { return XCTFail("no cpu") }
+    var x = 0.0
+    for i in 0..<2_000_000 { x += sin(Double(i)) }
+    XCTAssertNotEqual(x, 1)
+    guard let b = MetricsCollector.collectCumulativeCPUTimeMs() else { return XCTFail("no cpu") }
+    XCTAssertGreaterThan(b, a)
+    XCTAssertGreaterThan(MetricsCollector.collectPhysFootprintBytes() ?? 0, 0)
+  }
+}

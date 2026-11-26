@@ -15,4 +15,19 @@ export type AnalyticsConfig = {
   autoInjectFCP?: boolean;
   /** Record touch interactions automatically. @default true */
   enableTouchTracking?: boolean;
+  /**
+   * Local-only lab mode options for `perfkit-cli`. Honored only in builds compiled with the `PERFKIT_LAB`
+   * flag and given a lab host out-of-band (launch argument or env `PERFKIT_LAB_HOST`); otherwise ignored
+   * with a native warning. The lab host never goes in `host`. Lab mode needs no app code: it is switched on
+   * by the build, so this option only tunes it.
+   */
+  lab?: LabConfig;
+};
+
+/** Tunables for local-only lab mode. See {@linkcode AnalyticsConfig.lab}. */
+export type LabConfig = {
+  /** Lab sampling interval in ms; floor 100. @default 100 */
+  sampleIntervalMs?: number;
+  /** Metrics to stream. @default ['cpu', 'memory'] */
+  metrics?: Array<'cpu' | 'memory'>;
 };
