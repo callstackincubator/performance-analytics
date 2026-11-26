@@ -138,9 +138,10 @@ function hasDep(root: string, name: string): boolean {
 /** The Release build perf works out: Expo → `expo run:<platform>`, bare React Native → `react-native run-<platform>`. */
 export function defaultBuildArgv(platform: Platform, expo: boolean, target?: BuildTarget): string[] {
   const id = target?.platform === platform ? target.id : undefined;
-  // each tool's own way to name the device: Expo `--device <UDID>` (simulator or phone), run-ios `--udid`, run-android `--device <serial>`
+  // each tool's own way to name the device: Expo `--device <UDID>` (simulator or phone), run-ios `--udid` for a simulator but `--device`
+  // for a phone (RN CLI matches --udid against simulators only), run-android `--device <serial>`
   if (expo) return platform === 'ios' ? ['npx', 'expo', 'run:ios', '--configuration', 'Release', ...(id ? ['--device', id] : [])] : ['npx', 'expo', 'run:android', '--variant', 'release'];
-  return platform === 'ios' ? ['npx', 'react-native', 'run-ios', '--mode', 'Release', '--no-packager', ...(id ? ['--udid', id] : [])] : ['npx', 'react-native', 'run-android', '--mode', 'release', '--no-packager', ...(id ? ['--device', id] : [])];
+  return platform === 'ios' ? ['npx', 'react-native', 'run-ios', '--mode', 'Release', '--no-packager', ...(id ? [target?.kind === 'device' ? '--device' : '--udid', id] : [])] : ['npx', 'react-native', 'run-android', '--mode', 'release', '--no-packager', ...(id ? ['--device', id] : [])];
 }
 
 /**
@@ -243,7 +244,7 @@ export function contractEnv(): Record<string, string> {
 
 /** Env of an iOS perf build: the SDK's lab-mode compile flag, and the locale CocoaPods needs. */
 export function labBuildEnv(): Record<string, string> {
-  return { PERFKIT_LAB: '1', LANG: 'en_US.UTF-8' };
+  return { PERFKIT_LAB: '1', LANG: 'en_US.UTF-8', LC_ALL: 'en_US.UTF-8' }; // LC_ALL beats LANG, so a shell's LC_ALL=C would still break pod install
 }
 
 /**

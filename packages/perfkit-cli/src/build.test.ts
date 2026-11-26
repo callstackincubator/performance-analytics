@@ -236,3 +236,11 @@ test('Expo android: single-ABI Gradle flag only when the cli passes an ABI', () 
   assert.deepEqual(one.argv, ['./gradlew', 'installRelease', '--init-script', perfInitScript(), '-PreactNativeArchitectures=x86_64', '--info']);
   assert.ok(!resolveBuild({ platform: 'android', root: project({ 'package.json': BARE }), androidAbi: 'x86_64' }).argv.some((a) => a.startsWith('-Preact')));
 });
+
+test('bare React Native iOS: --udid for a simulator, --device for a physical phone (RN CLI matches --udid against simulators only)', () => {
+  const root = project({ 'package.json': BARE });
+  const argv = (kind: 'simulator' | 'device') => resolveBuild({ platform: 'ios', root, target: { platform: 'ios', kind, id: 'U-1', name: 'x' }, baseEnv: base }).argv;
+  assert.deepEqual(argv('simulator').slice(-2), ['--udid', 'U-1']);
+  assert.deepEqual(argv('device').slice(-2), ['--device', 'U-1']);
+  assert.ok(!argv('device').includes('--udid'));
+});
