@@ -137,7 +137,12 @@ if (cmd === 'doctor') {
     process.exit(0);
   }
   const reports = await Promise.all(picked.map((d) => doctorDevice(d)));
-  console.log(args.json ? JSON.stringify({ devices: reports }, null, 2) : reports.map(renderReport).join('\n\n'));
+  // iOS: the lab-mode checks (the project is the cwd's project root)
+  const { labChecks, renderLabChecks } = await import('./doctor-lab.ts');
+  const root = projectRoot();
+  const labs = await Promise.all(reports.map((r) => (r.kind === 'android' ? undefined : labChecks(root, r.kind))));
+  reports.forEach((r, i) => labs[i] && (r.lab = labs[i]));
+  console.log(args.json ? JSON.stringify({ devices: reports }, null, 2) : reports.map((r) => renderReport(r) + (r.lab ? renderLabChecks(r.lab) : '')).join('\n\n'));
   process.exit(0);
 }
 if (cmd === 'history') {

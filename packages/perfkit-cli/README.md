@@ -296,6 +296,8 @@ npx perfkit-cli build ios --verbose       # unrecognised args are appended to th
 
 **Real iPhone: signing.** iOS CPU and memory stream from the app to a sink on this Mac (perfkit-sdk lab mode), so no debugger and no `get-task-allow` entitlement is needed; the phone must reach the Mac over the network (Local Network allowed). To sign: Xcode > app target > Signing & Capabilities > "Automatically manage signing" and pick a Team (a free personal team works), then trust the profile on the phone (Settings > General > VPN & Device Management). The agent-device UI runner is signed separately: see "Real iPhone: the UI runner" below. Enable `sudo DevToolsSecurity -enable`. The phone must be unlocked, on the same Wi-Fi as the Mac, with Developer Mode on. There is no build type: perf builds are always Release, so a perf run never measures a Debug binary.
 
+**Doctor.** `perfkit-cli doctor [--device <id|name>]` also runs the lab checks on iOS: the SDK is installed with lab mode, the build carries the `PERFKIT_LAB` flag (from `perfkit-cli build ios`), and a sink answers on this Mac's network address. Whether the phone itself reaches it is only proven during a run.
+
 **Real iPhone: the UI runner.** e2e drives the phone through agent-device's XCUITest runner, an app it builds and installs on the iPhone. iOS only installs an app signed by a team that owns its bundle id, and agent-device's default (`com.callstack.agentdevice.runner`) belongs to Callstack's team, so the runner has to be signed with yours. Simulators don't check signing and need none of this. When the configured iOS device is a connected iPhone, `perfkit-cli run` sets the two variables below for the e2e run, unless you set them yourself:
 
 | Variable | When unset, perfkit-cli uses |
