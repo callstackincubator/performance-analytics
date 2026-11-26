@@ -20,7 +20,7 @@ import {
 } from './report.ts';
 import { clearAndLaunchApp, contractApp as withContract, launchApp, type LaunchDevice } from './launch.ts';
 import { collected } from './collect.ts';
-import { getDefaultEnvironment, mergeEnvironment, type EnvironmentConfig } from './environment.ts';
+import { getDefaultEnvironment, mergeEnvironment, type EnvironmentConfig, type EnvironmentInput } from './environment.ts';
 import { runInEnvironment, type EnvironmentOutcome } from './environment-run.ts';
 import { environmentRecord, type DeviceMeta } from './device-meta.ts';
 import { readDeviceEnd, readDeviceStart } from './device-meta-probe.ts';
@@ -122,6 +122,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
   // deprecated options object: overrides the scopes for this one test
   Object.assign(r.mocks, options.data);
   Object.assign(r.budgets, options.budgets);
+  for (const pl of Object.values(r.byPlatform)) Object.assign(pl.budgets, options.budgets);
   if (options.iterations) r.iterations = options.iterations;
   if (options.timeout !== undefined) r.timeout = options.timeout;
   const fullTitle = r.title;
@@ -302,7 +303,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
         }
         for (const rec of records) if (rec.phase === 'measured') samples.push(rec.metrics);
         measureRec.aggregate = aggregate(samples);
-        measureRec.budgets = checkBudgets(measureRec.aggregate, { ...r.budgets, ...spec.budgets });
+        measureRec.budgets = checkBudgets(measureRec.aggregate, { ...(target ? r.byPlatform[target.platform].budgets : r.budgets), ...spec.budgets });
         for (const b of measureRec.budgets) {
           if (b.skipped) console.warn(`perf: measure('${name}') budget ${b.metric}.${b.stat} skipped: ${b.skipped}`);
           // with several runs the budgets gate the cross-run aggregate (checked after the last run); a single run's are informational
@@ -322,7 +323,8 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
 
       try {
         // device environment (perf.environment / perfReporter defaults): applied before the app opens (install: clear-data must precede launch), restored after, even on failure
-        const envCfg = mergeEnvironment(getDefaultEnvironment(), r.environment);
+        const effective = target ? r.byPlatform[target.platform] : r; // per-platform budgets/environment (perf.platform) resolve against the active target
+        const envCfg = mergeEnvironment(getDefaultEnvironment(), effective.environment);
         const envAppId = pinnedAppOf(device) ?? pinnedAppOf(app) ?? (target ? configuredBundleId(root, target.platform) : undefined);
         try {
           await runInEnvironment(envCfg, target ? { platform: target.platform, kind: target.kind, id: target.id, appId: envAppId } : undefined, root, async () => {
@@ -447,7 +449,9 @@ type Perf = {
   /** Device these tests must run on (name or id, exact match), taking precedence over `mobile({ device })` in e2e.config.ts; unset falls back to the config. The test fails if it runs on another device, and the report records the device that ran. An inner scope replaces an outer one. */
   device(name: string): void;
   /** Device environment for the tests in this scope: applied before each test's runs, restored after. Overrides `perfReporter({ environment })` key by key. */
-  environment(config: EnvironmentConfig): void;
+  environment(config: EnvironmentInput): void;
+  /** Applies the `perf.budget` / `perf.environment` calls in `body` to one platform's runs only, e.g. `perf.platform('ios', () => perf.budget('fullDisplay', { p50: 1200 }))` (Android reports n/a for display metrics). They win over the same scope's platform-independent calls. In `perf.environment` any option can also be per platform: `{ install: { ios: 'keep', android: 'clear-data' } }`. The body must be synchronous. */
+  platform(platform: 'ios' | 'android', body: () => void): void;
 };
 
 /**
@@ -482,7 +486,10 @@ export const perf: Perf = Object.assign(register, {
   device(name: string): void {
     scopes.device(name, callerFile());
   },
-  environment(config: EnvironmentConfig): void {
+  environment(config: EnvironmentInput): void {
     scopes.environment(config, callerFile());
+  },
+  platform(platform: 'ios' | 'android', body: () => void): void {
+    scopes.platform(platform, body, callerFile());
   },
 }) as Perf;

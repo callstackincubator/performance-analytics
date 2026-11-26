@@ -6,7 +6,7 @@ export type { DisplaySpec } from './core/metrics/lab/display.ts';
 export type { MeasureRecord } from './report.ts';
 export { mock } from './mock.ts';
 export type { MockSpec, GenerateOptions, DescribeOptions } from './mock.ts';
-export type { EnvironmentConfig, Enforce } from './environment.ts';
+export type { EnvironmentConfig, EnvironmentInput, Enforce } from './environment.ts';
 export { perfReporter } from './reporter.ts';
 export { defineConfig, BUILD_ENV } from './build.ts';
 export type { PerfConfig, BuildEntry, BuildCommand } from './build.ts';

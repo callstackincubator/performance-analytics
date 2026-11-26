@@ -6,15 +6,17 @@ perf.mock('GET /posts', mock.generate('Post', { items: 100, seed: 42 })); // typ
 perf.iterations({ warmup: 2, measured: 10 });
 perf.runs(2); // two fresh app launches, pooled into one report (`perfkit-cli run --runs n` overrides)
 perf.timeout(10 * 60_000); // ms, whole test
-// install: 'clear-data' reinstalls the app, which on a physical iPhone resets the developer-profile trust every run. On iOS devices run with
-// PERFKIT_INSTALL=keep (keeps the installed build); Android keeps the default clear-data.
-const install = (process.env.PERFKIT_INSTALL ?? 'clear-data') as 'keep' | 'clear-data' | 'fresh';
-perf.environment({ network: 'online', screen: 'awake', install });
+// install: 'clear-data' reinstalls the app, which on a physical iPhone resets the developer-profile trust every run, so iOS keeps the installed
+// build; Android clears its data. Any option can be per platform like this.
+perf.environment({ network: 'online', screen: 'awake', install: { ios: 'keep', android: 'clear-data' } });
 // Display times come from the app: PostsScreen reports performance.measure('posts.fcp') when its first frame (the spinner) is drawn and
 // performance.measure('posts.lcp') when the posts are. Each runs from the SDK's route-change mark at the tap (see perf.display in the README).
 perf.display({ initial: 'posts.fcp', full: 'posts.lcp' });
-perf.budget('initialDisplay', { p50: 600, p95: 1000 }); // ms, iOS (Android has no display events yet: skipped with a warning)
-perf.budget('fullDisplay', { p50: 1200, p95: 2000 }); // ms, iOS
+// Display events exist on iOS only (Android reports n/a), so these budgets are iOS-only; perf.platform scopes budget/environment calls per platform
+perf.platform('ios', () => {
+  perf.budget('initialDisplay', { p50: 600, p95: 1000 }); // ms
+  perf.budget('fullDisplay', { p50: 1200, p95: 2000 }); // ms
+});
 perf.budget('cpu', { p50: 50, p95: 70 }); // %
 perf.budget('memory', { p50: 90, p95: 100 }); // MB, ~baseline + 15% (Android anon RSS 79/87, iOS phys_footprint 65/74)
 perf.budget('fps', { p50: 35, p95: 25 }); // floor: median >= 35, slowest 5% >= 25 (iPhone 17 Pro Max: median swings ~38-60 between runs). Physical device only, skipped with a warning elsewhere

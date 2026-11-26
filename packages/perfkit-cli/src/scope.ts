@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { METRIC_KEYS, type Budgets, type MetricKey } from './metrics.ts';
 import type { MockSpec } from './mock.ts';
 import { parseRoute } from './native/route.ts';
-import { mergeEnvironment, validateEnvironment, type EnvironmentConfig } from './environment.ts';
+import { mergeEnvironment, splitEnvironment, type EnvironmentConfig, type EnvironmentInput, type EnvPlatform } from './environment.ts';
 import type { DisplaySpec } from './core/metrics/lab/display.ts';
 
 /**
@@ -32,7 +32,12 @@ export type ScopeConfig = {
   device?: string;
   /** `perf.environment()`; merged key by key over the reporter's defaults in perf(). */
   environment?: EnvironmentConfig;
+  /** `perf.platform(p, …)` and per-platform `perf.environment` values: what only that platform's runs add on top of this scope. */
+  platforms?: Partial<Record<EnvPlatform, PlatformConfig>>;
 };
+
+/** What can differ per platform: budgets and the environment. */
+export type PlatformConfig = { budgets: Budgets; environment?: EnvironmentConfig };
 
 /** A test's resolved config plus its identity. */
 export type Resolved = ScopeConfig & {
@@ -40,9 +45,12 @@ export type Resolved = ScopeConfig & {
   title: string;
   /** The test's own title (what e2e registers inside its own `describe`). */
   leaf: string;
+  /** Effective budgets and environment per platform: the chain's platform-independent values with its `perf.platform` values layered in scope order (inner wins). perf() picks the active target's. */
+  byPlatform: Record<EnvPlatform, PlatformConfig>;
 };
 
 const emptyScope = (): ScopeConfig => ({ mocks: {}, budgets: {} });
+const emptyPlatform = (): PlatformConfig => ({ budgets: {} });
 
 /** Frames inside these files are the framework itself; the first frame outside them is the contract file. */
 const OWN = /[\\/](perf|scope)\.(ts|js|mjs)$/;
@@ -68,7 +76,7 @@ export function callerFile(stack = new Error().stack ?? ''): string {
 
 export class Scopes {
   private roots = new Map<string, ScopeConfig>();
-  private stack: { title: string; config: ScopeConfig }[] = [];
+  private stack: { title: string; config: ScopeConfig; platform?: EnvPlatform }[] = [];
   private running = 0;
 
   /** Test hook: forget everything. */
@@ -97,7 +105,9 @@ export class Scopes {
     return this.stack.length ? this.stack[this.stack.length - 1].config : this.root(file);
   }
 
-  private guard(fn: string): void {
+  private guard(fn: string, perPlatform = false): void {
+    const top = this.stack[this.stack.length - 1];
+    if (top?.platform && !perPlatform) throw new Error(`${fn}() inside perf.platform('${top.platform}', …): only perf.budget and perf.environment can differ per platform`);
     if (this.running > 0) {
       throw new Error(
         `${fn}() was called while a perf test is running. Config calls (perf.mock, perf.iterations, perf.runs, perf.budget, perf.display, perf.timeout, perf.device, perf.environment) are scoped: ` +
@@ -127,7 +137,7 @@ export class Scopes {
   }
 
   budget(metric: MetricKey, limits: BudgetLimits, file: string): void {
-    this.guard('perf.budget');
+    this.guard('perf.budget', true);
     if (!(METRIC_KEYS as readonly string[]).includes(metric)) throw new Error(`perf.budget('${metric}'): metric must be one of ${METRIC_KEYS.join(', ')}`);
     const keys = Object.keys(limits ?? {});
     if (!keys.length || keys.some((k) => (k !== 'p50' && k !== 'p95') || typeof (limits as Record<string, unknown>)[k] !== 'number')) {
@@ -159,10 +169,40 @@ export class Scopes {
     this.current(file).device = name.trim();
   }
 
-  environment(cfg: EnvironmentConfig, file: string): void {
-    this.guard('perf.environment');
+  environment(cfg: EnvironmentInput, file: string): void {
+    this.guard('perf.environment', true);
+    const { base, platforms } = splitEnvironment(cfg);
     const c = this.current(file);
-    c.environment = mergeEnvironment(c.environment, validateEnvironment(cfg));
+    c.environment = mergeEnvironment(c.environment, base);
+    const inside = this.stack[this.stack.length - 1]?.platform;
+    for (const [pl, env] of Object.entries(platforms) as [EnvPlatform, EnvironmentConfig][]) {
+      if (inside && inside !== pl) throw new Error(`perf.environment: a '${pl}' value inside perf.platform('${inside}', …)`);
+      const cur = (c.platforms ??= {});
+      cur[pl] = { ...emptyPlatform(), ...cur[pl], environment: mergeEnvironment(cur[pl]?.environment, env) };
+    }
+  }
+
+  /**
+   * Runs `body` for one platform only: `perf.budget` and `perf.environment` calls inside apply to that platform's runs
+   * and win over the platform-independent ones of the same scope. The body must be synchronous.
+   */
+  platform(platform: EnvPlatform, body: () => void, file: string): void {
+    if (this.stack.some((s) => s.platform)) throw new Error('perf.platform cannot be nested');
+    this.guard('perf.platform');
+    if (platform !== 'ios' && platform !== 'android') throw new Error(`perf.platform(platform, body): platform is 'ios' or 'android', got ${JSON.stringify(platform)}`);
+    const parent = this.current(file);
+    this.stack.push({ title: '', config: emptyScope(), platform });
+    let inner: ScopeConfig;
+    try {
+      const r = body() as unknown;
+      if (r && typeof (r as Promise<unknown>).then === 'function') throw new Error(`perf.platform('${platform}'): the body must be synchronous (registration happens while the file loads); don't make it async`);
+    } finally {
+      inner = this.stack.pop()!.config;
+    }
+    const cur = (parent.platforms ??= {});
+    const into = (cur[platform] ??= emptyPlatform());
+    Object.assign(into.budgets, inner.budgets);
+    into.environment = mergeEnvironment(into.environment, inner.environment, inner.platforms?.[platform]?.environment);
   }
 
   /** Runs `body` inside a new scope. The body must be synchronous (like e2e's `describe`). */
@@ -181,12 +221,12 @@ export class Scopes {
 
   /** Titles of the enclosing describes, outermost first. */
   path(): string[] {
-    return this.stack.map((s) => s.title);
+    return this.stack.filter((s) => !s.platform).map((s) => s.title);
   }
 
   /** Merges root → describes: mocks per route, budgets per metric, iterations/timeout replaced; inner wins. */
   resolve(file: string, title: string): Resolved {
-    const out: Resolved = { ...emptyScope(), title: [...this.path(), title].join(' › '), leaf: title };
+    const out: Resolved = { ...emptyScope(), title: [...this.path(), title].join(' › '), leaf: title, byPlatform: { ios: emptyPlatform(), android: emptyPlatform() } };
     for (const s of [this.root(file), ...this.stack.map((x) => x.config)]) {
       Object.assign(out.mocks, s.mocks);
       Object.assign(out.budgets, s.budgets);
@@ -196,6 +236,12 @@ export class Scopes {
       if (s.timeout !== undefined) out.timeout = s.timeout;
       if (s.device !== undefined) out.device = s.device;
       if (s.environment) out.environment = mergeEnvironment(out.environment, s.environment);
+      // each scope's platform-independent values reach both platforms, then its platform's own on top (inner scopes still win)
+      for (const pl of ['ios', 'android'] as const) {
+        const eff = out.byPlatform[pl];
+        Object.assign(eff.budgets, s.budgets, s.platforms?.[pl]?.budgets);
+        eff.environment = mergeEnvironment(eff.environment, s.environment, s.platforms?.[pl]?.environment);
+      }
     }
     return out;
   }
