@@ -7,16 +7,19 @@ import {
 import { useFonts } from 'expo-font';
 import {
   Stack,
+  useRouter,
   useNavigationContainerRef,
   useRootNavigationState,
 } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
+import { Pressable, Text } from 'react-native';
 import 'react-native-reanimated';
 import {
   PerformanceAnalytics,
 } from 'margelo-analytics-sdk';
 
+import '@/src/posts/mocking'; // perf builds only: answers requests from the generated mocks
 import { navigationIntegration } from '@/integrations/navigation';
 import { useColorScheme } from '@/components/useColorScheme';
 
@@ -29,6 +32,7 @@ if (!globalWithAnalyticsInit.__margeloExpoExampleInitialized) {
     host: process.env.EXPO_PUBLIC_PERFKIT_HOST!,
     apiKey: process.env.EXPO_PUBLIC_PERFKIT_API_KEY!,
     enableBackgroundSampling: false,
+    autoInjectFCP: true,
   });
   globalWithAnalyticsInit.__margeloExpoExampleInitialized = true;
 }
@@ -82,12 +86,25 @@ export default function RootLayout() {
 
 function RootLayoutNav() {
   const colorScheme = useColorScheme();
+  const router = useRouter();
 
   return (
     <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
       <Stack screenListeners={navigationIntegration.screenListeners}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
+        <Stack.Screen
+          name="posts"
+          options={{
+            title: 'Posts',
+            // A real testID makes `screen.getByTestId('back').tap()` reliable (the edge swipe is not on a physical phone).
+            headerLeft: () => (
+              <Pressable testID="back" accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={12}>
+                <Text style={{ fontSize: 17, color: '#007AFF' }}>‹ Back</Text>
+              </Pressable>
+            ),
+          }}
+        />
       </Stack>
     </ThemeProvider>
   );

@@ -45,6 +45,7 @@ export default function TabOneScreen() {
         }}
       />
       <Button title="Open Modal" onPress={() => router.push('/modal')} />
+      <Button testID="go-to-posts" title="Go To Posts" onPress={() => router.push('/posts')} />
       <Button title="Open Tab Two" onPress={() => router.push('/two')} />
       <Button
         title="Flush Now"

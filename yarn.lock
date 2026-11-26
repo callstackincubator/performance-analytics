@@ -10712,11 +10712,15 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "margelo-analytics-sdk-example-expo@workspace:apps/example-expo"
   dependencies:
+    "@ai-sdk/openai": "npm:^4.0.0"
     "@babel/core": "npm:^7.29.7"
+    "@e2e-dev/mobile": "npm:0.12.7"
     "@expo/vector-icons": "npm:^15.0.2"
     "@react-native/metro-config": "npm:0.88.1"
     "@react-navigation/native": "npm:^7.1.8"
     "@types/react": "npm:^19.3.0"
+    ai: "npm:^7.0.0"
+    e2e: "npm:0.23.1"
     expo: "npm:~58.0.23"
     expo-constants: "npm:~58.0.15"
     expo-dev-client: "npm:~58.0.18"
@@ -10727,6 +10731,7 @@ __metadata:
     expo-status-bar: "npm:~58.0.4"
     expo-web-browser: "npm:~58.0.7"
     margelo-analytics-sdk: "workspace:*"
+    perfkit-cli: "workspace:*"
     react: "npm:19.3.0"
     react-dom: "npm:19.3.0"
     react-native: "npm:0.88.1"
@@ -10740,6 +10745,7 @@ __metadata:
     react-native-worklets: "npm:0.13.0"
     react-test-renderer: "npm:19.3.0"
     typescript: "npm:^6.0.3"
+    zod: "npm:^4.1.8"
   languageName: unknown
   linkType: soft
 
