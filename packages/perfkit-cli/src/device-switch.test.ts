@@ -172,3 +172,14 @@ test('runByDevice removes derived configs a killed run left behind, and stops at
   assert.equal(ran.length, 1); // cancelled: iPhone 16 never runs
   assert.equal(status, 130);
 });
+
+test('runByDevice: perf.device given a phone UDID writes the phone name (e2e finds a phone by name only); a simulator UDID stays', async () => {
+  const phone = dev('ios', "Hur's iPhone", { kind: 'device', id: '00008150-0012' });
+  const sim = dev('ios', 'iPhone 17 Pro Max', { id: '6AE8-OTHER' });
+  const { deps, calls } = harness([phone, sim]);
+  await runByDevice([{ device: '00008150-0012', files: ['a.perf.ts'] }], deps);
+  assert.match(calls.configAtRun[0]!, /platform: 'ios', device: "Hur's iPhone"|device: ["']Hur(\\'|')s iPhone["']/);
+  const h2 = harness([phone, sim]);
+  await runByDevice([{ device: '6AE8-OTHER', files: ['a.perf.ts'] }], h2.deps);
+  assert.match(h2.calls.configAtRun[0]!, /device: '6AE8-OTHER'/);
+});
