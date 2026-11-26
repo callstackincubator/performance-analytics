@@ -1,6 +1,6 @@
 # Performance metrics architecture
 
-How perfkit-cli measures **CPU**, **memory** and **FPS**: what runs, when, which extra calls it makes, the constants involved, and the known limits. `initialDisplay` and `fullDisplay` are still generated (`fakeMetrics` in `packages/perfkit-cli/src/metrics.ts`) and are not covered here.
+How perfkit-cli measures **CPU**, **memory**, **FPS**, **initialDisplay** and **fullDisplay**: what runs, when, which extra calls it makes, the constants involved, and the known limits.
 
 Code lives in `packages/perfkit-cli/src/core/metrics/`, unless a path says otherwise. The prebuilt helpers live in `packages/perfkit-cli/native/`.
 
@@ -190,11 +190,19 @@ Total: about **1 percentage point** of a ~17% window (≈9 ms of CPU in ≈0.95 
 
 There are no outlier thresholds and no trimming.
 
+### initialDisplay and fullDisplay: lab events, `lab/display.ts`
+
+- The SDK adds an `events` array to the lab batches (protocol v2): `{ name, kind, tm, start?, dur?, detail? }` with `tm` on the same device clock as the samples. Native events: `app.launchStart` (process start, or first activation on a prewarmed launch) and `app.fcp`. JS events: a `PerformanceObserver` in the RN SDK forwards every `performance.mark` / `performance.measure` (lab builds only; entry times are `performance.now()`, the same monotonic clock as the native uptime).
+- Events are buffered in the sink with the samples and uploaded in the same batches, so a window has no extra I/O. `LabIngest.events()` places them on the host timeline with the same `ClockMap`.
+- `computeDisplay(events, t0, t1, spec)` picks the events whose host time is in `[t0 − 100 ms, t1 + 1.5 s]`, then subtracts device timestamps. Start: `app.launchStart` (cold), else the SDK's `app.navigation.route-change` mark (navigation), else the measure's own start. Host `t0` is not used as a start: it precedes the harness's tap dispatch, which is not app time, and mapping it adds the clock map's error.
+- `session.window(t0, t1, spec)` waits until a sample past `t1 + 1.5 s` has arrived (events ride the sample batches), then reads the events; no event gives `null`.
+
 ## Known limitations
 
 - **iOS sampling is 100 ms** (in-process, lab mode), so a window snaps to the bracketing samples within about 0.2 s.
 - **Memory differs by platform.** Android reports anonymous RSS and iOS reports `phys_footprint`, so the two are not comparable. Budget each platform separately.
 - **FPS** is reported on physical devices only, and it is device-wide.
+- **Display metrics are iOS only.** Android has no lab events yet and reports `n/a`. The route-change start needs the SDK's React Navigation integration; a custom navigator without it falls back to each measure's own duration.
 - **Frame-quiet is Android only.** A screen that keeps animating closes the window at the 3 s cap. The returned time can overshoot the real last frame by up to one poll.
 - **Observer cost** (above) is included in the numbers: about 1 pp of CPU and 2–3 MB of peak memory on an Android emulator, but about 48 ms of CPU per snapshot on an iPhone (12.8% vs 0.7% idle at 2.5 snapshots/s). The effect on frame timing is not measured.
 - **App restart inside a test:** the collector restarts with a new pid and epoch. A window that spans the restart gets CPU `null`, and its memory may come from the old process (not yet handled).

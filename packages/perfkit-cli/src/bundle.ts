@@ -4,7 +4,7 @@ import { GENERATED_DIR, loadMock } from './fixtures.ts';
 import type { ContractTest } from './manifest.ts';
 import { canonicalRoute } from './native/route.ts';
 import type { PerfBundle } from './native/contract.ts';
-import { sha } from './rng.ts';
+import { sha } from './hash.ts';
 
 /** Derived from the fixtures next to it, so it is gitignored (`perfkit-cli init` adds the line); `perfkit-cli build` rewrites it every time. */
 export const BUNDLE_FILE = `${GENERATED_DIR}/__bundle__.js`;

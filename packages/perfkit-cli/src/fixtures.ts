@@ -3,7 +3,7 @@ import { basename, join } from 'node:path';
 import type { MockSpec } from './mock.ts';
 import { askModel } from './model.ts';
 import { contractsContext, projectRoot, resolveTypeSource } from './project.ts';
-import { sha, seedOf } from './rng.ts';
+import { sha, seedOf } from './hash.ts';
 import { runInSandbox } from './sandbox.ts';
 import { validateAgainstType, validateConsistent } from './shape.ts';
 

@@ -98,7 +98,7 @@ export class LabSink {
       } catch {
         return { status: 400 };
       }
-      if (batch.v !== 1) return { status: 400, body: `unsupported lab protocol version ${String(batch.v)}` };
+      if (batch.v !== 1 && batch.v !== 2) return { status: 400, body: `unsupported lab protocol version ${String(batch.v)}` };
       this.ingest.push(batch, recv);
       if (typeof batch.drain === 'number' && batch.drain > this.drained) {
         this.drained = batch.drain;

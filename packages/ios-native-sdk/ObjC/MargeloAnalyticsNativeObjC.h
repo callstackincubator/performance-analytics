@@ -42,6 +42,11 @@ NS_ASSUME_NONNULL_BEGIN
 /// Lab mode only: close the window; buffered samples are flushed and the clock is re-synced.
 - (void)labReleaseFlush;
 
+/// Lab mode only (no-op otherwise): an app mark/measure (`kind` "mark" | "measure") to stream to the lab host. Times are performance.now() / uptime ms.
+- (void)labEventWithName:(NSString *)name kind:(NSString *)kind startMs:(double)startMs durationMs:(double)durationMs;
+/// True for a lab build that was given a lab host.
+@property(nonatomic, readonly) BOOL labEnabled;
+
 - (void)observeFirstContentfulPaintInView:(UIView *)view source:(NSString *)source;
 
 @property(nonatomic, readonly) NSDictionary<NSString *, id> *startupMarks;

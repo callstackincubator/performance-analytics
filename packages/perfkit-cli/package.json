@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "Agent-native performance contracts on top of the e2e runner (real CPU, memory and FPS; fake display timings).",
+  "description": "Agent-native performance contracts on top of the e2e runner (CPU, memory, FPS and display timings measured on the device).",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

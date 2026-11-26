@@ -5,7 +5,7 @@ import { basename } from 'node:path';
 import { loadMock, type ResolvedMock } from './fixtures.ts';
 import { checkManifest, mocksHash } from './manifest.ts';
 import type { MockSpec } from './mock.ts';
-import { aggregate, checkBudgets, fakeMetrics, FAKE_METRIC_KEYS, round, type Budgets, type Metrics } from './metrics.ts';
+import { aggregate, checkBudgets, round, type Budgets, type Metrics } from './metrics.ts';
 import { startMetrics, type MetricsSession } from './core/metrics/session.ts';
 import { projectRoot } from './project.ts';
 import {
@@ -30,6 +30,7 @@ import { remainingMs } from './core/wait.ts';
 import { callerFile, scopes, type BudgetLimits, type Iterations, type Route } from './scope.ts';
 import { breachOp, type MetricKey } from './metrics.ts';
 import { LabSink } from './core/metrics/lab/sink.ts';
+import type { DisplaySpec } from './core/metrics/lab/display.ts';
 import { labHostUrl, labSupportProblem, lanAddress } from './core/metrics/lab/support.ts';
 import { adbSerialForName, adbSerials, readTargetDevice, targetFromConfig } from './target.ts';
 
@@ -56,6 +57,8 @@ export type MeasureSpec = {
   reset: () => unknown | Promise<unknown>;
   /** Checked after every reset; also what lets e2e's replay cache record an `agent.act` reset. */
   ready?: Locator;
+  /** The app measures that end this measure's initial / full display; overrides `perf.display` for this measure. */
+  display?: DisplaySpec;
   iterations?: Iterations;
   budgets?: Budgets;
 };
@@ -189,7 +192,6 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
         launch: () => launchWithContract(fullTitle),
         clearAndLaunch: () => clearAndLaunchApp(device as LaunchDevice, launchTarget(), fullTitle, () => app.clearState()),
       });
-      const mockItems = resolved.reduce((n, m) => n + m.items, 0);
 
       const instrumented = instrument(agent, () => current);
       // real CPU/RAM (and FPS on a physical device); started once after app.open() so a marker never waits on a collector
@@ -201,6 +203,8 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
       const measure: Measure = async (name, spec) => {
         if (typeof spec.reset !== 'function') throw new Error(`measure('${name}'): reset is required (no hidden auto-reset)`);
         const it = spec.iterations ?? iterations;
+        // what the display times are read from; only the iOS lab stream carries events
+        const displaySpec: DisplaySpec = { ...r.display, ...spec.display };
         const records: IterationRecord[] = [];
         const phase = async (fn: (() => unknown) | null): Promise<PhaseRecord | null> => {
           if (!fn) return null;
@@ -230,6 +234,12 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
           rec.metrics.fps = real.fps == null ? null : round(real.fps, 1);
           rec.windowMs = Math.round(real.windowMs);
           rec.sampleCount = real.sampleCount;
+          if (real.display) {
+            rec.metrics.initialDisplay = real.display.initialDisplay == null ? null : round(real.display.initialDisplay, 1);
+            rec.metrics.fullDisplay = real.display.fullDisplay == null ? null : round(real.display.fullDisplay, 1);
+            if (real.display.start) rec.displayStart = real.display.start;
+            if (real.display.note) rec.displayNote = real.display.note;
+          }
           if (real.gap) rec.metricsGap = real.gap;
         };
 
@@ -249,14 +259,15 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
           const resetDoneAt = performance.now();
           const ready = run.pass && reset.pass ? await phase(spec.ready ? () => expect(spec.ready!).toBeVisible() : null) : null;
           // read later (after the loop); started now so its late-sample timeout runs while the next iteration proceeds
-          const windowPromise = metricsSession ? metricsSession.window(t0, t1Metrics) : undefined;
+          const windowPromise = metricsSession ? metricsSession.window(t0, t1Metrics, displaySpec) : undefined;
           windowPromise?.catch(() => {}); // never an unhandled rejection if the loop throws first
           // wait 2 (not measured): the later of (a) frames quiet (Android only; iOS returns at once) and (b) the runner's
           // transition budget since reset, so its sleep before the next `run`'s first tap falls here, not inside `run`.
           if (metricsSession) await metricsSession.settled(performance.now());
           if (run.pass) await sleepMs(remainingMs(resetDoneAt, transitionMs, performance.now()));
           const metrics: Metrics = {
-            ...fakeMetrics(name, n, mockItems),
+            initialDisplay: null,
+            fullDisplay: null,
             cpu: null,
             memory: null,
             fps: null,
@@ -375,7 +386,6 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
           error: state.error ?? (state.budgetFailures.length ? `budgets: ${state.budgetFailures.join('; ')}` : undefined),
           device: actualDevice,
           build,
-          fakeMetrics: [...FAKE_METRIC_KEYS],
           metricSources: metricsSession?.sources ?? [],
           fpsScope: 'device',
           fpsAvailable: metricsSession?.fpsAvailable ?? false,
@@ -428,7 +438,9 @@ type Perf = {
   iterations(iterations: Iterations): void;
   /** How many times each test in this scope runs end to end (default 1): every run is a fresh app launch with its own warmup + measured iterations. The report shows each run as its own table plus p50/p95 across runs (pooled and median-of-runs); budgets gate the pooled aggregate. `perfkit-cli run --runs n` overrides it. */
   runs(runs: number): void;
-  /** p50/p95 limit for one metric (ms for displays (FAKE), % of one core for cpu, peak MB for memory, mean display FPS for fps (a floor: actual must be >= limit, and p95 is the slowest-5% tail; physical device only, skipped with a warning elsewhere)). Per metric, an inner scope replaces an outer one. */
+  /** The app's own `performance.measure` (or mark) names whose end is the screen's initial / full display: `perf.display({ full: 'posts.lcp' })`. fullDisplay = the time from the start (cold launch: `app.launchStart`; in-app navigation: the SDK's route-change mark at the interaction) to the end of that measure; initialDisplay = the same to `initial`, which defaults to `app.fcp` on a cold launch. A missing event gives n/a. iOS only for now (Android reports n/a). The inner scope merges over the outer, per key. */
+  display(spec: DisplaySpec): void;
+  /** p50/p95 limit for one metric (ms for displays, % of one core for cpu, peak MB for memory, mean display FPS for fps (a floor: actual must be >= limit, and p95 is the slowest-5% tail; physical device only, skipped with a warning elsewhere)). Per metric, an inner scope replaces an outer one. */
   budget(metric: MetricKey, limits: BudgetLimits): void;
   /** Test timeout in ms (default 20 min). */
   timeout(ms: number): void;
@@ -460,6 +472,9 @@ export const perf: Perf = Object.assign(register, {
   },
   budget(metric: MetricKey, limits: BudgetLimits): void {
     scopes.budget(metric, limits, callerFile());
+  },
+  display(spec: DisplaySpec): void {
+    scopes.display(spec, callerFile());
   },
   timeout(ms: number): void {
     scopes.timeout(ms, callerFile());

@@ -2,7 +2,7 @@
 
 Agent-native performance contracts on top of the [`e2e`](https://www.npmjs.com/package/e2e) runner. A contract is an e2e test body wrapped in `perf()`: it reaches a starting point, then `measure()` repeats one interaction N times against mock API data that the app receives through an interceptor that exists only in a perf build.
 
-> **CPU, memory and FPS are measured on the device; `initialDisplay` and `fullDisplay` are still FAKE** (generated deterministically; reports label them per metric in `fakeMetrics`). Budgets, reports, mocks, the replay-cache columns and the reset/ready checks are real. Say which numbers are fake whenever you report them.
+> **CPU, memory and FPS are measured on the device; `initialDisplay` and `fullDisplay` are read from the app's own paint events (iOS, via perfkit-sdk lab mode; `n/a` on Android and wherever the app reports none).** Nothing in a report is generated.
 >
 > - **cpu**: % of one core (100 = one full core), the process's cumulative CPU-time counter delta over wall time, taken from the two samples that bracket the `run` window. Android: a `/proc` helper over adb. iOS: the app's own perfkit-sdk lab mode samples it in-process and streams to a sink perfkit-cli runs (build it with `perfkit-cli build ios`).
 > - **memory**: peak MB of the samples inside the window. Android: anonymous RSS (heap, native allocations, bitmaps; `/proc/<pid>/statm` resident minus shared), which leaves out file-backed pages the OS reclaims at will, so it reads lower than the RSS other tools show. iOS: `phys_footprint`. The two are not comparable across platforms.
@@ -133,7 +133,8 @@ The device and the build are **not** in the contract: the device is the e2e targ
 | `perf.mock(route, spec)` | route → `mock.generate(...)` / `mock.describe(...)`. Forms: `GET /users` (the `default` origin), `GET api:/users` (an alias from the app's `origins`), `GET https://cdn.example.com/feed` (literal origin); `:id` segments (`GET /users/:id`) match any one segment and serve one body. No query string. A request no mock serves follows `unmocked` (503 by default); see [docs/mock-interception.md](../../docs/mock-interception.md) |
 | `perf.iterations({ warmup, measured })` | default `{ warmup: 1, measured: 5 }`. Only measured iterations feed the percentiles |
 | `perf.runs(n)` | default `1`. Repeats the whole test `n` times, each a fresh app launch with its own warmup + measured iterations. The report shows every run as its own table plus p50/p95 across runs, **pooled** (all measured iterations) and **median of runs** (HTML has a toggle). Budgets gate the pooled aggregate. `perfkit-cli run --runs n` overrides it. Every `perfkit-cli run` writes a new `performance/reports/<test>-<timestamp>.json`; earlier ones are kept |
-| `perf.budget(metric, { p50?, p95? })` | `metric` is `initialDisplay`, `fullDisplay` (ms; FAKE), `cpu` (% of one core), `memory` (peak MB) or `fps` (mean display FPS, physical device only; skipped with a warning where unavailable). Exceeding a budget fails the test |
+| `perf.budget(metric, { p50?, p95? })` | `metric` is `initialDisplay`, `fullDisplay` (ms, iOS; skipped with a warning where there is no value), `cpu` (% of one core), `memory` (peak MB) or `fps` (mean display FPS, physical device only; skipped with a warning where unavailable). Exceeding a budget fails the test |
+| `perf.display({ initial?, full? })` | the names of the app's own `performance.measure` (or `performance.mark`) whose **end** is the screen's initial and full display, e.g. `perf.display({ full: 'posts.lcp' })`; inner scopes merge over outer ones per key. `fullDisplay` = time from the start to the end of `full`; `initialDisplay` = the same to `initial`, which defaults to the SDK's `app.fcp` on a cold launch (declare it to get one on navigation iterations). The start is `app.launchStart` on a cold launch, and on an in-app navigation the SDK's React Navigation route-change mark (stamped on the device at the interaction), see [Display metrics](#display-metrics-initialdisplay-fulldisplay). Missing event → `n/a`. `measure(name, { display })` overrides it for one measure. **iOS only** for now (Android reports `n/a`) |
 | `perf.timeout(ms)` | test timeout, default 20 minutes |
 | `perf.device(name)` | the device this test must run on (name, UDID or adb serial, exact match), overriding `mobile({ device })` in `e2e.config.ts`; see [Device](#device-e2econfigts) |
 | `perf.describe(title, body)` | a scope: calls inside apply to its tests only. The body is synchronous. Reports and `perfkit-cli mocks` show `describe › test` |
@@ -372,9 +373,27 @@ Fixture generators are JavaScript written by a model, so they run in a separate 
 
 **Residual risk:** Node has no network permission before v25, so on Node < 25 a hypothetical escape from the generator's `vm` context could still open sockets. Run `perfkit-cli mocks` on a machine and network you trust accordingly, and review `generator` in new fixtures before committing them.
 
+## Display metrics (initialDisplay, fullDisplay)
+
+Both are read from events the app reports, never generated. In a lab build (`perfkit-cli build ios`) the SDK streams these on the device clock, buffered during the window like CPU/RAM samples (no I/O inside it): `app.launchStart` and `app.fcp` (SDK-owned), `app.navigation.route-change` (the SDK's React Navigation integration, at the moment the route changes), and every `performance.mark` / `performance.measure` the app makes. The test names the ones that end a display:
+
+```ts
+perf.display({ initial: 'posts.fcp', full: 'posts.lcp' });
+```
+
+```tsx
+// in the screen: report each first draw with the SDK's MeasurementView
+<MeasurementView onFirstDrawnFinished={({ uptimeMs }) => performance.measure('posts.lcp', { start: openedAt, end: uptimeMs })} />
+```
+
+- **Cold launch** (the `run` restarts the app, so `app.launchStart` falls in the window): durations run from `app.launchStart`; `initialDisplay` defaults to `app.fcp`.
+- **In-app navigation**: durations run from the route-change mark inside the window. That mark is stamped on the device when the navigation starts, so it carries no clock error and excludes the harness's tap dispatch (the host's `t0` is taken before the tap is sent and the tap takes tens to hundreds of ms to arrive, which is not app time). Without that mark (no navigation integration), each measure reports its own duration.
+- Every duration is a difference of two device timestamps; the host clock map only decides which iteration an event belongs to (±10 ms slack before `t0`, 1.5 s grace after `t1` for the JS side to report the draw).
+- A declared event that never fired gives `n/a`, with a note in the report naming it. An app whose SDK predates lab events gets the same `n/a` plus a rebuild hint.
+
 ## Limitations
 
-- **`initialDisplay`/`fullDisplay` are FAKE**, and CPU/memory/FPS have the device and sampling limits at the top of this page. Real metrics need the app id (the e2e target's `app.bundleId`) and, on Android, a single adb device or a pinned serial.
+- **`initialDisplay`/`fullDisplay` are iOS only** (Android reports `n/a` and skips their budgets) and need the app to report the paint events (below). CPU/memory/FPS have the device and sampling limits at the top of this page. Metrics need the app id (the e2e target's `app.bundleId`) and, on Android, a single adb device or a pinned serial.
 - **Observer cost is included in CPU.** The e2e runner reads the accessibility tree inside `run` (every 100 ms while it waits), and on Android perfkit-cli reads `dumpsys gfxinfo` every 50 ms while it waits for frames to stop. The app does both reads, so they count toward its CPU: about 1 percentage point of CPU and 2–3 MB of peak memory on an Android emulator, and much more per snapshot on an iPhone. See [docs/performance-metrics-arch.md](../../docs/performance-metrics-arch.md).
 - **Bare React Native**: `perfkit-cli build` runs your configured command ([Building](#building)); the Expo default needs `expo`. The env-to-flag recipes are untested on a real bare project.
 - The interceptor covers `fetch` and `XMLHttpRequest` (axios) for URLs under an `origins` entry or a literal origin in a contract. Native-code requests, `react-native-nitro-fetch`, WebSocket and other native modules are not mocked. Mocks ignore the query string and serve one body per route.

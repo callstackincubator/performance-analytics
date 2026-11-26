@@ -1,6 +1,6 @@
 import { budgetOp, type Aggregate, type BudgetCheck, type MetricKey } from './metrics.ts';
 import { compareWarnings, deviceLine, freqLabel, reportWarnings, valueOf, type DeviceMeta, type DeviceState, type Reading } from './device-meta.ts';
-import { fmt, fpsCell, isFake, runsOf, type MeasureRecord, type PerfReport, type PhaseRecord, type StepRecord } from './report.ts';
+import { fmt, fpsCell, runsOf, type MeasureRecord, type PerfReport, type PhaseRecord, type StepRecord } from './report.ts';
 
 const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -24,7 +24,6 @@ const phaseCell = (p: PhaseRecord | null) =>
           : ''
       }`;
 
-const fake = (r: PerfReport, k: MetricKey) => (isFake(r, k) ? ' <span class="fake">FAKE</span>' : '');
 
 const rd = <T,>(x: Reading<T> | undefined, f: (v: T) => string = String): string =>
   !x ? '<span class="mut">–</span>' : 'value' in x ? esc(f(x.value)) : `<span class="mut" title="${esc(x.unavailable)}">unavailable</span>`;
@@ -75,10 +74,10 @@ function renderCard(r: PerfReport): string {
       const rows = m.iterations
         .map(
           (it) =>
-            `<tr class="iter ${it.phase}" data-phase="${it.phase}"><td class="n">${it.n}</td><td>${it.phase}</td><td>${phaseCell(it.run)}</td><td>${phaseCell(it.reset)}</td><td>${phaseCell(it.ready)}</td><td>${[cacheOf(it.run) && `run:${cacheOf(it.run)}`, cacheOf(it.reset) && `reset:${cacheOf(it.reset)}`].filter(Boolean).join(' ') || '–'}</td><td class="n">${it.metrics.initialDisplay}</td><td class="n">${it.metrics.fullDisplay}</td><td class="n">${fmt(it.metrics.cpu)}</td><td class="n">${fmt(it.metrics.memory)}</td><td class="n">${esc(fpsCell(r, it.metrics.fps))}</td><td class="n" title="${esc(it.metricsGap ?? '')}">${fmt(it.windowMs)}${it.metricsGap ? ' <b>gap</b>' : ''}</td><td class="n">${fmt(it.sampleCount)}</td></tr>`,
+            `<tr class="iter ${it.phase}" data-phase="${it.phase}"><td class="n">${it.n}</td><td>${it.phase}</td><td>${phaseCell(it.run)}</td><td>${phaseCell(it.reset)}</td><td>${phaseCell(it.ready)}</td><td>${[cacheOf(it.run) && `run:${cacheOf(it.run)}`, cacheOf(it.reset) && `reset:${cacheOf(it.reset)}`].filter(Boolean).join(' ') || '–'}</td><td class="n" title="${esc(it.displayNote ?? (it.displayStart ? `from ${it.displayStart}` : ''))}">${fmt(it.metrics.initialDisplay)}</td><td class="n" title="${esc(it.displayNote ?? '')}">${fmt(it.metrics.fullDisplay)}</td><td class="n">${fmt(it.metrics.cpu)}</td><td class="n">${fmt(it.metrics.memory)}</td><td class="n">${esc(fpsCell(r, it.metrics.fps))}</td><td class="n" title="${esc(it.metricsGap ?? '')}">${fmt(it.windowMs)}${it.metricsGap ? ' <b>gap</b>' : ''}</td><td class="n">${fmt(it.sampleCount)}</td></tr>`,
         )
         .join('');
-      const agg = m.aggregate ? Object.entries(m.aggregate).map(([k, v]) => `<tr><td>${esc(k)}${fake(r, k as MetricKey)}</td><td class="n">${esc(k === 'fps' ? fpsCell(r, v.p50) : fmt(v.p50))}</td><td class="n">${esc(k === 'fps' ? fpsCell(r, v.p95) : fmt(v.p95))}</td></tr>`).join('') : '';
+      const agg = m.aggregate ? Object.entries(m.aggregate).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${esc(k === 'fps' ? fpsCell(r, v.p50) : fmt(v.p50))}</td><td class="n">${esc(k === 'fps' ? fpsCell(r, v.p95) : fmt(v.p95))}</td></tr>`).join('') : '';
       const budgets = m.budgets.length
         ? `<table class="small"><thead><tr><th></th><th>budget</th><th>limit</th><th>actual</th></tr></thead><tbody>${m.budgets
             .map((b) => `<tr><td>${b.skipped ? `<span class="badge skip" title="${esc(b.skipped)}">skipped</span>` : badge(b.pass, b.pass ? '✓' : '✗')}</td><td>${esc(b.metric)}.${esc(b.stat)}</td><td class="n">${budgetOp(b.metric) === ">=" ? "≥" : "≤"} ${b.limit}</td><td class="n ${b.skipped ? 'mut' : b.pass ? 'ok' : 'bad'}">${fmt(b.actual)}</td></tr>`)
@@ -87,7 +86,7 @@ function renderCard(r: PerfReport): string {
       return `<div class="measure"><h4>measure <code>${esc(m.name)}</code></h4>
 <div class="cols"><div><h5>Aggregate <span class="mut">(measured only)</span></h5><table class="small"><thead><tr><th>metric</th><th>p50</th><th>p95</th></tr></thead><tbody>${agg}</tbody></table></div>
 <div><h5>Budgets</h5>${budgets}</div></div>
-<details class="iters" open><summary>Iterations (<span class="shown">${m.iterations.length}</span>/${m.iterations.length})</summary><div class="scroll"><table><thead><tr><th>#</th><th>phase</th><th>run</th><th>reset</th><th>ready</th><th>cache</th><th>initialDisplay ms <span class="fake">FAKE</span></th><th>fullDisplay ms <span class="fake">FAKE</span></th><th title="% of one core over the samples bracketing the run">cpu %</th><th title="peak, MB">mem MB</th><th title="device-wide display FPS, physical device only">fps</th><th title="wall time the cpu figure covers">window ms</th><th>samples</th></tr></thead><tbody>${rows}</tbody></table></div></details></div>`;
+<details class="iters" open><summary>Iterations (<span class="shown">${m.iterations.length}</span>/${m.iterations.length})</summary><div class="scroll"><table><thead><tr><th>#</th><th>phase</th><th>run</th><th>reset</th><th>ready</th><th>cache</th><th>initialDisplay ms</th><th>fullDisplay ms</th><th title="% of one core over the samples bracketing the run">cpu %</th><th title="peak, MB">mem MB</th><th title="device-wide display FPS, physical device only">fps</th><th title="wall time the cpu figure covers">window ms</th><th>samples</th></tr></thead><tbody>${rows}</tbody></table></div></details></div>`;
   };
   const allRuns = runsOf(r);
   const multi = allRuns.length > 1;
@@ -100,7 +99,7 @@ function renderCard(r: PerfReport): string {
     })
     .join('');
   const aggTable = (a: Aggregate) =>
-    `<table class="small"><thead><tr><th>metric</th><th>p50</th><th>p95</th></tr></thead><tbody>${(Object.entries(a) as [MetricKey, { p50: number | null; p95: number | null }][]).map(([k, v]) => `<tr><td>${esc(k)}${fake(r, k)}</td><td class="n">${esc(k === 'fps' ? fpsCell(r, v.p50) : fmt(v.p50))}</td><td class="n">${esc(k === 'fps' ? fpsCell(r, v.p95) : fmt(v.p95))}</td></tr>`).join('')}</tbody></table>`;
+    `<table class="small"><thead><tr><th>metric</th><th>p50</th><th>p95</th></tr></thead><tbody>${(Object.entries(a) as [MetricKey, { p50: number | null; p95: number | null }][]).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${esc(k === 'fps' ? fpsCell(r, v.p50) : fmt(v.p50))}</td><td class="n">${esc(k === 'fps' ? fpsCell(r, v.p95) : fmt(v.p95))}</td></tr>`).join('')}</tbody></table>`;
   const budgetTable = (bs: BudgetCheck[]) =>
     bs.length
       ? `<table class="small"><thead><tr><th></th><th>budget</th><th>limit</th><th>actual</th></tr></thead><tbody>${bs.map((b) => `<tr><td>${b.skipped ? `<span class="badge skip" title="${esc(b.skipped)}">skipped</span>` : badge(b.pass, b.pass ? '✓' : '✗')}</td><td>${esc(b.metric)}.${esc(b.stat)}</td><td class="n">${budgetOp(b.metric) === ">=" ? "≥" : "≤"} ${b.limit}</td><td class="n ${b.skipped ? 'mut' : b.pass ? 'ok' : 'bad'}">${fmt(b.actual)}</td></tr>`).join('')}</tbody></table>`
@@ -132,7 +131,7 @@ h1{margin:0 0 4px}h2{margin:0;font-size:18px}h4{margin:16px 0 4px}h5{margin:8px 
 .filters label{display:flex;gap:6px;align-items:center;font-size:13px}select{font:inherit;padding:2px 6px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:4px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin-bottom:20px}.card>header{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .card[hidden],tr[hidden]{display:none}.meta{margin:4px 0 8px;color:var(--mut)}
-.badge{display:inline-block;padding:0 8px;border-radius:10px;font-size:12px;font-weight:600}.badge.ok{color:var(--ok);background:var(--okbg)}.badge.bad{color:var(--bad);background:var(--badbg)}.badge.skip{color:var(--mut);background:rgba(127,127,127,.15)}.fake{display:inline-block;padding:0 5px;border-radius:8px;font-size:10px;font-weight:700;color:var(--bad);background:var(--badbg)}
+.badge{display:inline-block;padding:0 8px;border-radius:10px;font-size:12px;font-weight:600}.badge.ok{color:var(--ok);background:var(--okbg)}.badge.bad{color:var(--bad);background:var(--badbg)}.badge.skip{color:var(--mut);background:rgba(127,127,127,.15)}
 .warn{color:var(--bad);font-size:13px}.conditions .meta{margin:0}.ok{color:var(--ok)}.bad,.err{color:var(--bad)}.step{font-size:12px}
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;margin:6px 0}th,td{border:1px solid var(--line);padding:3px 8px;text-align:left;vertical-align:top;white-space:nowrap}th{background:rgba(127,127,127,.08)}td.n{text-align:right;font-variant-numeric:tabular-nums}
 table.small{width:auto}td .err{white-space:normal;max-width:360px}tr.warmup{opacity:.65}.cols{display:flex;gap:32px;flex-wrap:wrap}
@@ -164,7 +163,7 @@ $('.f-agg').forEach(function(sel){sel.addEventListener('change',function(){
 export function renderHtml(reports: PerfReport[]): string {
   const failed = reports.filter((r) => r.status === 'failed').length;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Perf report</title><style>${CSS}</style></head><body>
-<h1>Perf report</h1><p class="banner">${reports.length} test${reports.length === 1 ? '' : 's'}, ${failed ? `<span class="bad">${failed} failed</span>` : '<span class="ok">all passed</span>'}. CPU, memory and FPS are measured on the device; <span class="fake">FAKE</span> metrics (initialDisplay, fullDisplay) are generated. Machinery columns (cache, mocks, reset/ready) are real. Warmup rows are dimmed and excluded from p50/p95.</p>
+<h1>Perf report</h1><p class="banner">${reports.length} test${reports.length === 1 ? '' : 's'}, ${failed ? `<span class="bad">${failed} failed</span>` : '<span class="ok">all passed</span>'}. CPU, memory and FPS are measured on the device; initialDisplay and fullDisplay (iOS) come from the app's own paint events. Machinery columns (cache, mocks, reset/ready) are real. Warmup rows are dimmed and excluded from p50/p95.</p>
 ${compareWarnings(reports).map((w) => `<p class="warn">⚠ ${esc(w)}</p>`).join('')}
 <div class="filters"><label>Test <select id="f-test"><option value="">all</option></select></label>
 <label>Status <select id="f-status"><option value="">all</option><option value="passed">passed</option><option value="failed">failed</option></select></label>

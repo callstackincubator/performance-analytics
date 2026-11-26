@@ -79,7 +79,7 @@ test('sink: ping reply carries host time and the sticky hold; samples are ingest
   assert.equal(sink.handle('/lab/samples', JSON.stringify(recorded[0].body)).status, 204);
   assert.equal(sink.ingest.sampleCount, 12);
   assert.equal(sink.handle('/lab/samples', '{nope').status, 400);
-  assert.equal(sink.handle('/lab/samples', '{"v":2}').status, 400);
+  assert.equal(sink.handle('/lab/samples', '{"v":3}').status, 400);
   assert.equal(sink.handle('/other', '').status, 404);
 });
 

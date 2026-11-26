@@ -1,6 +1,7 @@
 import MargeloAnalyticsSdk from './NativeMargeloAnalyticsSdk';
 import { installAutoLifecycleKeyboardTracking } from './internals/installAutoLifecycleKeyboardTracking';
 import { getAppStartType } from './internals/startupMarks';
+import { installLabEvents } from './internals/labEvents';
 import type { AnalyticsConfig } from './AnalyticsConfig';
 import type { DebugStoredPayloadFiles } from './types';
 
@@ -44,6 +45,7 @@ export const PerformanceAnalytics = {
     );
     installAutoLifecycleKeyboardTracking();
     getAppStartType();
+    installLabEvents();
   },
 
   /** The first visible launch type, or undefined while its native anchor is unavailable. */

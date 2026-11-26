@@ -137,7 +137,7 @@ test('readDeviceStart/End: android reads, partial failure, other platforms', asy
 
 const phase = { pass: true, ms: 5, steps: [] };
 const base = (title: string, deviceMeta?: DeviceMeta) =>
-  ({ title, startedAt: 'now', durationMs: 1000, status: 'passed', device: 'd', build: 'release', fakeMetrics: [], metricSources: [], fpsScope: 'device', fpsAvailable: false, iterations: { warmup: 0, measured: 1 }, setup: { steps: [] }, mocks: [], ...(deviceMeta ? { deviceMeta } : {}),
+  ({ title, startedAt: 'now', durationMs: 1000, status: 'passed', device: 'd', build: 'release', metricSources: [], fpsScope: 'device', fpsAvailable: false, iterations: { warmup: 0, measured: 1 }, setup: { steps: [] }, mocks: [], ...(deviceMeta ? { deviceMeta } : {}),
     measures: [{ name: 'm', iterations: [{ n: 0, phase: 'measured', run: phase, reset: phase, ready: null, mockRequests: 0, mockItemsServed: 0, metrics: { initialDisplay: 1, fullDisplay: 2, cpu: 3, memory: 4, fps: null } }], aggregate: {}, budgets: [] }] }) as unknown as PerfReport;
 
 test('CLI, markdown and HTML show the device line and warnings; old reports still render', () => {

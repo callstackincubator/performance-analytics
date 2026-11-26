@@ -2,6 +2,7 @@ export { perf } from './perf.ts';
 export type { PerfOptions, PerfBody, PerfContext, MeasureSpec, Measure } from './perf.ts';
 export type { Iterations, Route, BudgetLimits } from './scope.ts';
 export type { Budgets } from './metrics.ts';
+export type { DisplaySpec } from './core/metrics/lab/display.ts';
 export type { MeasureRecord } from './report.ts';
 export { mock } from './mock.ts';
 export type { MockSpec, GenerateOptions, DescribeOptions } from './mock.ts';

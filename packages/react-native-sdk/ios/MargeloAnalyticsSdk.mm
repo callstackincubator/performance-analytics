@@ -350,6 +350,22 @@ enableTouchTracking:(BOOL)enableTouchTracking
 #endif
 }
 
+- (void)labEvent:(NSString *)name kind:(NSString *)kind startMs:(double)startMs durationMs:(double)durationMs
+{
+#if HAS_ANALYTICS_NATIVE
+  [[MargeloAnalyticsNativeObjC shared] labEventWithName:name kind:kind startMs:startMs durationMs:durationMs];
+#endif
+}
+
+- (NSNumber *)isLabEnabled
+{
+#if HAS_ANALYTICS_NATIVE
+  return @([MargeloAnalyticsNativeObjC shared].labEnabled);
+#else
+  return @NO;
+#endif
+}
+
 - (void)flushNow
 {
 #if HAS_ANALYTICS_NATIVE

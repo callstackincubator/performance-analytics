@@ -131,6 +131,16 @@
   [[MargeloAnalyticsNative shared] labReleaseFlush];
 }
 
+- (void)labEventWithName:(NSString *)name kind:(NSString *)kind startMs:(double)startMs durationMs:(double)durationMs
+{
+  [[MargeloAnalyticsNative shared] labEventWithName:name kind:kind startMs:startMs durationMs:durationMs];
+}
+
+- (BOOL)labEnabled
+{
+  return [MargeloAnalyticsNative shared].labEnabled;
+}
+
 - (void)observeFirstContentfulPaintInView:(UIView *)view source:(NSString *)source
 {
   [[MargeloAnalyticsNative shared] observeFirstContentfulPaintInView:view source:source];

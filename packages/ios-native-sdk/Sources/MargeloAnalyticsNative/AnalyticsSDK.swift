@@ -164,6 +164,14 @@ final class AnalyticsSDK: NSObject {
   func labHoldFlush(maxMs: Double) { LabSink.shared.holdFlush(maxMs: maxMs) }
   func labReleaseFlush() { LabSink.shared.releaseFlush() }
 
+  /// Lab mode only: the app's `performance.mark` / `performance.measure`, forwarded by the JS layer (see `labEvent` in the RN module).
+  func labEvent(name: String, kind: String, startMs: Double, durationMs: Double) {
+    LabSink.shared.recordEvent(name: name, kind: kind, tm: startMs + durationMs, startMs: startMs, durationMs: durationMs)
+  }
+
+  /// True when this is a lab build that was given a lab host (the JS layer forwards marks and measures only then).
+  var labEnabled: Bool { labOverheadReductionActive }
+
   /// True when a lab build was given a lab host. Needs no JS overrides, so it is safe to ask before `setup`.
   private var labOverheadReductionActive: Bool {
     LabMode.compiledIn && LabMode.resolve(warn: { _ in }) != nil
@@ -305,6 +313,9 @@ final class AnalyticsSDK: NSObject {
       self.queue.async {
         guard let start = StartupTiming.launch else { return }
         let durationMs = endUptimeMs - start.startUptimeMs
+        // lab mode: the same two points as events on the device clock (no-ops otherwise)
+        LabSink.shared.recordEvent(name: "app.launchStart", kind: "native", tm: start.startUptimeMs, detail: ["startType": start.startType.rawValue])
+        LabSink.shared.recordEvent(name: "app.fcp", kind: "native", tm: endUptimeMs, startMs: start.startUptimeMs, durationMs: durationMs, detail: ["startType": start.startType.rawValue, "source": source])
         let entry = MargeloAnalyticsPerformanceEntry(
           name: "app.fcp",
           entryType: "measure",

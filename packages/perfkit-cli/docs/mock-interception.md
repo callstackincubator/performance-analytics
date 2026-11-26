@@ -131,4 +131,4 @@ In a test body, `app.open()`, `app.restart()` and `app.clearState()` all relaunc
 - **Not query-sensitive.** A route ignores the query string: `GET /posts?page=2` and `?page=3` get the same body. Per-route delay is not supported either.
 - **One body per route** (`:id` included): a mocked route can't return per-id data.
 - **`--extra-params` and spaces.** Bare React Native passes the init script through `--extra-params "--init-script <path>"`, which splits on spaces. A perfkit-cli install path containing spaces breaks the Android build; install it where the path has none, or use a custom `build.android` that quotes it.
-- **Display metrics are still FAKE.** `initialDisplay`/`fullDisplay` are generated from the fixture's item count; CPU, memory and FPS are real.
+- **Display metrics come from the app, iOS only.** A mock's item count moves `fullDisplay` only through the app's real render time; see `perf.display` in the README.

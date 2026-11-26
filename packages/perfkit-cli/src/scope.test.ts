@@ -9,7 +9,7 @@ import { collected } from './collect.ts';
 import { fixtureName, GENERATED_DIR, prepareMock } from './fixtures.ts';
 import { mock } from './mock.ts';
 import { perf } from './perf.ts';
-import { callerFile, scopes } from './scope.ts';
+import { callerFile, Scopes, scopes } from './scope.ts';
 
 process.env.PERF_COLLECT_ONLY = '1'; // perf() records instead of registering with e2e
 
@@ -176,4 +176,22 @@ test('perf.device: inner scope replaces outer, tests outside keep none, invalid 
   scopes.begin();
   assert.throws(() => perf.device('x'), /while a perf test is running/);
   scopes.end();
+});
+
+test('perf.display: merges per key through the scopes, validates names, throws inside a running test', () => {
+  const file = '/p/a.perf.ts';
+  const s = new Scopes();
+  s.display({ initial: 'home.fcp' }, file);
+  s.describe('posts', () => s.display({ full: ' posts.lcp ' }, file), file);
+  assert.deepEqual(s.resolve(file, 'outer').display, { initial: 'home.fcp' });
+  const inner = new Scopes();
+  inner.display({ initial: 'home.fcp' }, file);
+  let resolved: ReturnType<Scopes['resolve']> | undefined;
+  inner.describe('posts', () => { inner.display({ full: ' posts.lcp ' }, file); resolved = inner.resolve(file, 'inner'); }, file);
+  assert.deepEqual(resolved?.display, { initial: 'home.fcp', full: 'posts.lcp' });
+  assert.equal(new Scopes().resolve(file, 'none').display, undefined);
+  for (const bad of [{}, { full: '' }, { full: 3 }, { other: 'x' }, undefined]) assert.throws(() => s.display(bad as never, file), /perf\.display\(/);
+  s.begin();
+  assert.throws(() => s.display({ full: 'x' }, file), /while a perf test is running/);
+  s.end();
 });

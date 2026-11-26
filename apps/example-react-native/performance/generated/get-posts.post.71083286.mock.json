@@ -1,0 +1,82 @@
+{
+ "meta": {
+  "route": "GET /posts",
+  "kind": "generate",
+  "hash": "710832866f68d9bdc67176b226e8bb4911526493c25ed48d223ac8c273770261",
+  "input": "Post",
+  "options": {
+   "seed": 42,
+   "items": 10
+  },
+  "owner": "posts x10 › posts screen, 10 posts",
+  "model": "chatgpt.responses:gpt-6-luna",
+  "generatedAt": "2026-11-26T09:42:54.777Z",
+  "items": 10,
+  "contextFiles": [
+   "src/posts/types.ts"
+  ]
+ },
+ "generator": "(i, rng) => { const places = ['Portland', 'Austin', 'Toronto', 'Lisbon', 'Kyoto', 'Nairobi', 'Melbourne', 'Oslo']; const topics = ['community garden', 'morning market', 'coastal trail', 'neighborhood library', 'local café', 'river path', 'weekend festival', 'city park']; const titles = ['A small discovery in', 'Notes from', 'A fresh look at', 'Making time for', 'The best parts of']; const details = ['Neighbors gathered to share ideas and make the most of a sunny afternoon.', 'The visit offered a welcome chance to slow down and notice the details.', 'A few thoughtful changes made the space feel more inviting for everyone.', 'Local volunteers shared stories, useful tips, and plans for next month.', 'We found a quieter route and enjoyed the views along the way.']; const place = places[Math.floor(rng() * places.length)]; const topic = topics[Math.floor(rng() * topics.length)]; const title = titles[Math.floor(rng() * titles.length)] + ' the ' + topic + ' in ' + place; const body = details[Math.floor(rng() * details.length)] + ' ' + place + ' has plenty more to explore, and I hope to return soon.'; return { id: i + 1, userId: 1 + Math.floor(rng() * 20), title, body }; }",
+ "data": [
+  {
+   "id": 1,
+   "userId": 4,
+   "title": "The best parts of the neighborhood library in Kyoto",
+   "body": "Local volunteers shared stories, useful tips, and plans for next month. Kyoto has plenty more to explore, and I hope to return soon."
+  },
+  {
+   "id": 2,
+   "userId": 10,
+   "title": "Making time for the coastal trail in Kyoto",
+   "body": "We found a quieter route and enjoyed the views along the way. Kyoto has plenty more to explore, and I hope to return soon."
+  },
+  {
+   "id": 3,
+   "userId": 4,
+   "title": "Making time for the city park in Austin",
+   "body": "The visit offered a welcome chance to slow down and notice the details. Austin has plenty more to explore, and I hope to return soon."
+  },
+  {
+   "id": 4,
+   "userId": 10,
+   "title": "Making time for the river path in Kyoto",
+   "body": "Neighbors gathered to share ideas and make the most of a sunny afternoon. Kyoto has plenty more to explore, and I hope to return soon."
+  },
+  {
+   "id": 5,
+   "userId": 6,
+   "title": "A fresh look at the community garden in Melbourne",
+   "body": "Neighbors gathered to share ideas and make the most of a sunny afternoon. Melbourne has plenty more to explore, and I hope to return soon."
+  },
+  {
+   "id": 6,
+   "userId": 1,
+   "title": "Making time for the morning market in Portland",
+   "body": "A few thoughtful changes made the space feel more inviting for everyone. Portland has plenty more to explore, and I hope to return soon."
+  },
+  {
+   "id": 7,
+   "userId": 7,
+   "title": "A fresh look at the weekend festival in Austin",
+   "body": "We found a quieter route and enjoyed the views along the way. Austin has plenty more to explore, and I hope to return soon."
+  },
+  {
+   "id": 8,
+   "userId": 12,
+   "title": "A small discovery in the community garden in Lisbon",
+   "body": "A few thoughtful changes made the space feel more inviting for everyone. Lisbon has plenty more to explore, and I hope to return soon."
+  },
+  {
+   "id": 9,
+   "userId": 15,
+   "title": "Notes from the river path in Austin",
+   "body": "The visit offered a welcome chance to slow down and notice the details. Austin has plenty more to explore, and I hope to return soon."
+  },
+  {
+   "id": 10,
+   "userId": 6,
+   "title": "Notes from the local café in Melbourne",
+   "body": "The visit offered a welcome chance to slow down and notice the details. Melbourne has plenty more to explore, and I hope to return soon."
+  }
+ ]
+}

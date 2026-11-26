@@ -13,8 +13,9 @@ export const DEFAULT_HISTORY_KEEP = 10;
 /**
  * History schema. Bump it when what an entry's numbers mean changes, so runs recorded before are never compared with new ones.
  * 2: iOS CPU/RAM come from the perfkit-sdk lab sink (phys_footprint, in-process sampling) instead of debugserver (entries without `schema` are 1).
+ * 3: initialDisplay/fullDisplay are measured from app events (they were generated before), null where unreported.
  */
-export const HISTORY_SCHEMA = 2;
+export const HISTORY_SCHEMA = 3;
 
 export type HistoryEntry = {
   /** HISTORY_SCHEMA at write time; absent on entries from before schema 2. */
@@ -64,7 +65,7 @@ export function changedConditions(prev: HistoryEntry, cur: Pick<HistoryEntry, 's
 }
 
 export const staleHistoryWarning = (n: number): string =>
-  `${n} earlier run${n === 1 ? '' : 's'} of this test skipped: recorded with an older history format (before iOS CPU/RAM moved to perfkit lab samples), so not comparable. \`perfkit-cli history clear\` removes them.`;
+  `${n} earlier run${n === 1 ? '' : 's'} of this test skipped: recorded with an older history format (before iOS CPU/RAM moved to perfkit lab samples, or before display times were measured), so not comparable. \`perfkit-cli history clear\` removes them.`;
 
 /** Deletes everything beyond the newest `keep` entries of a key. */
 export function pruneHistory(reportDir: string, key: string, keep: number): void {

@@ -32,22 +32,31 @@ export function PostsScreen() {
     );
   }
 
+  // Each MeasurementView reports its first draw: the one mounted with the screen ends 'posts.fcp' (whatever the first frame shows), the one mounted with the data ends 'posts.lcp'.
+  const drawn =
+    (name: string) =>
+    ({ uptimeMs }: FirstDrawnFinishedEvent) =>
+      performance.measure(name, { start: openedAt, end: uptimeMs });
+
+  // mounted with the screen and kept across states, so it reports the screen's first frame even when the data arrives before that frame
+  const fcp = <MeasurementView onFirstDrawnFinished={drawn('posts.fcp')} />;
+
   if (!posts) {
     return (
-      <View style={styles.center}>
-        <ActivityIndicator />
+      <View style={styles.flex}>
+        {fcp}
+        <View style={styles.center}>
+          <ActivityIndicator />
+        </View>
       </View>
     );
   }
 
   return (
     <View style={styles.flex}>
+      {fcp}
       {/* Only mounted once the data is in, so its draw is the screen's real end mark (LCP recipe). */}
-      <MeasurementView
-        onFirstDrawnFinished={({ uptimeMs }: FirstDrawnFinishedEvent) =>
-          performance.measure('posts.lcp', { start: openedAt, end: uptimeMs })
-        }
-      />
+      <MeasurementView onFirstDrawnFinished={drawn('posts.lcp')} />
       <FlatList
         data={posts}
         keyExtractor={(post) => String(post.id)}

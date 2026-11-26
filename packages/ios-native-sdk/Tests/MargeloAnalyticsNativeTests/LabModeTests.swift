@@ -49,6 +49,14 @@ final class LabModeTests: XCTestCase {
     XCTAssertFalse(LabSink.shared.isActive)
   }
 
+  func testEventsAreDroppedWithoutAnActiveSink() {
+    guard !LabMode.compiledIn else { return }
+    LabSink.shared.recordEvent(name: "app.fcp", kind: "native", tm: 1, startMs: 0, durationMs: 1)
+    AnalyticsSDK.shared.labEvent(name: "x", kind: "measure", startMs: 0, durationMs: 1)
+    XCTAssertFalse(LabSink.shared.isActive)
+    XCTAssertFalse(AnalyticsSDK.shared.labEnabled)
+  }
+
   // MARK: With the flag
 
   func testFlagWithoutHostStaysOffAndWarns() {

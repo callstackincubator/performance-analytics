@@ -49,6 +49,13 @@ public final class MargeloAnalyticsNative: NSObject {
     AnalyticsSDK.shared.labReleaseFlush()
   }
 
+  @objc(labEventWithName:kind:startMs:durationMs:)
+  public func labEvent(name: String, kind: String, startMs: Double, durationMs: Double) {
+    AnalyticsSDK.shared.labEvent(name: name, kind: kind, startMs: startMs, durationMs: durationMs)
+  }
+
+  @objc public var labEnabled: Bool { AnalyticsSDK.shared.labEnabled }
+
   @objc(observeFirstContentfulPaintInView:source:)
   public func observeFirstContentfulPaint(in view: UIView, source: String) {
     AnalyticsSDK.shared.observeFirstContentfulPaint(in: view, source: source)

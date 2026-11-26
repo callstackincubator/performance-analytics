@@ -33,6 +33,9 @@ export type IterationRecord = {
   sampleCount?: number;
   /** Set when part of the window had no collector data (collector gap, late-sample timeout). The iteration still counts. */
   metricsGap?: string;
+  /** What the display times run from (`launch`, `route`, `measure`), and why one is missing, if it is. iOS lab only. */
+  displayStart?: 'launch' | 'route' | 'measure';
+  displayNote?: string;
 };
 
 export type MeasureRecord = {
@@ -83,9 +86,7 @@ export type PerfReport = {
   error?: string;
   device: string;
   build: string;
-  /** Metrics that are generated, not measured. */
-  fakeMetrics: MetricKey[];
-  /** Where the real metrics come from: `proc` (Android cpu, memory), `perfkit-lab` (iOS cpu, memory), `perfetto`/`instruments` (fps). */
+  /** Where the metrics come from: `proc` (Android cpu, memory), `perfkit-lab` (iOS cpu, memory, initialDisplay, fullDisplay), `perfetto`/`instruments` (fps). */
   metricSources: string[];
   /** FPS is device-wide (the whole display, not just the app). */
   fpsScope: 'device';
@@ -118,9 +119,6 @@ export const fmt = (v: number | null | undefined): string => (v === null || v ==
 /** What an unavailable fps value means for this report. */
 export const fpsCell = (r: Pick<PerfReport, 'fpsAvailable' | 'platform'>, v: number | null | undefined): string =>
   v === null || v === undefined ? (r.fpsAvailable === false ? `n/a (${r.platform === 'android' ? 'emulator' : 'simulator'})` : 'n/a') : String(v);
-/** Fake metric keys of a report (old reports predate the per-metric list: everything but fps was fake). */
-export const fakeKeys = (r: Pick<PerfReport, 'fakeMetrics'>): MetricKey[] => r.fakeMetrics ?? ['initialDisplay', 'fullDisplay', 'cpu', 'memory'];
-export const isFake = (r: Pick<PerfReport, 'fakeMetrics'>, k: MetricKey): boolean => fakeKeys(r).includes(k);
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -220,10 +218,10 @@ const phaseCell = (p: PhaseRecord | null) =>
   p === null ? '-' : `${p.pass ? 'pass' : 'FAIL'} ${p.ms}ms${p.steps.map((s) => ` [${s.instruction.slice(0, 28)}: ${src(s)}]`).join('')}`;
 
 export function renderMarkdown(reports: PerfReport[]): string {
-  const out: string[] = ['# Perf report', '', ...compareWarnings(reports).map((w) => `> **warning:** ${w}`), ...(compareWarnings(reports).length ? [''] : []), '> CPU, memory and FPS are measured on the device (cpu = % of one core, memory = peak MB, fps = device-wide display FPS, physical devices only). initialDisplay and fullDisplay are FAKE (generated). Machinery columns (cache, mocks, reset/ready) are real.', ''];
+  const out: string[] = ['# Perf report', '', ...compareWarnings(reports).map((w) => `> **warning:** ${w}`), ...(compareWarnings(reports).length ? [''] : []), '> CPU, memory and FPS are measured on the device (cpu = % of one core, memory = peak MB, fps = device-wide display FPS, physical devices only). initialDisplay and fullDisplay (iOS) are read from events the app reports in the same window (ms; n/a where the app reported none, and on Android). Machinery columns (cache, mocks, reset/ready) are real.', ''];
   for (const r of reports) {
     out.push(`## ${r.title} — ${r.status.toUpperCase()}`, '');
-    out.push(`device: ${r.device} · build: ${r.build} · iterations: ${r.iterations.warmup} warmup + ${r.iterations.measured} measured · ${(r.durationMs / 1000).toFixed(1)}s`, `real: ${(r.metricSources ?? []).join(', ') || 'none'} · fake: ${fakeKeys(r).join(', ') || 'none'}${r.fpsAvailable === false ? ' · fps: n/a (physical device only)' : ' · fps scope: device-wide'}`, '');
+    out.push(`device: ${r.device} · build: ${r.build} · iterations: ${r.iterations.warmup} warmup + ${r.iterations.measured} measured · ${(r.durationMs / 1000).toFixed(1)}s`, `sources: ${(r.metricSources ?? []).join(', ') || 'none'}${r.fpsAvailable === false ? ' · fps: n/a (physical device only)' : ' · fps scope: device-wide'}`, '');
     const dl = deviceLine(r.deviceMeta);
     const warns = [...reportWarnings(r.deviceMeta), ...(r.previousRun?.warnings ?? [])];
     if (dl) out.push(`conditions: ${dl}`, '', ...warns.map((w) => `> **warning:** ${w}`), ...(warns.length ? [''] : []));
@@ -243,7 +241,7 @@ export function renderMarkdown(reports: PerfReport[]): string {
       for (const cm of r.crossRun) {
         const keys = Object.keys(cm.pooled) as MetricKey[];
         const cell = (a: Aggregate, k: MetricKey, s: 'p50' | 'p95') => (k === 'fps' ? fpsCell(r, a[k][s]) : fmt(a[k][s]));
-        out.push('', `#### measure \`${cm.name}\``, '', '| metric | pooled p50 | pooled p95 | median-of-runs p50 | median-of-runs p95 |', '|---|---|---|---|---|', ...keys.map((k) => `| ${k}${isFake(r, k) ? ' (FAKE)' : ''} | ${cell(cm.pooled, k, 'p50')} | ${cell(cm.pooled, k, 'p95')} | ${cell(cm.median, k, 'p50')} | ${cell(cm.median, k, 'p95')} |`));
+        out.push('', `#### measure \`${cm.name}\``, '', '| metric | pooled p50 | pooled p95 | median-of-runs p50 | median-of-runs p95 |', '|---|---|---|---|---|', ...keys.map((k) => `| ${k} | ${cell(cm.pooled, k, 'p50')} | ${cell(cm.pooled, k, 'p95')} | ${cell(cm.median, k, 'p50')} | ${cell(cm.median, k, 'p95')} |`));
         for (const [label, bs] of [['pooled', cm.budgets.pooled], ['median of runs', cm.budgets.median]] as const) {
           if (bs.length) out.push('', ...bs.map((b) => `- budget (${label}) ${b.metric}.${b.stat} ${budgetOp(b.metric)} ${b.limit}: actual ${fmt(b.actual)} → ${b.skipped ? `SKIPPED (${b.skipped})` : b.pass ? 'PASS' : 'FAIL'}`));
         }
@@ -260,11 +258,11 @@ function mdRun(out: string[], r: PerfReport, run: RunRecord, h: string): void {
       out.push('', `${h} Setup steps (run once)`, '', ...run.setup.steps.map((s) => `- ${s.kind} "${s.instruction}" ${s.ms}ms — ${src(s)}`));
     }
     for (const m of run.measures) {
-      out.push('', `${h} measure \`${m.name}\``, '', '| # | phase | run | reset | ready | initialDisplay (FAKE) | fullDisplay (FAKE) | cpu% | memMB | fps | window ms | samples |', '|---|---|---|---|---|---|---|---|---|---|---|---|');
+      out.push('', `${h} measure \`${m.name}\``, '', '| # | phase | run | reset | ready | initialDisplay | fullDisplay | cpu% | memMB | fps | window ms | samples |', '|---|---|---|---|---|---|---|---|---|---|---|---|');
       for (const it of m.iterations) {
-        out.push(`| ${it.n} | ${it.phase} | ${phaseCell(it.run)} | ${phaseCell(it.reset)} | ${phaseCell(it.ready)} | ${it.metrics.initialDisplay} | ${it.metrics.fullDisplay} | ${fmt(it.metrics.cpu)} | ${fmt(it.metrics.memory)} | ${fpsCell(r, it.metrics.fps)} | ${fmt(it.windowMs)} | ${fmt(it.sampleCount)}${it.metricsGap ? ` GAP: ${it.metricsGap}` : ''} |`);
+        out.push(`| ${it.n} | ${it.phase} | ${phaseCell(it.run)} | ${phaseCell(it.reset)} | ${phaseCell(it.ready)} | ${fmt(it.metrics.initialDisplay)} | ${fmt(it.metrics.fullDisplay)} | ${fmt(it.metrics.cpu)} | ${fmt(it.metrics.memory)} | ${fpsCell(r, it.metrics.fps)} | ${fmt(it.windowMs)} | ${fmt(it.sampleCount)}${it.metricsGap ? ` GAP: ${it.metricsGap}` : ''}${it.displayNote ? ` DISPLAY: ${it.displayNote}` : ''} |`);
       }
-      out.push('', '| metric (measured only) | p50 | p95 |', '|---|---|---|', ...Object.entries(m.aggregate ?? {}).map(([k, v]) => `| ${k}${isFake(r, k as MetricKey) ? ' (FAKE)' : ''} | ${k === 'fps' ? fpsCell(r, v.p50) : fmt(v.p50)} | ${k === 'fps' ? fpsCell(r, v.p95) : fmt(v.p95)} |`));
+      out.push('', '| metric (measured only) | p50 | p95 |', '|---|---|---|', ...Object.entries(m.aggregate ?? {}).map(([k, v]) => `| ${k} | ${k === 'fps' ? fpsCell(r, v.p50) : fmt(v.p50)} | ${k === 'fps' ? fpsCell(r, v.p95) : fmt(v.p95)} |`));
       if (m.budgets.length) out.push('', ...m.budgets.map((b) => `- budget ${b.metric}.${b.stat} ${budgetOp(b.metric)} ${b.limit}: actual ${fmt(b.actual)} → ${b.skipped ? `SKIPPED (${b.skipped})` : b.pass ? 'PASS' : 'FAIL'}`));
     }
   }

@@ -1,10 +1,19 @@
 import type { CpuSample } from '../types.ts';
 
-/** One entry of `samples` in a `POST /lab/samples` body (perfkit-sdk lab mode, protocol v1). */
+/** One entry of `samples` in a `POST /lab/samples` body (perfkit-sdk lab mode, protocol v1 and v2). */
 export type LabWireSample = { seq: number; tm: number; cpuMs?: number; memBytes?: number };
+/**
+ * One entry of `events` (protocol v2): something that happened in the app. `tm` is when (device monotonic ms, the clock of the
+ * samples; a measure's end). `kind` is `native` (SDK-owned: `app.launchStart`, `app.fcp`), or `mark` / `measure` (the app's own
+ * `performance.mark` / `performance.measure`, `start` and `dur` being the entry's own). Events ride the sample batches, so they are
+ * buffered during a window like samples.
+ */
+export type LabWireEvent = { name: string; kind?: string; tm: number; start?: number; dur?: number; detail?: Record<string, string> };
+/** An event placed on the host timeline: `at` is its host `performance.now()` time (for window membership), `tm` its device time (for durations, which never need the clock map). */
+export type LabEvent = { name: string; kind: string; tm: number; at: number; start?: number; dur?: number; detail?: Record<string, string>; epoch: number };
 /** A ping the device made: `t0`/`t1` device monotonic ms around the request, `th` the host epoch ms in the reply. */
 export type LabWirePing = { t0: number; t1: number; th: number };
-export type LabBatch = { v?: number; samples?: LabWireSample[]; pings?: LabWirePing[]; clock?: LabWirePing & { rtt?: number; n?: number }; sendTm?: number; held?: boolean; /** id of the control `close` this batch completes */ drain?: number };
+export type LabBatch = { v?: number; samples?: LabWireSample[]; events?: LabWireEvent[]; pings?: LabWirePing[]; clock?: LabWirePing & { rtt?: number; n?: number }; sendTm?: number; held?: boolean; /** id of the control `close` this batch completes */ drain?: number };
 
 /** Offset (host epoch ms minus device mid-point) of the ping the best clock estimate comes from. */
 type ClockPoint = { mid: number; offset: number; rtt: number };
@@ -59,6 +68,7 @@ type Raw = { tm: number; cpuMs: number; memBytes: number; epoch: number };
 export class LabIngest {
   readonly clock: ClockMap;
   private raw: Raw[] = [];
+  private rawEvents: (LabWireEvent & { epoch: number })[] = [];
   private epoch = 1;
   private lastSeq = 0;
   private lastTm = -Infinity;
@@ -92,6 +102,11 @@ export class LabIngest {
       this.lastTm = s.tm;
       if (typeof s.cpuMs === 'number' && typeof s.memBytes === 'number') this.raw.push({ tm: s.tm, cpuMs: s.cpuMs, memBytes: s.memBytes, epoch: this.epoch });
     }
+    // after the samples, so an event of a relaunched app (whose batch also restarts `seq`) lands in the new epoch
+    for (const e of batch.events ?? []) {
+      if (typeof e?.name !== 'string' || !e.name || !Number.isFinite(e.tm)) continue;
+      this.rawEvents.push({ ...e, epoch: this.epoch });
+    }
   }
 
   /** Records a ping the sink answered (the device reports it again in a later batch; the duplicate is harmless). */
@@ -107,6 +122,21 @@ export class LabIngest {
   lastSampleAt(): number | undefined {
     const r = this.raw[this.raw.length - 1];
     return r ? this.clock.toHost(r.tm) : undefined;
+  }
+
+  get eventCount(): number {
+    return this.rawEvents.length;
+  }
+
+  /** Every event so far on the host timeline, oldest first by device time. Re-mapped with every clock point known now, like `cpuSamples()`. */
+  events(): LabEvent[] {
+    const out: LabEvent[] = [];
+    for (const e of this.rawEvents) {
+      const at = this.clock.toHost(e.tm);
+      if (at === undefined) continue;
+      out.push({ name: e.name, kind: e.kind ?? 'mark', tm: e.tm, at, ...(e.start !== undefined ? { start: e.start } : {}), ...(e.dur !== undefined ? { dur: e.dur } : {}), ...(e.detail ? { detail: e.detail } : {}), epoch: e.epoch });
+    }
+    return out.sort((a, b) => a.tm - b.tm);
   }
 
   /** All samples so far on the host timeline, re-mapped with every clock point known now (a later window's pings refine earlier samples). */

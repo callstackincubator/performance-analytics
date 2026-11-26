@@ -1,25 +1,11 @@
-import { rngFrom, seedOf } from './rng.ts';
-
 /**
  * `cpu` (% of one core), `memory` (peak MB) and `fps` (device-wide display FPS, physical devices only) are measured;
- * `fps` is null where unavailable (simulator/emulator, or no sample in the window). `initialDisplay`/`fullDisplay` are FAKE.
+ * `fps` is null where unavailable (simulator/emulator, or no sample in the window). `initialDisplay`/`fullDisplay` (ms) come from the
+ * app's paint events (iOS, `perf.display`) and are null when the app reported none, and on Android.
  */
-export type Metrics = { initialDisplay: number; fullDisplay: number; cpu: number | null; memory: number | null; fps: number | null };
+export type Metrics = { initialDisplay: number | null; fullDisplay: number | null; cpu: number | null; memory: number | null; fps: number | null };
 export const METRIC_KEYS = ['initialDisplay', 'fullDisplay', 'cpu', 'memory', 'fps'] as const;
 export type MetricKey = (typeof METRIC_KEYS)[number];
-/** The metrics that are still generated, not measured. Everything else in `Metrics` is real. */
-export const FAKE_METRIC_KEYS = ['initialDisplay', 'fullDisplay'] as const satisfies readonly MetricKey[];
-
-/** FAKE display metrics. Deterministic per (name, iteration); scale loosely with the fixture item count (mocked rows) so heavy mocks "cost" more. */
-export function fakeMetrics(name: string, iteration: number, mockItems: number): Pick<Metrics, 'initialDisplay' | 'fullDisplay'> {
-  const r = rngFrom(seedOf(`${name}#${iteration}`));
-  const j = () => r() - 0.5;
-  const tail = r() > 0.92 ? 1.35 : 1; // occasional slow iteration so p95 differs from p50
-  return {
-    initialDisplay: round((120 + j() * 40) * tail),
-    fullDisplay: round((150 + mockItems * 0.34 + j() * 70) * tail),
-  };
-}
 
 export const round = (n: number, d = 0) => Math.round(n * 10 ** d) / 10 ** d;
 

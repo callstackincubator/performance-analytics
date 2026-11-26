@@ -3,6 +3,7 @@ import { METRIC_KEYS, type Budgets, type MetricKey } from './metrics.ts';
 import type { MockSpec } from './mock.ts';
 import { parseRoute } from './native/route.ts';
 import { mergeEnvironment, validateEnvironment, type EnvironmentConfig } from './environment.ts';
+import type { DisplaySpec } from './core/metrics/lab/display.ts';
 
 /**
  * Scoped config for contracts: `perf.mock / iterations / budget / timeout` called at file level (the file's root scope)
@@ -24,6 +25,8 @@ export type ScopeConfig = {
   /** How many times the whole test (app launch, warmup + measured iterations) repeats; default 1. */
   runs?: number;
   budgets: Budgets;
+  /** `perf.display()`: which app measures end the initial / full display. */
+  display?: DisplaySpec;
   timeout?: number;
   /** `perf.device()`: the device these tests must run on, taking precedence over `mobile({ device })` in e2e.config.ts. */
   device?: string;
@@ -97,7 +100,7 @@ export class Scopes {
   private guard(fn: string): void {
     if (this.running > 0) {
       throw new Error(
-        `${fn}() was called while a perf test is running. Config calls (perf.mock, perf.iterations, perf.runs, perf.budget, perf.timeout, perf.device, perf.environment) are scoped: ` +
+        `${fn}() was called while a perf test is running. Config calls (perf.mock, perf.iterations, perf.runs, perf.budget, perf.display, perf.timeout, perf.device, perf.environment) are scoped: ` +
           `put them at the top of the file or inside perf.describe(), before the perf() tests they apply to, never inside a test body.`,
       );
     }
@@ -131,6 +134,17 @@ export class Scopes {
       throw new Error(`perf.budget('${metric}', …): limits are { p50?: number, p95?: number } with at least one`);
     }
     this.current(file).budgets[metric] = { ...limits };
+  }
+
+  display(spec: DisplaySpec, file: string): void {
+    this.guard('perf.display');
+    const name = (v: unknown) => typeof v === 'string' && v.trim().length > 0;
+    const keys = Object.keys(spec ?? {});
+    if (!keys.length || keys.some((k) => (k !== 'initial' && k !== 'full') || !name((spec as Record<string, unknown>)[k]))) {
+      throw new Error("perf.display({ initial?, full? }): each is the name of an app performance.measure/mark whose end is that display, e.g. perf.display({ full: 'posts.lcp' }); at least one");
+    }
+    const c = this.current(file);
+    c.display = { ...c.display, ...(spec.initial ? { initial: spec.initial.trim() } : {}), ...(spec.full ? { full: spec.full.trim() } : {}) };
   }
 
   timeout(ms: number, file: string): void {
@@ -176,6 +190,7 @@ export class Scopes {
     for (const s of [this.root(file), ...this.stack.map((x) => x.config)]) {
       Object.assign(out.mocks, s.mocks);
       Object.assign(out.budgets, s.budgets);
+      if (s.display) out.display = { ...out.display, ...s.display };
       if (s.iterations) out.iterations = s.iterations;
       if (s.runs !== undefined) out.runs = s.runs;
       if (s.timeout !== undefined) out.timeout = s.timeout;

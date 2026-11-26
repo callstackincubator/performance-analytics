@@ -1,3 +1,5 @@
+import type { Display } from './lab/display.ts';
+
 /** Where the metrics come from. FPS is physical-device only. */
 export type MetricsTarget = { platform: 'ios' | 'android'; kind: 'simulator' | 'emulator' | 'device'; id: string };
 
@@ -29,6 +31,8 @@ export type Reduced = {
 };
 
 export type IterationMetrics = Reduced & {
+  /** initialDisplay / fullDisplay from the app's events (iOS lab only); absent when none was asked for. */
+  display?: Display;
   /** Why part of the window is missing (collector gap, timeout), if it is. */
   gap?: string;
 };

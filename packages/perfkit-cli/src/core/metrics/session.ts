@@ -6,6 +6,7 @@ import { resolvePid } from './process.ts';
 import { androidFrameCounter, waitForQuiet, type FrameCounter, type QuietOptions } from './quiet.ts';
 import { reduce } from './reduce.ts';
 import type { LabSink } from './lab/sink.ts';
+import { computeDisplay, DISPLAY_GRACE_MS, EMPTY_DISPLAY, type DisplaySpec } from './lab/display.ts';
 import { errorMessage } from './types.ts';
 import type { CpuSample, FpsSample, IterationMetrics, MetricsTarget, Monitor } from './types.ts';
 
@@ -34,8 +35,12 @@ export const deviceStarters: Starters = {
 export type MetricsSession = {
   /** Synchronous host timestamp (ms). Never waits on a collector. */
   mark(): number;
-  /** Reduces the samples around [t0, t1]. Waits only for samples that are still in flight (Android FPS reads back ~2 s late). */
-  window(t0: number, t1: number): Promise<IterationMetrics>;
+  /**
+   * Reduces the samples around [t0, t1]. Waits only for samples that are still in flight (Android FPS reads back ~2 s late).
+   * With `display` (iOS lab), also reads initialDisplay / fullDisplay from the app's events in that window (they need the stream to
+   * run a little past t1, since the app reports a draw a moment after it happens).
+   */
+  window(t0: number, t1: number, display?: DisplaySpec): Promise<IterationMetrics>;
   /**
    * When the screen came to rest after `after` (host ms): the app's last drawn frame once it has drawn nothing for a
    * quiet period. Android reports a pushed screen in the tree while it is still sliding in, so `run` ends mid-slide;
@@ -185,9 +190,11 @@ export async function startMetrics(options: StartOptions): Promise<MetricsSessio
         lab.setHold(Math.max(Number(process.env.PERFKIT_LAB_HOLD_MS) || 0, labRunMs * 1.6 + 1500, 3000));
       },
     } : {}),
-    async window(t0, t1) {
+    async window(t0, t1, display) {
+      // events ride the sample batches: once samples past t1 + grace are in, so is every event of the window
+      const need = lab && display ? t1 + DISPLAY_GRACE_MS : t1;
       const ready = () => {
-        const cpuOk = lab ? (lab.ingest.lastSampleAt() ?? -Infinity) >= t1 : !cpuAlive || (cpu.length > 0 && cpu[cpu.length - 1].at >= t1);
+        const cpuOk = lab ? (lab.ingest.lastSampleAt() ?? -Infinity) >= need : !cpuAlive || (cpu.length > 0 && cpu[cpu.length - 1].at >= t1);
         const fpsOk = !fpsAlive || [...fpsByKey.values()].some((b) => b.at >= t1);
         return cpuOk && fpsOk;
       };
@@ -208,7 +215,10 @@ export async function startMetrics(options: StartOptions): Promise<MetricsSessio
       const reduced = reduce(lab ? lab.ingest.cpuSamples() : cpu, [...fpsByKey.values()], t0, t1);
       const leak = lab?.ioDuring(t0, t1) ? 'the app uploaded lab samples during the window (it ran longer than the hold); CPU/RAM may include network cost' : undefined;
       const why = late ?? gap ?? leak;
-      return { ...reduced, ...(why ? { gap: why } : {}) };
+      const shown = display ? (lab ? computeDisplay(lab.ingest.events(), t0, t1, display) : EMPTY_DISPLAY) : undefined;
+      // the SDK predates lab events: say so instead of blaming the app's measure name
+      if (shown && lab && lab.ingest.eventCount === 0) shown.note = 'the app sent no lab events: rebuild it with `perfkit-cli build ios` against a perfkit-sdk that streams them (lab protocol v2)';
+      return { ...reduced, ...(shown ? { display: shown } : {}), ...(why ? { gap: why } : {}) };
     },
     async stop() {
       stopping = true;

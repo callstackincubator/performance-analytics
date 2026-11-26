@@ -299,8 +299,10 @@ import { perf } from 'perfkit-cli'; // add mock here to use mock.generate / mock
  * Configure the performance test.
  */
 perf.iterations({ warmup: 1, measured: 5 });
-perf.budget('fullDisplay', { p50: 500, p95: 800 }); // ms (FAKE for now)
-// perf.budget('initialDisplay', { p50: 200, p95: 350 }); // ms (FAKE for now)
+// iOS: the app's own performance.measure names that end the screen (an event that never fires gives n/a)
+// perf.display({ initial: 'example.fcp', full: 'example.lcp' });
+perf.budget('fullDisplay', { p50: 500, p95: 800 }); // ms, from perf.display (iOS)
+// perf.budget('initialDisplay', { p50: 200, p95: 350 }); // ms, from perf.display (iOS)
 // perf.budget('cpu', { p50: 30, p95: 50 }); // % of one core, measured (100 = one full core)
 // perf.budget('memory', { p50: 250, p95: 300 }); // peak MB, measured
 // perf.budget('fps', { p50: 55 }); // mean display FPS; physical device only (skipped with a warning on simulators)

@@ -121,6 +121,10 @@ class MargeloAnalyticsSdkModule(reactContext: ReactApplicationContext) :
 
   override fun labWindow(open: Boolean, maxMs: Double) = Unit
 
+  override fun labEvent(name: String, kind: String, startMs: Double, durationMs: Double) = Unit
+
+  override fun isLabEnabled(): Boolean = false
+
   override fun flushNow() {
     AnalyticsNativeSdk.flushNow(reactApplicationContext)
   }

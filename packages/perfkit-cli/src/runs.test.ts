@@ -17,7 +17,7 @@ function report(values: number[], startedAt = '2026-01-01T00:00:00.000Z', limit 
   const iterations = [it(0, 'warmup', 9999), ...values.map((v, i) => it(i + 1, 'measured', v))];
   const agg = aggregate(values.map(m));
   return {
-    title: 'open list', startedAt, durationMs: 1000, status: 'passed', device: 'd', build: 'release', fakeMetrics: ['initialDisplay', 'fullDisplay'], metricSources: [], fpsScope: 'device', fpsAvailable: false,
+    title: 'open list', startedAt, durationMs: 1000, status: 'passed', device: 'd', build: 'release', metricSources: [], fpsScope: 'device', fpsAvailable: false,
     iterations: { warmup: 1, measured: values.length }, setup: { steps: [] }, mocks: [],
     measures: [{ name: 'open', iterations, aggregate: agg, budgets: checkBudgets(agg, { fullDisplay: { p50: limit } }) }],
   };

@@ -5,8 +5,10 @@ import Darwin
 /// (build flag + lab host). Samples continuously on its own timer, buffers in memory, and talks to the
 /// host over a dedicated protocol:
 ///
-///   POST <host>/lab/samples  {"v":1,"samples":[{"seq","tm","cpuMs","memBytes"}],"pings":[{"t0","t1","th"}],
+///   POST <host>/lab/samples  {"v":2,"samples":[{"seq","tm","cpuMs","memBytes"}],"pings":[{"t0","t1","th"}],
+///                             "events":[{"name","kind","tm","start"?,"dur"?,"detail"?}]?,
 ///                             "clock":{"t0","t1","th","rtt","n"}?, "sendTm", "held"}
+///   (v1, before `events`, is the same body without them.)
 ///   POST <host>/lab/ping     {} -> {"th": <host epoch ms>, "hold"?: <ms>}
 ///   GET  <host>/lab/control[?ack=<id>]  long poll, kept open and re-armed after every reply ->
 ///        {"id","cmd":"open","maxMs"} | {"id","cmd":"close"} | {"id":0,"cmd":"noop"}
@@ -14,6 +16,9 @@ import Darwin
 /// Control channel: `open` buffers (no network I/O but the idle control socket) for at most `maxMs`, and the re-arm that follows
 /// carries `ack=<id>` so the host knows the window is really open. `close` flushes, pings (a short burst) and posts a batch with
 /// `"drain": <id>`. A host without `/lab/control` (404) leaves the old paths (`hold` in a ping reply, `open`/`close` from JS).
+///
+/// Events (paint marks, app marks and measures) are buffered exactly like samples and ride the same batches, so they add no
+/// network I/O inside a window. `tm` is when the event happened (a measure's end), on the same clock as the samples.
 ///
 /// `tm`/`t0`/`t1`/`sendTm` are monotonic uptime ms (`CLOCK_UPTIME_RAW`). The device wall clock is never used.
 /// Network I/O happens only while no measurement window is open (see `holdFlush` / `releaseFlush`).
@@ -23,6 +28,7 @@ final class LabSink {
   private let q = DispatchQueue(label: "com.margeloanalyticssdk.lab", qos: .userInteractive)
   private(set) var config: LabModeConfig?
   private var samples: [[String: Any]] = []
+  private var events: [[String: Any]] = []
   private var pings: [[String: Double]] = []
   private var group: [(t0: Double, t1: Double, th: Double)] = []
   private var bestClock: [String: Double]?
@@ -40,6 +46,7 @@ final class LabSink {
   private var controlNeedsRearm = false
   private var controlStarted = false
   private let maxBufferedSamples = 20_000
+  private let maxBufferedEvents = 2_000
   private lazy var session: URLSession = {
     let c = URLSessionConfiguration.ephemeral
     c.httpShouldUsePipelining = true
@@ -75,6 +82,20 @@ final class LabSink {
       t.resume()
       self.armControl(ack: nil)
       AnalyticsLogger.i("Lab sink started intervalMs=\(Int(config.sampleIntervalMs)) host=\(config.host)")
+    }
+  }
+
+  /// Buffers an event for the next batch; no I/O. `tm` is the event time (a measure's end) in uptime ms. Ignored when lab mode is off.
+  /// `kind` is `native` (SDK-owned), `mark` or `measure` (the app's `performance.mark` / `performance.measure`).
+  func recordEvent(name: String, kind: String, tm: Double, startMs: Double? = nil, durationMs: Double? = nil, detail: [String: String]? = nil) {
+    q.async {
+      guard self.config != nil else { return }
+      var e: [String: Any] = ["name": name, "kind": kind, "tm": tm]
+      if let startMs { e["start"] = startMs }
+      if let durationMs { e["dur"] = durationMs }
+      if let detail, !detail.isEmpty { e["detail"] = detail }
+      if self.events.count >= self.maxBufferedEvents { self.events.removeFirst(self.events.count - self.maxBufferedEvents + 1) }
+      self.events.append(e)
     }
   }
 
@@ -180,11 +201,13 @@ final class LabSink {
   private func flush(_ now: Double) {
     guard let config else { return }
     lastFlushMs = now
-    if samples.isEmpty && pings.isEmpty && bestClock == nil { return }
-    var body: [String: Any] = ["v": 1, "samples": samples, "pings": pings, "sendTm": now, "held": holdDeadlineMs != nil]
+    if samples.isEmpty && pings.isEmpty && events.isEmpty && bestClock == nil { return }
+    var body: [String: Any] = ["v": 2, "samples": samples, "pings": pings, "sendTm": now, "held": holdDeadlineMs != nil]
+    if !events.isEmpty { body["events"] = events }
     if let bestClock { body["clock"] = bestClock }
     if burstRemaining == 0, let drainId { body["drain"] = drainId }
     samples.removeAll(keepingCapacity: true)
+    events.removeAll(keepingCapacity: true)
     pings.removeAll(keepingCapacity: true)
     bestClock = nil
     post("lab/samples", body: body, host: config.host) { _ in }

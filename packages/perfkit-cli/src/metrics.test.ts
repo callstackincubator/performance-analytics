@@ -1,14 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregate, breachOp, checkBudgets, fakeMetrics, percentile, type Metrics } from './metrics.ts';
+import { aggregate, breachOp, checkBudgets, percentile, type Metrics } from './metrics.ts';
 
 const m = (o: Partial<Metrics>): Metrics => ({ initialDisplay: 1, fullDisplay: 2, cpu: null, memory: null, fps: null, ...o });
-
-test('fakeMetrics only generates the display metrics, deterministically', () => {
-  const a = fakeMetrics('x', 1, 100);
-  assert.deepEqual(Object.keys(a).sort(), ['fullDisplay', 'initialDisplay']);
-  assert.deepEqual(a, fakeMetrics('x', 1, 100));
-});
 
 test('percentile is nearest rank', () => {
   assert.equal(percentile([1, 2, 3, 4, 5], 50), 3);

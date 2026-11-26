@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { basename, join } from 'node:path';
 import { GENERATED_DIR, fixturesInUse, prepareMock, resolveMock, type FixtureFile, type Progress } from './fixtures.ts';
 import type { MockSpec } from './mock.ts';
-import { sha } from './rng.ts';
+import { sha } from './hash.ts';
 
 export const MANIFEST_FILE = '.perf/build-manifest.json';
 

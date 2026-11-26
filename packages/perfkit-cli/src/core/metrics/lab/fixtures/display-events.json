@@ -1,0 +1,198 @@
+[
+ {
+  "path": "/lab/samples",
+  "body": {
+   "v": 2,
+   "pings": [
+    {
+     "t0": 1000000,
+     "t1": 1000020,
+     "th": 5000010
+    }
+   ],
+   "samples": [
+    {
+     "seq": 1,
+     "tm": 1000000,
+     "cpuMs": 0,
+     "memBytes": 52428800
+    },
+    {
+     "seq": 2,
+     "tm": 1000100,
+     "cpuMs": 50,
+     "memBytes": 52428800
+    },
+    {
+     "seq": 3,
+     "tm": 1000200,
+     "cpuMs": 100,
+     "memBytes": 52428800
+    }
+   ],
+   "events": [
+    {
+     "name": "app.launchStart",
+     "kind": "native",
+     "tm": 1000050,
+     "detail": {
+      "startType": "cold"
+     }
+    },
+    {
+     "name": "app.fcp",
+     "kind": "native",
+     "tm": 1000450,
+     "start": 1000050,
+     "dur": 400,
+     "detail": {
+      "startType": "cold",
+      "source": "auto-rn"
+     }
+    },
+    {
+     "name": "posts.lcp",
+     "kind": "measure",
+     "tm": 1001250,
+     "start": 1000100,
+     "dur": 1150
+    }
+   ],
+   "sendTm": 1000300,
+   "held": false
+  }
+ },
+ {
+  "path": "/lab/samples",
+  "body": {
+   "v": 2,
+   "samples": [
+    {
+     "seq": 4,
+     "tm": 1005000,
+     "cpuMs": 200,
+     "memBytes": 52428800
+    },
+    {
+     "seq": 5,
+     "tm": 1005100,
+     "cpuMs": 250,
+     "memBytes": 52428800
+    }
+   ],
+   "events": [
+    {
+     "name": "app.navigation.route-change",
+     "kind": "mark",
+     "tm": 1005000,
+     "start": 1005000,
+     "dur": 0
+    },
+    {
+     "name": "posts.fcp",
+     "kind": "measure",
+     "tm": 1005180,
+     "start": 1005020,
+     "dur": 160
+    },
+    {
+     "name": "posts.lcp",
+     "kind": "measure",
+     "tm": 1005900,
+     "start": 1005020,
+     "dur": 880
+    },
+    {
+     "name": "posts.lcp",
+     "kind": "measure",
+     "tm": 1008000,
+     "start": 1007900,
+     "dur": 100
+    }
+   ],
+   "sendTm": 1005300,
+   "held": false
+  }
+ },
+ {
+  "path": "/lab/samples",
+  "body": {
+   "v": 2,
+   "samples": [
+    {
+     "seq": 6,
+     "tm": 1010000,
+     "cpuMs": 300,
+     "memBytes": 52428800
+    }
+   ],
+   "events": [
+    {
+     "name": "posts.lcp",
+     "kind": "measure",
+     "tm": 1010700,
+     "start": 1010000,
+     "dur": 700
+    }
+   ],
+   "sendTm": 1010100,
+   "held": false
+  }
+ },
+ {
+  "path": "/lab/samples",
+  "body": {
+   "v": 2,
+   "pings": [
+    {
+     "t0": 1020000,
+     "t1": 1020020,
+     "th": 5020010
+    }
+   ],
+   "samples": [
+    {
+     "seq": 1,
+     "tm": 1020000,
+     "cpuMs": 0,
+     "memBytes": 52428800
+    },
+    {
+     "seq": 2,
+     "tm": 1020100,
+     "cpuMs": 40,
+     "memBytes": 52428800
+    }
+   ],
+   "events": [
+    {
+     "name": "app.launchStart",
+     "kind": "native",
+     "tm": 1020000,
+     "detail": {
+      "startType": "cold"
+     }
+    },
+    {
+     "name": "app.fcp",
+     "kind": "native",
+     "tm": 1020300,
+     "start": 1020000,
+     "dur": 300,
+     "detail": {
+      "startType": "cold"
+     }
+    },
+    {
+     "name": "posts.lcp",
+     "kind": "measure",
+     "tm": 1020800,
+     "start": 1020000,
+     "dur": 800
+    }
+   ],
+   "sendTm": 1020200,
+   "held": false
+  }
+ }
+]

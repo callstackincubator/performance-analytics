@@ -14,6 +14,13 @@ export interface Spec extends TurboModule {
     metrics: Array<string> | null
   ): void;
   labWindow(open: boolean, maxMs: number): void;
+  labEvent(
+    name: string,
+    kind: string,
+    startMs: number,
+    durationMs: number
+  ): void;
+  isLabEnabled(): boolean;
   getStartupMarks(): {
     processStart?: number;
     launchStart?: number;

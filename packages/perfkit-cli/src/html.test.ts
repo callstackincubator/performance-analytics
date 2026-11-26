@@ -6,7 +6,7 @@ import type { PerfReport } from './report.ts';
 const phase = { pass: true, ms: 5, steps: [] };
 const mk = (title: string, status: 'passed' | 'failed') =>
   ({
-    title, startedAt: 'now', durationMs: 1000, status, device: 'iPhone 17', build: 'release', fakeMetrics: ['initialDisplay', 'fullDisplay'], metricSources: ['proc'], fpsScope: 'device', fpsAvailable: false,
+    title, startedAt: 'now', durationMs: 1000, status, device: 'iPhone 17', build: 'release', metricSources: ['proc'], fpsScope: 'device', fpsAvailable: false,
     iterations: { warmup: 1, measured: 1 }, setup: { steps: [] }, mocks: [],
     measures: [{ name: 'm<x>', iterations: [
       { n: 0, phase: 'warmup', run: phase, reset: phase, ready: null, metrics: { initialDisplay: 1, fullDisplay: 2, cpu: 3, memory: 4, fps: null } },
