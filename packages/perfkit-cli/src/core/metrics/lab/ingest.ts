@@ -4,7 +4,7 @@ import type { CpuSample } from '../types.ts';
 export type LabWireSample = { seq: number; tm: number; cpuMs?: number; memBytes?: number };
 /** A ping the device made: `t0`/`t1` device monotonic ms around the request, `th` the host epoch ms in the reply. */
 export type LabWirePing = { t0: number; t1: number; th: number };
-export type LabBatch = { v?: number; samples?: LabWireSample[]; pings?: LabWirePing[]; clock?: LabWirePing & { rtt?: number; n?: number }; sendTm?: number; held?: boolean };
+export type LabBatch = { v?: number; samples?: LabWireSample[]; pings?: LabWirePing[]; clock?: LabWirePing & { rtt?: number; n?: number }; sendTm?: number; held?: boolean; /** id of the control `close` this batch completes */ drain?: number };
 
 /** Offset (host epoch ms minus device mid-point) of the ping the best clock estimate comes from. */
 type ClockPoint = { mid: number; offset: number; rtt: number };
@@ -64,6 +64,14 @@ export class LabIngest {
   private lastTm = -Infinity;
   /** Host times (`performance.now()` ms) at which the device did network I/O (a sample batch or a ping). */
   readonly io: number[] = [];
+  private clockRtts: number[] = [];
+
+  /** Median and max of the best-of-burst RTT / 2 over all bursts: the clock offset's worst-case asymmetry error (ms). */
+  clockBound(): { median: number; max: number; n: number } | undefined {
+    if (!this.clockRtts.length) return undefined;
+    const b = this.clockRtts.map((r) => r / 2).sort((x, y) => x - y);
+    return { median: b[Math.floor(b.length / 2)], max: b[b.length - 1], n: b.length };
+  }
 
   constructor(origin: number = performance.timeOrigin, reachMs?: number) {
     this.clock = new ClockMap(origin, reachMs);
@@ -73,7 +81,10 @@ export class LabIngest {
   push(batch: LabBatch, recv: number): void {
     this.io.push(recv);
     for (const p of batch.pings ?? []) this.clock.add(p);
-    if (batch.clock) this.clock.add(batch.clock);
+    if (batch.clock) {
+      this.clock.add(batch.clock);
+      if (Number.isFinite(batch.clock.rtt)) this.clockRtts.push(batch.clock.rtt!);
+    }
     for (const s of batch.samples ?? []) {
       if (!Number.isFinite(s.seq) || !Number.isFinite(s.tm)) continue;
       if (s.seq <= this.lastSeq || s.tm < this.lastTm) this.epoch++;

@@ -246,7 +246,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
           const t0 = performance.now();
           const run = (await phase(spec.run))!;
           const t1 = performance.now();
-          metricsSession?.endWindow?.(t1 - t0);
+          await metricsSession?.endWindow?.(t1 - t0);
           // Android: the screen is in the tree while still sliding in, so wait for its last frame before reset and
           // close the CPU/RAM window there. After t1, so `run`'s time is unchanged.
           const t1Metrics = metricsSession && run.pass ? await metricsSession.settled(t1) : t1;

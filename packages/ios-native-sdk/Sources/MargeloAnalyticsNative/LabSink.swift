@@ -8,6 +8,12 @@ import Darwin
 ///   POST <host>/lab/samples  {"v":1,"samples":[{"seq","tm","cpuMs","memBytes"}],"pings":[{"t0","t1","th"}],
 ///                             "clock":{"t0","t1","th","rtt","n"}?, "sendTm", "held"}
 ///   POST <host>/lab/ping     {} -> {"th": <host epoch ms>, "hold"?: <ms>}
+///   GET  <host>/lab/control[?ack=<id>]  long poll, kept open and re-armed after every reply ->
+///        {"id","cmd":"open","maxMs"} | {"id","cmd":"close"} | {"id":0,"cmd":"noop"}
+///
+/// Control channel: `open` buffers (no network I/O but the idle control socket) for at most `maxMs`, and the re-arm that follows
+/// carries `ack=<id>` so the host knows the window is really open. `close` flushes, pings (a short burst) and posts a batch with
+/// `"drain": <id>`. A host without `/lab/control` (404) leaves the old paths (`hold` in a ping reply, `open`/`close` from JS).
 ///
 /// `tm`/`t0`/`t1`/`sendTm` are monotonic uptime ms (`CLOCK_UPTIME_RAW`). The device wall clock is never used.
 /// Network I/O happens only while no measurement window is open (see `holdFlush` / `releaseFlush`).
@@ -27,7 +33,12 @@ final class LabSink {
   private var windowApiUsed = false
   private var burstRemaining = 0
   private var pendingHostHoldMs: Double?
-  private let pingsPerGroup = 10
+  private let pingsPerGroup = 5
+  private var drainId: Int?
+  private var controlDisabled = false
+  private var controlBackoffMs = 500.0
+  private var controlNeedsRearm = false
+  private var controlStarted = false
   private let maxBufferedSamples = 20_000
   private lazy var session: URLSession = {
     let c = URLSessionConfiguration.ephemeral
@@ -35,6 +46,16 @@ final class LabSink {
     c.httpMaximumConnectionsPerHost = 1
     c.timeoutIntervalForRequest = 5
     c.waitsForConnectivity = false
+    return URLSession(configuration: c)
+  }()
+
+  /// Long-poll session: the request timeout outlasts the host's 20 s keep-alive, and nothing here shares the 5 s data-path timeout.
+  private lazy var controlSession: URLSession = {
+    let c = URLSessionConfiguration.ephemeral
+    c.timeoutIntervalForRequest = 60
+    c.timeoutIntervalForResource = 3600
+    c.waitsForConnectivity = false
+    c.httpMaximumConnectionsPerHost = 1
     return URLSession(configuration: c)
   }()
 
@@ -52,18 +73,19 @@ final class LabSink {
       t.setEventHandler { [weak self] in self?.tick() }
       self.sampleTimer = t
       t.resume()
+      self.armControl(ack: nil)
       AnalyticsLogger.i("Lab sink started intervalMs=\(Int(config.sampleIntervalMs)) host=\(config.host)")
     }
   }
 
   /// Open a measurement window: keep sampling but do no network I/O until `releaseFlush()` or `maxMs` elapse.
-  func holdFlush(maxMs: Double) {
-    q.async {
-      guard self.config != nil else { return }
-      self.windowApiUsed = true
-      let capped = min(max(maxMs, 0), LabMode.maxHoldMs)
-      self.holdDeadlineMs = LabSink.nowMs() + capped
-    }
+  func holdFlush(maxMs: Double) { q.async { self.holdFlush(maxMs: maxMs, inQueue: true) } }
+
+  private func holdFlush(maxMs: Double, inQueue: Bool) {
+    guard config != nil else { return }
+    windowApiUsed = true
+    let capped = min(max(maxMs, 0), LabMode.maxHoldMs)
+    holdDeadlineMs = LabSink.nowMs() + capped
   }
 
   /// Close the window: flush everything buffered, then run a ping burst.
@@ -99,6 +121,58 @@ final class LabSink {
     flush(LabSink.nowMs())
     burstRemaining = pingsPerGroup
     sendPing()
+    if controlNeedsRearm { armControl(ack: nil) }
+  }
+
+  // MARK: - Control channel (q)
+
+  private func armControl(ack: Int?) {
+    guard let config, !controlDisabled else { return }
+    if holdDeadlineMs != nil && ack == nil { controlNeedsRearm = true; return } // no reconnects inside a window
+    controlNeedsRearm = false
+    controlStarted = true
+    var comps = URLComponents(url: config.host.appendingPathComponent("lab/control"), resolvingAgainstBaseURL: false)
+    if let ack { comps?.queryItems = [URLQueryItem(name: "ack", value: String(ack))] }
+    guard let url = comps?.url else { return }
+    controlSession.dataTask(with: url) { [weak self] data, resp, err in
+      guard let self else { return }
+      self.q.async { self.controlReply(data: data, status: (resp as? HTTPURLResponse)?.statusCode, failed: err != nil) }
+    }.resume()
+  }
+
+  private func controlReply(data: Data?, status: Int?, failed: Bool) {
+    if status == 404 || status == 405 { controlDisabled = true; return } // host predates the control channel: stay on holds
+    guard !failed, status == 200, let data, let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let cmd = j["cmd"] as? String else {
+      let delay = controlBackoffMs
+      controlBackoffMs = min(controlBackoffMs * 2, 5000)
+      q.asyncAfter(deadline: .now() + .milliseconds(Int(delay))) { self.armControl(ack: nil) }
+      return
+    }
+    controlBackoffMs = 500
+    let id = (j["id"] as? Int) ?? 0
+    switch cmd {
+    case "open":
+      let maxMs = (j["maxMs"] as? Double) ?? LabMode.maxHoldMs
+      holdFlush(maxMs: maxMs, inQueue: true)
+      armControl(ack: id) // confirms the window is open; the next request after this is the idle poll
+    case "close":
+      drainId = id
+      armControl(ack: id) // before the burst, so no control I/O lands in the flush window of the host
+      closeWindow()
+    default:
+      armControl(ack: nil)
+    }
+  }
+
+  /// Host-initiated close: flush, ping burst, and a final batch tagged with `drain`. Works whether or not the hold still runs.
+  private func closeWindow() {
+    guard config != nil else { return }
+    holdDeadlineMs = nil
+    if burstRemaining > 0 { return } // a release is already pinging: its final batch carries `drain`
+    burstRemaining = pingsPerGroup // set first so the buffer flush below is not tagged as the drain
+    flush(LabSink.nowMs())
+    sendPing()
   }
 
   // MARK: - Transport (q)
@@ -109,6 +183,7 @@ final class LabSink {
     if samples.isEmpty && pings.isEmpty && bestClock == nil { return }
     var body: [String: Any] = ["v": 1, "samples": samples, "pings": pings, "sendTm": now, "held": holdDeadlineMs != nil]
     if let bestClock { body["clock"] = bestClock }
+    if burstRemaining == 0, let drainId { body["drain"] = drainId }
     samples.removeAll(keepingCapacity: true)
     pings.removeAll(keepingCapacity: true)
     bestClock = nil
@@ -144,10 +219,11 @@ final class LabSink {
       burstRemaining -= 1
       if burstRemaining > 0 { sendPing(); return }
       flush(LabSink.nowMs()) // deliver the pings / best clock
+      if drainId != nil { drainId = nil }
     }
     if let hold = pendingHostHoldMs {
       pendingHostHoldMs = nil
-      holdFlush(maxMs: hold)
+      holdFlush(maxMs: hold, inQueue: true)
     }
   }
 

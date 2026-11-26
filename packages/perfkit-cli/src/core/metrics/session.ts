@@ -53,7 +53,7 @@ export type MetricsSession = {
    */
   beginWindow?(): Promise<void>;
   /** Lab sink only: right after t1, with the measured phase's duration; sizes the next hold. */
-  endWindow?(runMs: number): void;
+  endWindow?(runMs: number): Promise<void> | void;
   stop(): Promise<void>;
   /** FPS needs a physical device; false on simulators/emulators (fps is then always null). */
   fpsAvailable: boolean;
@@ -97,6 +97,7 @@ export async function startMetrics(options: StartOptions): Promise<MetricsSessio
   let fpsAlive = false;
   let gap: string | undefined;
   let labRunMs = 0;
+  let labControlled = false;
   const monitors: Monitor[] = [];
 
   const startCpu = async (): Promise<Monitor> => {
@@ -176,12 +177,16 @@ export async function startMetrics(options: StartOptions): Promise<MetricsSessio
     settled: (after) => (frames ? waitForQuiet(frames, after, { ...options.quiet, signal: abort.signal }) : Promise.resolve(after)),
     ...(lab ? {
       async beginWindow() {
+        // control channel: the app is told to hold and confirms before t0; the safety net outlasts the longest run so far
+        labControlled = await lab.beginControlled(Math.min(Math.max(labRunMs * 2 + 5000, 15_000), 60_000));
+        if (labControlled) return;
         if (lab.hold === 0) lab.setHold(Number(process.env.PERFKIT_LAB_HOLD_MS) || LAB_DEFAULT_HOLD_MS);
         // the measured phase is not known yet: ask for a hold with room for the last one (min 1 s)
         await lab.openWindow(Math.max(labRunMs * 1.3 + 300, 1000));
       },
-      endWindow(runMs: number) {
+      async endWindow(runMs: number) {
         labRunMs = Math.max(labRunMs, runMs);
+        if (labControlled) { await lab.endControlled(); return; }
         lab.setHold(Math.max(Number(process.env.PERFKIT_LAB_HOLD_MS) || 0, labRunMs * 1.6 + 1500, 3000));
       },
     } : {}),

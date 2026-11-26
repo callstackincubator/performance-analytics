@@ -130,3 +130,110 @@ test('support: selection env, LAN address choice, and the SDK capability check',
   assert.equal(lanAddress({ lo0: nic('127.0.0.1', true) }), undefined);
   assert.match(labSupportProblem('/nonexistent-project') ?? '', /not installed/);
 });
+
+/** A fake app: long-polls /lab/control like the SDK does, acks by re-arming, and answers `close` with a drain batch. */
+function fakeApp(port: number, opts: { onCmd?: (c: { id: number; cmd: string; maxMs?: number }) => void } = {}) {
+  let stop = false;
+  const base = `http://127.0.0.1:${port}`;
+  const loop = async () => {
+    let ack: number | undefined;
+    while (!stop) {
+      let c: { id: number; cmd: string; maxMs?: number };
+      try {
+        const r = await fetch(`${base}/lab/control${ack ? `?ack=${ack}` : ''}`);
+        c = (await r.json()) as typeof c;
+      } catch {
+        await new Promise((r) => setTimeout(r, 20)); // reconnect after a drop
+        continue;
+      }
+      ack = c.cmd === 'noop' ? undefined : c.id;
+      if (c.cmd !== 'noop') opts.onCmd?.(c);
+      if (c.cmd === 'close') void fetch(`${base}/lab/samples`, { method: 'POST', body: JSON.stringify({ v: 1, drain: c.id, pings: [{ t0: 0, t1: 1, th: 5 }] }) });
+    }
+  };
+  void loop();
+  return { stop: () => { stop = true; } };
+}
+
+test('control: open is confirmed by the next control request before beginControlled returns; close waits for the drain', async () => {
+  const sink = new LabSink();
+  const port = await sink.listen(0);
+  const seen: string[] = [];
+  const app = fakeApp(port, { onCmd: (c) => seen.push(`${c.cmd}${c.maxMs ? `:${c.maxMs}` : ''}`) });
+  try {
+    sink.setHold(3000); // a leftover sticky hold must be cleared once the control channel is in use
+    assert.equal(await sink.beginControlled(12_000), true);
+    assert.equal(sink.hold, 0);
+    assert.deepEqual(seen, ['open:12000']);
+    const w0 = performance.now();
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(sink.ioDuring(w0, performance.now()), false, 'an open window has no traffic: the idle poll stays quiet');
+    assert.equal(await sink.endControlled(), true);
+    assert.deepEqual(seen, ['open:12000', 'close']);
+    // a second window works the same way
+    assert.equal(await sink.beginControlled(5000), true);
+    assert.equal(await sink.endControlled(), true);
+  } finally {
+    app.stop();
+    await sink.close();
+  }
+});
+
+test('control: no control connection means beginControlled is false (sticky-hold fallback)', async () => {
+  const sink = new LabSink();
+  await sink.listen(0);
+  try {
+    const t = performance.now();
+    assert.equal(await sink.beginControlled(1000), false);
+    assert.ok(performance.now() - t < 2500, 'waits only briefly for a first connection');
+    const t2 = performance.now();
+    assert.equal(await sink.beginControlled(1000), false);
+    assert.ok(performance.now() - t2 < 50, 'and only once');
+  } finally {
+    await sink.close();
+  }
+});
+
+test('control: an app that never acks gets the open withdrawn and the caller falls back', async () => {
+  const sink = new LabSink();
+  const port = await sink.listen(0);
+  // reads the command but never re-arms with an ack
+  const p = sink.beginControlled(1000, 100);
+  const got = await fetch(`http://127.0.0.1:${port}/lab/control`).then((x) => x.json()) as { cmd: string };
+  assert.equal(got.cmd, 'open');
+  assert.equal(await p, false);
+  await sink.close();
+});
+
+test('control: a dropped connection reconnects and still gets the next command', async () => {
+  const sink = new LabSink();
+  const port = await sink.listen(0);
+  const app = fakeApp(port);
+  try {
+    assert.equal(await sink.beginControlled(1000), true);
+    assert.equal(await sink.endControlled(), true);
+    // a second poller (a reconnect) replaces the first one, which is answered with a no-op
+    const noop = await fetch(`http://127.0.0.1:${port}/lab/control`).then((x) => x.json()) as { cmd: string };
+    assert.ok(['noop', 'open', 'close'].includes(noop.cmd));
+    assert.equal(await sink.beginControlled(1000), true);
+    assert.equal(await sink.endControlled(), true);
+  } finally {
+    app.stop();
+    await sink.close();
+  }
+});
+
+test('control: traffic inside an open window is flagged as a leak', async () => {
+  const sink = new LabSink();
+  const port = await sink.listen(0);
+  const app = fakeApp(port);
+  try {
+    assert.equal(await sink.beginControlled(5000), true);
+    const t0 = performance.now();
+    sink.handle('/lab/ping', '{}'); // the app wakes up mid-window
+    assert.equal(sink.ioDuring(t0 - 1, performance.now() + 1), true);
+  } finally {
+    app.stop();
+    await sink.close();
+  }
+});
