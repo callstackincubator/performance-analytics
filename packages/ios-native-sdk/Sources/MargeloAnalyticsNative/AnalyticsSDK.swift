@@ -157,7 +157,8 @@ final class AnalyticsSDK: NSObject {
       self.host = host
       self.apiKey = apiKey
       BackgroundTransport.shared.registerTaskIfNeeded(dataStore: self.dataStore, host: host, apiKey: apiKey)
-      self.sampleIntervalMs = max(1_000, sampleIntervalMs)
+      self.sampleIntervalMs = max(100, sampleIntervalMs) // SPIKE 0.2: floor 1000 -> 100
+      LabSink.shared.start(host: host)
       self.enableBackgroundSampling = enableBackgroundSampling
       self.autoInjectFCP = autoInjectFCP
       self.enableTouchTracking = enableTouchTracking
