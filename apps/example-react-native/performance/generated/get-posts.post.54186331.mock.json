@@ -1,0 +1,622 @@
+{
+ "meta": {
+  "route": "GET /posts",
+  "kind": "generate",
+  "hash": "541863312b54aa1d6fd3341b6a0bd1e047204c9c1748dabbf2dcc9aea381549a",
+  "input": "Post",
+  "options": {
+   "seed": 42,
+   "items": 100
+  },
+  "owner": "post to comments, 100 posts and 200 comments",
+  "model": "chatgpt.responses:gpt-6-luna",
+  "generatedAt": "2026-11-20T07:38:05.544Z",
+  "items": 100,
+  "contextFiles": [
+   "src/api/types.ts"
+  ]
+ },
+ "generator": "(i, rng) => {\n  const titles = [\"A quieter morning in the city\", \"Notes from the riverside path\", \"The little shop around the corner\", \"A weekend table for friends\", \"Clouds rolling over the hills\", \"Finding time for a longer walk\", \"The last light on Maple Street\", \"A garden growing in small spaces\", \"Coffee before the early train\", \"What we learned from the rain\", \"An afternoon at the market\", \"A new view from the old bridge\"];\n  const places = [\"Portland\", \"Austin\", \"Madison\", \"Bristol\", \"Oslo\", \"Kyoto\", \"Denver\", \"Valencia\", \"Halifax\", \"Lyon\"];\n  const details = [\"The streets were still and the bakery had just opened.\", \"A neighbor shared a useful tip while we waited in line.\", \"We took the long way home and found a lovely view.\", \"By sunset, the whole block seemed to have slowed down.\", \"A simple plan turned into a memorable afternoon.\", \"The best part was having nowhere else to be.\", \"Everyone brought something small to share.\", \"We left with a few good ideas for next time.\", \"The breeze made the walk feel shorter than it was.\", \"It was a welcome reminder to notice the little things.\"];\n  const title = titles[i % titles.length];\n  const place = places[Math.floor(rng() * places.length)];\n  const detail = details[Math.floor(rng() * details.length)];\n  return { id: i + 1, userId: Math.floor(rng() * 10) + 1, title: title + \" in \" + place, body: detail + \" \" + place + \" has a way of making an ordinary day feel special.\" };\n}",
+ "data": [
+  {
+   "id": 1,
+   "userId": 9,
+   "title": "A quieter morning in the city in Denver",
+   "body": "A simple plan turned into a memorable afternoon. Denver has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 2,
+   "userId": 6,
+   "title": "Notes from the riverside path in Denver",
+   "body": "A neighbor shared a useful tip while we waited in line. Denver has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 3,
+   "userId": 9,
+   "title": "The little shop around the corner in Madison",
+   "body": "Everyone brought something small to share. Madison has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 4,
+   "userId": 9,
+   "title": "A weekend table for friends in Oslo",
+   "body": "We took the long way home and found a lovely view. Oslo has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 5,
+   "userId": 2,
+   "title": "Clouds rolling over the hills in Valencia",
+   "body": "By sunset, the whole block seemed to have slowed down. Valencia has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 6,
+   "userId": 7,
+   "title": "Finding time for a longer walk in Kyoto",
+   "body": "Everyone brought something small to share. Kyoto has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 7,
+   "userId": 9,
+   "title": "The last light on Maple Street in Portland",
+   "body": "A simple plan turned into a memorable afternoon. Portland has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 8,
+   "userId": 1,
+   "title": "A garden growing in small spaces in Portland",
+   "body": "The best part was having nowhere else to be. Portland has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 9,
+   "userId": 2,
+   "title": "Coffee before the early train in Madison",
+   "body": "The streets were still and the bakery had just opened. Madison has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 10,
+   "userId": 1,
+   "title": "What we learned from the rain in Valencia",
+   "body": "The best part was having nowhere else to be. Valencia has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 11,
+   "userId": 5,
+   "title": "An afternoon at the market in Austin",
+   "body": "The breeze made the walk feel shorter than it was. Austin has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 12,
+   "userId": 5,
+   "title": "A new view from the old bridge in Halifax",
+   "body": "By sunset, the whole block seemed to have slowed down. Halifax has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 13,
+   "userId": 6,
+   "title": "A quieter morning in the city in Portland",
+   "body": "The streets were still and the bakery had just opened. Portland has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 14,
+   "userId": 7,
+   "title": "Notes from the riverside path in Kyoto",
+   "body": "We took the long way home and found a lovely view. Kyoto has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 15,
+   "userId": 8,
+   "title": "The little shop around the corner in Madison",
+   "body": "By sunset, the whole block seemed to have slowed down. Madison has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 16,
+   "userId": 3,
+   "title": "A weekend table for friends in Halifax",
+   "body": "The best part was having nowhere else to be. Halifax has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 17,
+   "userId": 1,
+   "title": "Clouds rolling over the hills in Madison",
+   "body": "We took the long way home and found a lovely view. Madison has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 18,
+   "userId": 7,
+   "title": "Finding time for a longer walk in Denver",
+   "body": "Everyone brought something small to share. Denver has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 19,
+   "userId": 10,
+   "title": "The last light on Maple Street in Lyon",
+   "body": "The streets were still and the bakery had just opened. Lyon has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 20,
+   "userId": 2,
+   "title": "A garden growing in small spaces in Oslo",
+   "body": "It was a welcome reminder to notice the little things. Oslo has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 21,
+   "userId": 4,
+   "title": "Coffee before the early train in Austin",
+   "body": "The streets were still and the bakery had just opened. Austin has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 22,
+   "userId": 9,
+   "title": "What we learned from the rain in Oslo",
+   "body": "Everyone brought something small to share. Oslo has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 23,
+   "userId": 10,
+   "title": "An afternoon at the market in Portland",
+   "body": "We left with a few good ideas for next time. Portland has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 24,
+   "userId": 2,
+   "title": "A new view from the old bridge in Madison",
+   "body": "We left with a few good ideas for next time. Madison has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 25,
+   "userId": 2,
+   "title": "A quieter morning in the city in Kyoto",
+   "body": "The breeze made the walk feel shorter than it was. Kyoto has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 26,
+   "userId": 10,
+   "title": "Notes from the riverside path in Lyon",
+   "body": "The best part was having nowhere else to be. Lyon has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 27,
+   "userId": 4,
+   "title": "The little shop around the corner in Oslo",
+   "body": "The best part was having nowhere else to be. Oslo has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 28,
+   "userId": 8,
+   "title": "A weekend table for friends in Kyoto",
+   "body": "By sunset, the whole block seemed to have slowed down. Kyoto has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 29,
+   "userId": 9,
+   "title": "Clouds rolling over the hills in Madison",
+   "body": "A simple plan turned into a memorable afternoon. Madison has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 30,
+   "userId": 9,
+   "title": "Finding time for a longer walk in Denver",
+   "body": "It was a welcome reminder to notice the little things. Denver has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 31,
+   "userId": 3,
+   "title": "The last light on Maple Street in Oslo",
+   "body": "The best part was having nowhere else to be. Oslo has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 32,
+   "userId": 4,
+   "title": "A garden growing in small spaces in Austin",
+   "body": "Everyone brought something small to share. Austin has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 33,
+   "userId": 1,
+   "title": "Coffee before the early train in Valencia",
+   "body": "It was a welcome reminder to notice the little things. Valencia has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 34,
+   "userId": 2,
+   "title": "What we learned from the rain in Oslo",
+   "body": "The breeze made the walk feel shorter than it was. Oslo has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 35,
+   "userId": 8,
+   "title": "An afternoon at the market in Lyon",
+   "body": "A neighbor shared a useful tip while we waited in line. Lyon has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 36,
+   "userId": 5,
+   "title": "A new view from the old bridge in Denver",
+   "body": "We took the long way home and found a lovely view. Denver has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 37,
+   "userId": 4,
+   "title": "A quieter morning in the city in Austin",
+   "body": "Everyone brought something small to share. Austin has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 38,
+   "userId": 9,
+   "title": "Notes from the riverside path in Madison",
+   "body": "Everyone brought something small to share. Madison has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 39,
+   "userId": 4,
+   "title": "The little shop around the corner in Bristol",
+   "body": "We left with a few good ideas for next time. Bristol has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 40,
+   "userId": 4,
+   "title": "A weekend table for friends in Austin",
+   "body": "The breeze made the walk feel shorter than it was. Austin has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 41,
+   "userId": 7,
+   "title": "Clouds rolling over the hills in Portland",
+   "body": "We left with a few good ideas for next time. Portland has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 42,
+   "userId": 3,
+   "title": "Finding time for a longer walk in Halifax",
+   "body": "It was a welcome reminder to notice the little things. Halifax has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 43,
+   "userId": 2,
+   "title": "The last light on Maple Street in Denver",
+   "body": "A simple plan turned into a memorable afternoon. Denver has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 44,
+   "userId": 8,
+   "title": "A garden growing in small spaces in Portland",
+   "body": "We left with a few good ideas for next time. Portland has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 45,
+   "userId": 4,
+   "title": "Coffee before the early train in Madison",
+   "body": "We took the long way home and found a lovely view. Madison has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 46,
+   "userId": 10,
+   "title": "What we learned from the rain in Portland",
+   "body": "We took the long way home and found a lovely view. Portland has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 47,
+   "userId": 2,
+   "title": "An afternoon at the market in Kyoto",
+   "body": "It was a welcome reminder to notice the little things. Kyoto has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 48,
+   "userId": 3,
+   "title": "A new view from the old bridge in Austin",
+   "body": "The best part was having nowhere else to be. Austin has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 49,
+   "userId": 5,
+   "title": "A quieter morning in the city in Bristol",
+   "body": "A simple plan turned into a memorable afternoon. Bristol has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 50,
+   "userId": 4,
+   "title": "Notes from the riverside path in Denver",
+   "body": "By sunset, the whole block seemed to have slowed down. Denver has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 51,
+   "userId": 5,
+   "title": "The little shop around the corner in Halifax",
+   "body": "By sunset, the whole block seemed to have slowed down. Halifax has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 52,
+   "userId": 6,
+   "title": "A weekend table for friends in Denver",
+   "body": "The best part was having nowhere else to be. Denver has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 53,
+   "userId": 3,
+   "title": "Clouds rolling over the hills in Madison",
+   "body": "By sunset, the whole block seemed to have slowed down. Madison has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 54,
+   "userId": 3,
+   "title": "Finding time for a longer walk in Bristol",
+   "body": "Everyone brought something small to share. Bristol has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 55,
+   "userId": 4,
+   "title": "The last light on Maple Street in Austin",
+   "body": "Everyone brought something small to share. Austin has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 56,
+   "userId": 1,
+   "title": "A garden growing in small spaces in Austin",
+   "body": "By sunset, the whole block seemed to have slowed down. Austin has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 57,
+   "userId": 5,
+   "title": "Coffee before the early train in Kyoto",
+   "body": "We took the long way home and found a lovely view. Kyoto has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 58,
+   "userId": 10,
+   "title": "What we learned from the rain in Bristol",
+   "body": "We left with a few good ideas for next time. Bristol has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 59,
+   "userId": 2,
+   "title": "An afternoon at the market in Halifax",
+   "body": "A simple plan turned into a memorable afternoon. Halifax has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 60,
+   "userId": 9,
+   "title": "A new view from the old bridge in Halifax",
+   "body": "The best part was having nowhere else to be. Halifax has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 61,
+   "userId": 2,
+   "title": "A quieter morning in the city in Halifax",
+   "body": "A simple plan turned into a memorable afternoon. Halifax has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 62,
+   "userId": 3,
+   "title": "Notes from the riverside path in Denver",
+   "body": "The breeze made the walk feel shorter than it was. Denver has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 63,
+   "userId": 10,
+   "title": "The little shop around the corner in Bristol",
+   "body": "The best part was having nowhere else to be. Bristol has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 64,
+   "userId": 9,
+   "title": "A weekend table for friends in Oslo",
+   "body": "The breeze made the walk feel shorter than it was. Oslo has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 65,
+   "userId": 1,
+   "title": "Clouds rolling over the hills in Valencia",
+   "body": "The streets were still and the bakery had just opened. Valencia has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 66,
+   "userId": 7,
+   "title": "Finding time for a longer walk in Austin",
+   "body": "The best part was having nowhere else to be. Austin has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 67,
+   "userId": 9,
+   "title": "The last light on Maple Street in Valencia",
+   "body": "It was a welcome reminder to notice the little things. Valencia has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 68,
+   "userId": 9,
+   "title": "A garden growing in small spaces in Denver",
+   "body": "The breeze made the walk feel shorter than it was. Denver has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 69,
+   "userId": 5,
+   "title": "Coffee before the early train in Kyoto",
+   "body": "By sunset, the whole block seemed to have slowed down. Kyoto has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 70,
+   "userId": 4,
+   "title": "What we learned from the rain in Halifax",
+   "body": "Everyone brought something small to share. Halifax has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 71,
+   "userId": 4,
+   "title": "An afternoon at the market in Lyon",
+   "body": "Everyone brought something small to share. Lyon has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 72,
+   "userId": 4,
+   "title": "A new view from the old bridge in Halifax",
+   "body": "A neighbor shared a useful tip while we waited in line. Halifax has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 73,
+   "userId": 7,
+   "title": "A quieter morning in the city in Portland",
+   "body": "The streets were still and the bakery had just opened. Portland has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 74,
+   "userId": 9,
+   "title": "Notes from the riverside path in Valencia",
+   "body": "It was a welcome reminder to notice the little things. Valencia has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 75,
+   "userId": 2,
+   "title": "The little shop around the corner in Oslo",
+   "body": "We left with a few good ideas for next time. Oslo has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 76,
+   "userId": 1,
+   "title": "A weekend table for friends in Madison",
+   "body": "A neighbor shared a useful tip while we waited in line. Madison has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 77,
+   "userId": 6,
+   "title": "Clouds rolling over the hills in Madison",
+   "body": "A simple plan turned into a memorable afternoon. Madison has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 78,
+   "userId": 8,
+   "title": "Finding time for a longer walk in Valencia",
+   "body": "We left with a few good ideas for next time. Valencia has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 79,
+   "userId": 6,
+   "title": "The last light on Maple Street in Austin",
+   "body": "Everyone brought something small to share. Austin has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 80,
+   "userId": 5,
+   "title": "A garden growing in small spaces in Oslo",
+   "body": "A simple plan turned into a memorable afternoon. Oslo has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 81,
+   "userId": 4,
+   "title": "Coffee before the early train in Oslo",
+   "body": "By sunset, the whole block seemed to have slowed down. Oslo has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 82,
+   "userId": 3,
+   "title": "What we learned from the rain in Austin",
+   "body": "The best part was having nowhere else to be. Austin has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 83,
+   "userId": 7,
+   "title": "An afternoon at the market in Kyoto",
+   "body": "The best part was having nowhere else to be. Kyoto has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 84,
+   "userId": 1,
+   "title": "A new view from the old bridge in Oslo",
+   "body": "A neighbor shared a useful tip while we waited in line. Oslo has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 85,
+   "userId": 1,
+   "title": "A quieter morning in the city in Austin",
+   "body": "It was a welcome reminder to notice the little things. Austin has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 86,
+   "userId": 6,
+   "title": "Notes from the riverside path in Halifax",
+   "body": "A simple plan turned into a memorable afternoon. Halifax has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 87,
+   "userId": 1,
+   "title": "The little shop around the corner in Portland",
+   "body": "The breeze made the walk feel shorter than it was. Portland has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 88,
+   "userId": 8,
+   "title": "A weekend table for friends in Bristol",
+   "body": "We took the long way home and found a lovely view. Bristol has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 89,
+   "userId": 10,
+   "title": "Clouds rolling over the hills in Kyoto",
+   "body": "The streets were still and the bakery had just opened. Kyoto has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 90,
+   "userId": 8,
+   "title": "Finding time for a longer walk in Valencia",
+   "body": "Everyone brought something small to share. Valencia has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 91,
+   "userId": 6,
+   "title": "The last light on Maple Street in Kyoto",
+   "body": "The breeze made the walk feel shorter than it was. Kyoto has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 92,
+   "userId": 1,
+   "title": "A garden growing in small spaces in Austin",
+   "body": "The streets were still and the bakery had just opened. Austin has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 93,
+   "userId": 7,
+   "title": "Coffee before the early train in Portland",
+   "body": "We took the long way home and found a lovely view. Portland has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 94,
+   "userId": 10,
+   "title": "What we learned from the rain in Denver",
+   "body": "The best part was having nowhere else to be. Denver has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 95,
+   "userId": 4,
+   "title": "An afternoon at the market in Portland",
+   "body": "By sunset, the whole block seemed to have slowed down. Portland has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 96,
+   "userId": 6,
+   "title": "A new view from the old bridge in Madison",
+   "body": "The breeze made the walk feel shorter than it was. Madison has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 97,
+   "userId": 10,
+   "title": "A quieter morning in the city in Madison",
+   "body": "It was a welcome reminder to notice the little things. Madison has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 98,
+   "userId": 9,
+   "title": "Notes from the riverside path in Madison",
+   "body": "The best part was having nowhere else to be. Madison has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 99,
+   "userId": 6,
+   "title": "The little shop around the corner in Lyon",
+   "body": "Everyone brought something small to share. Lyon has a way of making an ordinary day feel special."
+  },
+  {
+   "id": 100,
+   "userId": 5,
+   "title": "A weekend table for friends in Halifax",
+   "body": "By sunset, the whole block seemed to have slowed down. Halifax has a way of making an ordinary day feel special."
+  }
+ ]
+}

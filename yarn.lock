@@ -32,6 +32,18 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@ai-sdk/openai@npm:^4.0.0":
+  version: 4.0.125
+  resolution: "@ai-sdk/openai@npm:4.0.125"
+  dependencies:
+    "@ai-sdk/provider": "npm:4.0.39"
+    "@ai-sdk/provider-utils": "npm:5.0.85"
+  peerDependencies:
+    zod: ^3.25.76 || ^4.1.8
+  checksum: 10c0/6470d3f76dbf561d78bc061c2f76a63dc16c32b008522674ade9659f80a04ddd50cdbd5316415c4d96b65a65497048d049a02aa7030525abb6ef0cc8dde77441
+  languageName: node
+  linkType: hard
+
 "@ai-sdk/provider-utils@npm:5.0.85":
   version: 5.0.85
   resolution: "@ai-sdk/provider-utils@npm:5.0.85"
@@ -5484,7 +5496,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"ai@npm:^7.0.170":
+"ai@npm:^7.0.0, ai@npm:^7.0.170":
   version: 7.0.183
   resolution: "ai@npm:7.0.183"
   dependencies:
@@ -10735,9 +10747,11 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "margelo-analytics-sdk-example@workspace:apps/example-react-native"
   dependencies:
+    "@ai-sdk/openai": "npm:^4.0.0"
     "@babel/core": "npm:^7.25.2"
     "@babel/preset-env": "npm:^7.25.3"
     "@babel/runtime": "npm:^7.25.0"
+    "@e2e-dev/mobile": "npm:0.12.7"
     "@react-native-community/cli": "npm:20.2.0"
     "@react-native-community/cli-platform-android": "npm:20.2.0"
     "@react-native-community/cli-platform-ios": "npm:20.2.0"
@@ -10748,7 +10762,10 @@ __metadata:
     "@react-navigation/native": "npm:^7.1.18"
     "@react-navigation/native-stack": "npm:^7.4.10"
     "@types/react": "npm:^19.2.0"
+    ai: "npm:^7.0.0"
+    e2e: "npm:0.23.1"
     margelo-analytics-sdk: "workspace:*"
+    perfkit-cli: "workspace:*"
     react: "npm:19.3.0"
     react-native: "npm:0.88.1"
     react-native-builder-bob: "npm:^0.40.18"
@@ -10758,6 +10775,7 @@ __metadata:
     react-native-screens: "npm:^4.30.1"
     react-native-superconfig: "patch:react-native-superconfig@npm%3A0.10.0#~/.yarn/patches/react-native-superconfig-npm-0.10.0-dbbf379388.patch"
     strict-uri-encode: "npm:^2.0.0"
+    zod: "npm:^4.1.8"
   languageName: unknown
   linkType: soft
 
@@ -12420,7 +12438,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"perfkit-cli@workspace:packages/perfkit-cli":
+"perfkit-cli@workspace:*, perfkit-cli@workspace:packages/perfkit-cli":
   version: 0.0.0-use.local
   resolution: "perfkit-cli@workspace:packages/perfkit-cli"
   dependencies:
@@ -15324,7 +15342,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"zod@npm:4.6.7, zod@npm:^4.2.0":
+"zod@npm:4.6.7, zod@npm:^4.1.8, zod@npm:^4.2.0":
   version: 4.6.7
   resolution: "zod@npm:4.6.7"
   checksum: 10c0/4ce2eb14034317b7254e347ca37b5ad591cf8333147030cf05b9b5d31692d45073f7f2747aa50cf8c6b29012194d2b22978cecc89969cf34a0d18e89d0ee7d7b

@@ -17,6 +17,7 @@ PerformanceAnalytics.init({
   autoInjectFCP: true,
 });
 
+import './src/posts/mocking';
 import { AppRegistry } from 'react-native';
 import App from './src/App';
 import { name as appName } from './app.json';

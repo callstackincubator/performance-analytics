@@ -9,12 +9,17 @@
     "build:android": "react-native build-android --extra-params \"--no-daemon --console=plain -PreactNativeArchitectures=arm64-v8a\"",
     "build:ios": "react-native build-ios --mode Debug",
     "generate-config": "node ./node_modules/react-native-superconfig/scripts/generate-config.js",
-    "postinstall": "yarn generate-config"
+    "postinstall": "yarn generate-config",
+    "perf": "perfkit-cli run",
+    "perf:mocks": "perfkit-cli mocks",
+    "perf:build:ios": "perfkit-cli build ios",
+    "perf:build:android": "perfkit-cli build android"
   },
   "dependencies": {
     "@react-navigation/native": "^7.1.18",
     "@react-navigation/native-stack": "^7.4.10",
     "margelo-analytics-sdk": "workspace:*",
+    "perfkit-cli": "workspace:*",
     "react": "19.3.0",
     "react-native": "0.88.1",
     "react-native-nitro-modules": "^0.37.2",
@@ -24,9 +29,11 @@
     "strict-uri-encode": "^2.0.0"
   },
   "devDependencies": {
+    "@ai-sdk/openai": "^4.0.0",
     "@babel/core": "^7.25.2",
     "@babel/preset-env": "^7.25.3",
     "@babel/runtime": "^7.25.0",
+    "@e2e-dev/mobile": "0.12.7",
     "@react-native-community/cli": "20.2.0",
     "@react-native-community/cli-platform-android": "20.2.0",
     "@react-native-community/cli-platform-ios": "20.2.0",
@@ -35,8 +42,11 @@
     "@react-native/metro-config": "0.88.1",
     "@react-native/typescript-config": "0.88.1",
     "@types/react": "^19.2.0",
+    "ai": "^7.0.0",
+    "e2e": "0.23.1",
     "react-native-builder-bob": "^0.40.18",
-    "react-native-monorepo-config": "^0.3.3"
+    "react-native-monorepo-config": "^0.3.3",
+    "zod": "^4.1.8"
   },
   "engines": {
     "node": ">=22.13.0"

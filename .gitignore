@@ -88,3 +88,9 @@ android/generated
 # React Native Nitro Modules
 nitrogen/
 .env
+
+# perfkit-cli (generated)
+apps/example-react-native/.e2e/
+apps/example-react-native/.perf/
+apps/example-react-native/performance/reports/
+apps/example-react-native/performance/generated/__bundle__.js

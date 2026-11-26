@@ -8,6 +8,8 @@ import {
 } from '@react-navigation/native-stack';
 import { useCallback, useEffect, useState } from 'react';
 import { Button, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { PostsScreen } from './posts/PostsScreen';
+import { screenOptions } from './posts/headerBack';
 import {
   PerformanceAnalytics,
   reactNavigationIntegration,
@@ -23,6 +25,7 @@ type RootStackParamList = {
     sampleCount: number;
   };
   Settings: undefined;
+  Posts: undefined;
   FlushHistory: {
     totalFlushes: number;
   };
@@ -191,6 +194,11 @@ function HomeScreen({ navigation }: HomeScreenProps) {
         }
       />
       <Button
+        testID="go-to-posts"
+        title="Go To Posts"
+        onPress={() => navigation.navigate('Posts')}
+      />
+      <Button
         title="Test performance.mark()"
         onPress={() => {
           const markName = `test-mark-${Date.now()}`;
@@ -353,10 +361,11 @@ export default function App() {
         navigationIntegration.registerNavigationContainer(navigationRef)
       }
     >
-      <Stack.Navigator initialRouteName="Home" screenListeners={navigationIntegration.screenListeners}>
+      <Stack.Navigator initialRouteName="Home" screenOptions={screenOptions} screenListeners={navigationIntegration.screenListeners}>
         <Stack.Screen name="Home" component={HomeScreen} />
         <Stack.Screen name="SessionDetails" component={SessionDetailsScreen} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
+        <Stack.Screen name="Posts" component={PostsScreen} />
         <Stack.Screen name="FlushHistory" component={FlushHistoryScreen} />
         <Stack.Screen
           name="StoredFilesDebug"
