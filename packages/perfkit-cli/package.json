@@ -1,0 +1,59 @@
+{
+  "name": "perfkit-cli",
+  "version": "0.0.1",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Agent-native performance contracts on top of the e2e runner (real CPU, memory and FPS; fake display timings).",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./native": {
+      "types": "./dist/native/index.d.ts",
+      "default": "./dist/native/index.js"
+    },
+    "./babel": "./dist/babel.cjs",
+    "./package.json": "./package.json"
+  },
+  "bin": "./dist/cli.js",
+  "files": [
+    "android",
+    "dist",
+    "native",
+    "skills",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22.6"
+  },
+  "dependencies": {
+    "@clack/prompts": "^1.8.1"
+  },
+  "peerDependencies": {
+    "@e2e-dev/mobile": ">=0.12.7",
+    "ai": "^7.0.0",
+    "e2e": ">=0.22.1"
+  },
+  "peerDependenciesMeta": {
+    "ai": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@babel/core": "^7.29.13",
+    "@e2e-dev/mobile": "0.12.7",
+    "@types/node": "^26.1.0",
+    "ai": "^7.0.170",
+    "e2e": "0.23.1",
+    "typescript": "~6.0.3"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "prepack": "npm run build",
+    "lint": "tsc -p tsconfig.json --noEmit"
+  }
+}

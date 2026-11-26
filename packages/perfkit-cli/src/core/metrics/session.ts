@@ -1,0 +1,193 @@
+import { startAndroidCpuMonitor } from './cpu/android.ts';
+import { startIosCpuMonitor } from './cpu/ios.ts';
+import { openPhysicalDebugserver } from './cpu/physical.ts';
+import { startAndroidFps } from './fps/android.ts';
+import { startIosFps } from './fps/ios.ts';
+import type { FrameReading } from './fps/frame-timeline.ts';
+import { debugAttach } from './debug.ts';
+import { resolvePid } from './process.ts';
+import { androidFrameCounter, waitForQuiet, type FrameCounter, type QuietOptions } from './quiet.ts';
+import { reduce } from './reduce.ts';
+import { errorMessage } from './types.ts';
+import type { CpuSample, FpsSample, IterationMetrics, MetricsTarget, Monitor } from './types.ts';
+
+type CpuReading = { deviceUs: number; cpuTimeUs: number; memoryBytes: number };
+export type Starters = {
+  cpu(target: MetricsTarget, pid: number, signal: AbortSignal, onSample: (s: CpuReading) => void): Promise<Monitor>;
+  fps(target: MetricsTarget, signal: AbortSignal, onSample: (r: FrameReading) => void): Promise<Monitor>;
+  pid(target: MetricsTarget, appId: string, signal: AbortSignal): Promise<number | undefined>;
+  /** The app's rendered-frame counter, for settled(). Android only; undefined elsewhere. */
+  frames?(target: MetricsTarget, appId: string): FrameCounter | undefined;
+};
+
+/** The real platform collectors. CPU/RAM: Android /proc helper over adb, iOS debugserver. FPS: Perfetto FrameTimeline / Instruments. */
+export const deviceStarters: Starters = {
+  cpu(target, pid, signal, onSample) {
+    if (target.platform === 'android') return startAndroidCpuMonitor({ deviceId: target.id, pid, signal, onSample });
+    if (target.kind === 'device') return startIosCpuMonitor({ pid, signal, onSample }, (s) => openPhysicalDebugserver(target.id, s));
+    return startIosCpuMonitor({ pid, signal, onSample });
+  },
+  fps(target, signal, onSample) {
+    return target.platform === 'android' ? startAndroidFps({ deviceId: target.id, signal, onSample }) : startIosFps({ deviceId: target.id, signal, onSample });
+  },
+  pid: (target, appId, signal) => resolvePid(target, appId, signal),
+  frames: (target, appId) => (target.platform === 'android' ? androidFrameCounter(target.id, appId) : undefined),
+};
+
+export type MetricsSession = {
+  /** Synchronous host timestamp (ms). Never waits on a collector. */
+  mark(): number;
+  /** Reduces the samples around [t0, t1]. Waits only for samples that are still in flight (Android FPS reads back ~2 s late). */
+  window(t0: number, t1: number): Promise<IterationMetrics>;
+  /**
+   * When the screen came to rest after `after` (host ms): the app's last drawn frame once it has drawn nothing for a
+   * quiet period. Android reports a pushed screen in the tree while it is still sliding in, so `run` ends mid-slide;
+   * this extends the CPU/RAM window over the rest of the animation. Returns `after` on iOS (its tree shows the final
+   * frame and `run` already ends after the transition) or when the counter can't be read.
+   */
+  settled(after: number): Promise<number>;
+  stop(): Promise<void>;
+  /** FPS needs a physical device; false on simulators/emulators (fps is then always null). */
+  fpsAvailable: boolean;
+  platform: MetricsTarget['platform'];
+  /** Where each real metric comes from, for the report. */
+  sources: string[];
+};
+
+export type StartOptions = {
+  target: MetricsTarget;
+  appId: string;
+  starters?: Starters;
+  /** Max wait for late samples in window(). */
+  lateMs?: number;
+  /** Tuning for settled(). */
+  quiet?: Omit<QuietOptions, 'signal'>;
+};
+
+const PID_ATTEMPTS = 20;
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** Starts the collectors once for a test (after the app is open). Throws, with a fix hint, when one cannot start. */
+export async function startMetrics(options: StartOptions): Promise<MetricsSession> {
+  const { target, appId } = options;
+  const starters = options.starters ?? deviceStarters;
+  const lateMs = options.lateMs ?? 5000;
+  const abort = new AbortController();
+  const cpu: CpuSample[] = [];
+  const fpsByKey = new Map<string, FpsSample>();
+  const waiters = new Set<() => void>();
+  const notify = () => { for (const w of [...waiters]) w(); };
+  let epoch = 0;
+  let stopping = false;
+  let cpuAlive = false;
+  let fpsAlive = false;
+  let gap: string | undefined;
+  const monitors: Monitor[] = [];
+
+  const startCpu = async (): Promise<Monitor> => {
+    let pid: number | undefined;
+    for (let i = 0; i < PID_ATTEMPTS && pid === undefined; i++) {
+      pid = await starters.pid(target, appId, abort.signal);
+      debugAttach("pid resolved", pid ?? "none");
+      if (pid === undefined) await sleep(500);
+    }
+    if (pid === undefined) throw new Error(`'${appId}' is not running on the device (could not find its process).`);
+    epoch++;
+    const mine = epoch;
+    const m = await starters.cpu(target, pid, abort.signal, (s) => {
+      cpu.push({ at: performance.now(), deviceUs: s.deviceUs, cpuTimeUs: s.cpuTimeUs, memoryBytes: s.memoryBytes, epoch: mine });
+      notify();
+    });
+    monitors.push(m); // registered at once so a failure elsewhere still stops it
+    cpuAlive = true;
+    void m.closed.then((reason) => {
+      cpuAlive = false;
+      if (!stopping) { gap = `CPU/RAM collector stopped: ${reason.message}`; void restart(); }
+      notify();
+    });
+    return m;
+  };
+  // the app may have restarted: re-resolve its pid and begin a new epoch (counters of two processes are never subtracted)
+  const restart = async () => {
+    for (let attempt = 0; attempt < 3 && !stopping; attempt++) {
+      try { await startCpu(); gap = undefined; return; } catch (e) { gap = `CPU/RAM collector restart failed: ${errorMessage(e)}`; await sleep(1000); }
+    }
+    notify();
+  };
+  // PERF_NO_FPS=1: A/B switch to measure Perfetto's cost on a phone.
+  const fpsAvailable = target.kind === 'device' && !process.env.PERF_NO_FPS;
+  const startFps = async (): Promise<Monitor> => {
+    const m = await starters.fps(target, abort.signal, (r) => {
+      const key = r.frameTimeline?.intervalEndNs ?? String(r.recordedAt);
+      // a late frame revises its original interval: same key replaces
+      fpsByKey.set(key, { at: r.recordedAt * 1000, intervalMs: r.interval * 1000, fps: r.fps, key });
+      notify();
+    });
+    monitors.push(m);
+    fpsAlive = true;
+    void m.closed.then((reason) => { fpsAlive = false; if (!stopping) gap = `FPS collector stopped: ${reason.message}`; notify(); });
+    return m;
+  };
+
+  try {
+    await Promise.all([startCpu(), fpsAvailable ? startFps() : Promise.resolve(undefined)]);
+  } catch (e) {
+    stopping = true;
+    abort.abort();
+    await Promise.allSettled(monitors.map((m) => m.stop()));
+    throw new Error(`perf: could not start the metrics collectors: ${errorMessage(e)}. ${startHint(target)}`);
+  }
+
+  const sources = [
+    target.platform === 'android' ? 'proc' : 'debugserver',
+    ...(fpsAvailable ? [target.platform === 'android' ? 'perfetto' : 'instruments'] : []),
+  ];
+
+  const frames = starters.frames?.(target, appId);
+
+  return {
+    fpsAvailable,
+    platform: target.platform,
+    sources,
+    mark: () => performance.now(),
+    settled: (after) => (frames ? waitForQuiet(frames, after, { ...options.quiet, signal: abort.signal }) : Promise.resolve(after)),
+    async window(t0, t1) {
+      const ready = () => {
+        const cpuOk = !cpuAlive || (cpu.length > 0 && cpu[cpu.length - 1].at >= t1);
+        const fpsOk = !fpsAlive || [...fpsByKey.values()].some((b) => b.at >= t1);
+        return cpuOk && fpsOk;
+      };
+      let late: string | undefined;
+      if (!ready()) {
+        let timer: NodeJS.Timeout | undefined;
+        await new Promise<void>((resolve) => {
+          const check = () => { if (ready()) { waiters.delete(check); resolve(); } };
+          waiters.add(check);
+          timer = setTimeout(() => { waiters.delete(check); late = 'timed out waiting for samples after the window'; resolve(); }, lateMs);
+        });
+        clearTimeout(timer);
+      }
+      const reduced = reduce(cpu, [...fpsByKey.values()], t0, t1);
+      const why = late ?? gap;
+      return { ...reduced, ...(why ? { gap: why } : {}) };
+    },
+    async stop() {
+      debugAttach('session stop');
+      stopping = true;
+      // Stop the monitors BEFORE aborting: the abort signal tears down the debugserver transport, which would cut the
+      // detach (`D`) short and leave the app under a stale debugger (the next attach then gets E96 "already being debugged").
+      await Promise.allSettled(monitors.map((m) => m.stop()));
+      abort.abort();
+      debugAttach('session stopped');
+      notify();
+    },
+  };
+}
+
+function startHint(target: MetricsTarget): string {
+  if (target.platform === 'android') return 'Check `adb devices`, that the app is running, and that adb shell can read its /proc counters.';
+  if (target.kind === 'device') {
+    return 'On a physical iPhone the app must be development-signed with get-task-allow (a Release build needs a development profile, not ad hoc/App Store), Developer Mode on, no Xcode/LLDB attached.';
+  }
+  return 'Needs the full Xcode installation selected (`xcode-select`) for debugserver, and the app running in the booted simulator.';
+}

@@ -1,0 +1,315 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import { applyInit, EXAMPLE_CONTRACT, planInit, renderPlan } from './init.ts';
+
+const dirs: string[] = [];
+after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+const CONFIG = `import { mobile } from "@e2e-dev/mobile";
+import type { E2EConfig } from "e2e";
+
+export default {
+  targets: [{ name: "ios", engine: mobile({ platform: "ios" }) }],
+  tests: ["tests/**/*.e2e.ts"],
+} satisfies E2EConfig;
+`;
+
+function project(files: Record<string, string> = {}): string {
+  const root = mkdtempSync(join(tmpdir(), 'perf-init-'));
+  dirs.push(root);
+  const all = { 'e2e.config.ts': CONFIG, 'package.json': JSON.stringify({ name: 'app', scripts: { start: 'expo start' }, dependencies: { expo: '57.0.0' } }, null, 2) + '\n', ...files };
+  for (const [f, c] of Object.entries(all)) {
+    mkdirSync(join(root, f, '..'), { recursive: true });
+    writeFileSync(join(root, f), c);
+  }
+  return root;
+}
+const read = (root: string, f: string) => readFileSync(join(root, f), 'utf8');
+const run = (root: string) => {
+  const plan = planInit(root);
+  applyInit(root, plan);
+  return plan;
+};
+
+test('fresh project: creates, modifies and skips as planned', () => {
+  const root = project({ '.gitignore': 'node_modules/\n', 'src/app/_layout.tsx': 'import { Stack } from "expo-router";\nexport default Stack;\n' });
+  const plan = run(root);
+  assert.deepEqual(plan.actions.map((a) => [a.path, a.kind]), [
+    ['e2e.config.ts', 'modify'],
+    ['performance/example.perf.ts', 'create'],
+    ['src/api/mocking/index.ts', 'create'],
+    ['src/app/_layout.tsx', 'modify'],
+    ['babel.config.js', 'create'],
+    ['package.json', 'modify'],
+    ['.gitignore', 'modify'],
+    ['.agents/skills/perfkit-cli/SKILL.md', 'create'],
+    ['.claude/skills/perfkit-cli', 'create'],
+  ]);
+  const config = read(root, 'e2e.config.ts');
+  assert.match(config, /tests: \["tests\/\*\*\/\*\.e2e\.ts", "performance\/\*\*\/\*\.perf\.ts"\]/);
+  assert.match(config, /reporters: \["list", perfReporter\(\)\],/);
+  assert.match(config, /import \{ perfReporter \} from "perfkit-cli";/);
+  assert.ok(existsSync(join(root, 'performance/example.perf.ts')));
+  assert.match(read(root, 'src/api/mocking/index.ts'), /PERF_MOCKING === "1"/);
+  assert.match(read(root, 'babel.config.js'), /presets: \['babel-preset-expo'\],\n    plugins: \['perfkit-cli\/babel'\]/);
+  assert.equal(read(root, 'src/app/_layout.tsx').split('\n')[0], 'import "../api/mocking";');
+  const pkg = JSON.parse(read(root, 'package.json'));
+  assert.equal(pkg.scripts.perf, 'perfkit-cli run');
+  assert.equal(pkg.scripts['perf:mocks'], 'perfkit-cli mocks');
+  assert.equal(pkg.scripts['perf:build'], 'perfkit-cli build ios');
+  assert.equal(pkg.scripts['perf:build:android'], 'perfkit-cli build android');
+  assert.equal(pkg.scripts.start, 'expo start');
+  assert.equal(read(root, '.gitignore'), 'node_modules/\n\n# perfkit-cli (generated)\nperformance/reports/\n.perf/\nperformance/generated/__bundle__.js\ne2e.perf-device-*.config.ts\n');
+});
+
+test('is idempotent: a second run changes nothing and skips everything', () => {
+  const root = project({ 'index.js': "import { AppRegistry } from 'react-native';\nAppRegistry.registerComponent('a', () => null);\n" });
+  run(root);
+  const FILES = ['e2e.config.ts', 'package.json', '.gitignore', 'performance/example.perf.ts', 'src/api/mocking/index.ts', 'index.js'];
+  const snapshot = FILES.map((f) => read(root, f));
+  const second = run(root);
+  assert.ok(second.actions.every((a) => a.kind === 'skip'), JSON.stringify(second.actions.map((a) => [a.path, a.kind])));
+  assert.deepEqual(FILES.map((f) => read(root, f)), snapshot);
+  assert.match(read(root, 'index.js'), /^import '\.\/src\/api\/mocking';\nimport \{ AppRegistry \}/);
+});
+
+test('never overwrites existing files and reports the skip', () => {
+  const root = project({
+    'performance/example.perf.ts': '// mine\n',
+    'src/api/mocking/index.ts': '// my wiring\n',
+  });
+  const plan = run(root);
+  assert.equal(read(root, 'performance/example.perf.ts'), '// mine\n');
+  assert.equal(read(root, 'src/api/mocking/index.ts'), '// my wiring\n');
+  const skipped = plan.actions.filter((a) => a.kind === 'skip').map((a) => a.path);
+  assert.deepEqual(skipped, ['performance/example.perf.ts', 'src/api/mocking/index.ts', 'index.js']);
+  assert.match(renderPlan(plan, false), /= skip +src\/api\/mocking\/index\.ts\n +already exists/);
+});
+
+test('keeps existing scripts, even when they differ', () => {
+  const root = project({ 'package.json': JSON.stringify({ scripts: { perf: 'custom' } }, null, 4) + '\n' });
+  const plan = run(root);
+  const pkg = JSON.parse(read(root, 'package.json'));
+  assert.equal(pkg.scripts.perf, 'custom');
+  assert.equal(pkg.scripts['perf:mocks'], 'perfkit-cli mocks');
+  assert.match(read(root, 'package.json'), /^ {4}"scripts"/m, 'indentation preserved');
+  assert.ok(plan.actions.find((a) => a.path === 'package.json')!.lines.some((l) => l.includes('scripts.perf exists')));
+});
+
+test('dry run writes nothing and prints a plan', () => {
+  const root = project();
+  const plan = planInit(root); // dry run = plan without apply
+  const text = renderPlan(plan, true);
+  assert.match(text, /\+ create +performance\/example\.perf\.ts/);
+  assert.match(text, /~ modify +e2e\.config\.ts/);
+  assert.match(text, /dry run: nothing written/);
+  assert.equal(read(root, 'e2e.config.ts'), CONFIG);
+  assert.ok(!existsSync(join(root, 'performance')));
+  assert.ok(!existsSync(join(root, '.gitignore')));
+});
+
+test('config: appends to an existing reporters array and keeps single quotes', () => {
+  const root = project({
+    'e2e.config.ts': `import type { E2EConfig } from 'e2e';\nexport default {\n  tests: ['tests/**/*.e2e.ts'],\n  reporters: ['list'],\n} satisfies E2EConfig;\n`,
+  });
+  run(root);
+  const config = read(root, 'e2e.config.ts');
+  assert.match(config, /tests: \['tests\/\*\*\/\*\.e2e\.ts', 'performance\/\*\*\/\*\.perf\.ts'\]/);
+  assert.match(config, /reporters: \['list', perfReporter\(\)\]/);
+  assert.match(config, /import \{ perfReporter \} from 'perfkit-cli';/);
+});
+
+test('config: leaves a config it cannot edit alone and says why', () => {
+  const root = project({ 'e2e.config.ts': `export default config;\n` });
+  const plan = run(root);
+  const a = plan.actions.find((x) => x.path === 'e2e.config.ts')!;
+  assert.equal(a.kind, 'skip');
+  assert.match(a.lines.join('\n'), /no `tests` key/);
+  assert.equal(read(root, 'e2e.config.ts'), `export default config;\n`);
+});
+
+test('config: missing e2e.config.ts is reported, not created', () => {
+  const root = project();
+  rmSync(join(root, 'e2e.config.ts'));
+  const plan = run(root);
+  assert.equal(plan.actions[0].kind, 'skip');
+  assert.ok(!existsSync(join(root, 'e2e.config.ts')));
+});
+
+test('.gitignore: adds only the missing perfkit-cli entries, skips when all are ignored, creates when absent', () => {
+  const both = project({ '.gitignore': '/performance/reports\n.perf\nperformance/generated/__bundle__.js\ne2e.perf-device-*.config.ts\n' });
+  assert.equal(run(both).actions.find((a) => a.path === '.gitignore')!.kind, 'skip');
+  const reportsOnly = project({ '.gitignore': '# perf reports (generated)\nperformance/reports/\n' });
+  assert.equal(run(reportsOnly).actions.find((a) => a.path === '.gitignore')!.kind, 'modify');
+  assert.equal(read(reportsOnly, '.gitignore'), '# perf reports (generated)\nperformance/reports/\n\n# perfkit-cli (generated)\n.perf/\nperformance/generated/__bundle__.js\ne2e.perf-device-*.config.ts\n');
+  const none = project();
+  assert.equal(run(none).actions.find((a) => a.path === '.gitignore')!.kind, 'create');
+  assert.equal(read(none, '.gitignore'), '# perfkit-cli (generated)\nperformance/reports/\n.perf/\nperformance/generated/__bundle__.js\ne2e.perf-device-*.config.ts\n');
+});
+
+test('notes: where to import the wiring file, and the missing dependency', () => {
+  const root = project({ 'src/app/_layout.tsx': 'export default null;\n' });
+  const notes = planInit(root).notes.join('\n');
+  assert.doesNotMatch(notes, /import the wiring file/); // done by init itself
+  assert.match(notes, /set API_BASE in src\/api\/mocking\/index\.ts/);
+  assert.match(notes, /npm i -D perfkit-cli/);
+  const withDep = project({ 'package.json': JSON.stringify({ devDependencies: { 'perfkit-cli': '*' } }) });
+  assert.doesNotMatch(planInit(withDep).notes.join('\n'), /npm i -D/);
+});
+
+test('--wiring path is honoured', () => {
+  const root = project();
+  const plan = planInit(root, { wiring: 'app/perf-mocking.ts' });
+  assert.ok(plan.actions.some((a) => a.path === 'app/perf-mocking.ts' && a.kind === 'create'));
+});
+
+const BARE = JSON.stringify({ name: 'rn', dependencies: { 'react-native': '0.88.1' }, devDependencies: {} }, null, 2) + '\n';
+const BABEL = `module.exports = {\n  presets: ['module:@react-native/babel-preset'],\n};\n`;
+const INDEX = `import { AppRegistry } from 'react-native';\nimport App from './App';\n\nAppRegistry.registerComponent('a', () => App);\n`;
+const BARE_E2E = `import type { E2EConfig } from 'e2e';\nimport { mobile } from '@e2e-dev/mobile';\n\nexport default {\n  agents: { default: { system: 'x' } },\n  targets: [{ name: 'ios', engine: mobile({ platform: 'ios' }), app: { bundleId: 'x.y' } }],\n  workers: 1,\n} satisfies E2EConfig;\n`;
+const bare = (extra: Record<string, string> = {}) => project({ 'package.json': BARE, 'babel.config.js': BABEL, 'index.js': INDEX, 'e2e.config.ts': BARE_E2E, ...extra });
+
+test('bare project: no perf.config.ts, entry import, babel plugin', () => {
+  const root = bare();
+  const plan = planInit(root, { apiUrl: 'https://api.acme.dev', platforms: ['ios', 'android'] });
+  assert.deepEqual(plan.commands, [], 'nothing to install: the plugin ships with perfkit-cli');
+  assert.equal(plan.actions.some((a) => a.path.startsWith('perf.config')), false, 'the build command is worked out by perfkit-cli build');
+  applyInit(root, plan);
+  assert.equal(existsSync(join(root, 'perf.config.ts')), false);
+  assert.match(read(root, 'index.js'), /^import '\.\/src\/api\/mocking';\nimport \{ AppRegistry \}/);
+  assert.equal(read(root, 'babel.config.js'), `module.exports = {\n  presets: ['module:@react-native/babel-preset'],\n  plugins: ['perfkit-cli/babel'],\n};\n`);
+  assert.match(read(root, 'src/api/mocking/index.ts'), /const API_BASE = "https:\/\/api\.acme\.dev";/);
+  assert.match(read(root, 'src/api/mocking/index.ts'), /bundle: require\("\.\.\/\.\.\/\.\.\/performance\/generated\/__bundle__"\)/);
+  // the e2e config had no tests/reporters: both inserted, with e2e's default glob kept
+  const e2e = read(root, 'e2e.config.ts');
+  assert.match(e2e, /^ {2}workers: 1,\n {2}tests: \['tests\/\*\*\/\*\.e2e\.ts', 'performance\/\*\*\/\*\.perf\.ts'\],\n {2}reporters: \['list', perfReporter\(\)\],\n\} satisfies E2EConfig;/m);
+  assert.match(e2e, /import \{ mobile \} from '@e2e-dev\/mobile';\nimport \{ perfReporter \} from 'perfkit-cli';/);
+});
+
+test('babel.config.js: created for a project without one, Expo and bare', () => {
+  const expo = project();
+  applyInit(expo, planInit(expo));
+  assert.equal(read(expo, 'babel.config.js'), `module.exports = function (api) {\n  api.cache(true);\n  return {\n    presets: ['babel-preset-expo'],\n    plugins: ['perfkit-cli/babel'],\n  };\n};\n`);
+  const rn = bare();
+  rmSync(join(rn, 'babel.config.js'));
+  applyInit(rn, planInit(rn));
+  assert.match(read(rn, 'babel.config.js'), /presets: \['module:@react-native\/babel-preset'\],\n  plugins: \['perfkit-cli\/babel'\]/);
+});
+
+test('babel.config.js: an Expo function-form config gets the plugin', () => {
+  const root = project({ 'babel.config.js': `module.exports = function (api) {\n  api.cache(true);\n  return {\n    presets: ['babel-preset-expo'],\n  };\n};\n` });
+  applyInit(root, planInit(root));
+  assert.match(read(root, 'babel.config.js'), /presets: \['babel-preset-expo'\],\n    plugins: \['perfkit-cli\/babel'\],/);
+});
+
+test('bare project: babel edits handle an existing plugins array', () => {
+  const root = bare({ 'babel.config.js': `module.exports = {\n  presets: ['p'],\n  plugins: ['a'],\n};\n` });
+  applyInit(root, planInit(root));
+  assert.match(read(root, 'babel.config.js'), /plugins: \['perfkit-cli\/babel', 'a'\]/);
+});
+
+test('bare project: init is idempotent end to end', () => {
+  const root = bare();
+  const first = planInit(root);
+  applyInit(root, first);
+  const files = ['e2e.config.ts', 'index.js', 'babel.config.js', 'src/api/mocking/index.ts', 'package.json'];
+  const snap = files.map((f) => read(root, f));
+  const second = planInit(root);
+  applyInit(root, second);
+  assert.equal(second.actions.filter((a) => a.kind !== 'skip').length, 0, JSON.stringify(second.actions.map((a) => [a.path, a.kind])));
+  assert.deepEqual(files.map((f) => read(root, f)), snap);
+  assert.equal(read(root, 'babel.config.js').match(/perfkit-cli\/babel/g)!.length, 1);
+});
+
+test('--no-mocking skips wiring, entry and babel', () => {
+  const root = bare();
+  const plan = planInit(root, { mocking: false });
+  assert.deepEqual(plan.actions.map((a) => a.path), ['e2e.config.ts', 'performance/example.perf.ts', 'package.json', '.gitignore', '.agents/skills/perfkit-cli/SKILL.md', '.claude/skills/perfkit-cli']);
+  assert.deepEqual(plan.commands, []);
+  assert.ok(plan.notes.some((n) => /mocking not wired/.test(n)));
+});
+
+test('device goes into the e2e target\'s mobile({ device }), never into the example contract', () => {
+  const root = project({ 'e2e.config.ts': CONFIG.replace('mobile({ platform: "ios" })', 'mobile({ platform: "ios" })') });
+  const plan = planInit(root, { platforms: ['ios', 'android'], device: 'iPhone 17 Pro', devices: { android: 'Pixel 9' } });
+  const cfg = plan.actions.find((a) => a.path === 'e2e.config.ts')!;
+  assert.match(cfg.content!, /mobile\(\{ platform: "ios", device: "iPhone 17 Pro" \}\)/);
+  assert.doesNotMatch(cfg.content!, /Pixel 9/, 'no android target in this config: nothing to write into');
+  assert.ok(cfg.lines.includes('+ ios target: mobile({ device: "iPhone 17 Pro" })'));
+  assert.equal(plan.actions.some((a) => a.path.startsWith('perf.config')), false);
+  const example = plan.actions.find((a) => a.path === EXAMPLE_CONTRACT)!.content!;
+  assert.doesNotMatch(example, /^\s*(device|build)\s*:/m);
+  assert.match(example, /^perf\.iterations\(/m);
+  assert.match(example, /^perf\('open the list screen', async/m);
+});
+
+test('a device the target already has is kept; init stays idempotent with a device', () => {
+  const set = CONFIG.replace('mobile({ platform: "ios" })', 'mobile({ platform: "ios", device: "iPhone 16" })');
+  const kept = planInit(project({ 'e2e.config.ts': set }), { platforms: ['ios'], device: 'iPhone 17 Pro' });
+  assert.doesNotMatch(kept.actions.find((a) => a.path === 'e2e.config.ts')!.content!, /iPhone 17 Pro/);
+  const root = project();
+  applyInit(root, planInit(root, { platforms: ['ios'], device: 'iPhone 17 Pro' }));
+  assert.match(read(root, 'e2e.config.ts'), /device: "iPhone 17 Pro"/);
+  const again = planInit(root, { platforms: ['ios'], device: 'iPhone 17 Pro' });
+  assert.equal(again.actions.filter((a) => a.kind !== 'skip').length, 0, JSON.stringify(again.actions.map((a) => [a.path, a.kind])));
+});
+
+test('--entry picks the file; a missing entry is skipped with a note', () => {
+  const root = bare({ 'src/main.js': "import x from './x';\n" });
+  const plan = planInit(root, { entry: 'src/main.js' });
+  assert.equal(plan.actions.find((a) => a.path === 'src/main.js')!.content!.split('\n')[0], "import './api/mocking';");
+  const none = project({ 'package.json': BARE });
+  assert.ok(planInit(none).notes.some((n) => /import the wiring file once/.test(n)));
+});
+
+test('config: inline object literals and defineConfig() get tests and reporters', () => {
+  const root = project({ 'e2e.config.ts': `export default defineConfig({ targets: [] });\n` });
+  run(root);
+  assert.match(read(root, 'e2e.config.ts'), /defineConfig\(\{ targets: \[\], tests: \["tests\/\*\*\/\*\.e2e\.ts", "performance\/\*\*\/\*\.perf\.ts"\], reporters: \["list", perfReporter\(\)\] \}\)/);
+});
+
+test('Expo project: no perf.config.ts is planned', () => {
+  const plan = planInit(project());
+  assert.equal(plan.actions.some((a) => a.path.startsWith('perf.config')), false);
+});
+
+test('renderSummary: one line per changed file; an empty API URL leaves API_BASE empty and says so; no mocking points at the README', async () => {
+  const { renderSummary, MANUAL_WIRING } = await import('./init.ts');
+  const root = project();
+  const plan = planInit(root);
+  const text = renderSummary(plan);
+  assert.match(text, /^\+ performance\/example\.perf\.ts +example contract/m);
+  assert.match(text, /^~ e2e\.config\.ts +added perf tests, reporter/m);
+  assert.doesNotMatch(text, /api\.example\.com/);
+  assert.match(text, /added scripts perf, perf:mocks, perf:build, perf:build:android/);
+  assert.match(plan.actions.find((a) => a.path === 'src/api/mocking/index.ts')!.content!, /const API_BASE = "";/);
+  assert.ok(plan.notes.some((n) => /set API_BASE/.test(n)));
+  assert.ok(planInit(project(), { mocking: false }).notes.includes(MANUAL_WIRING));
+});
+
+test('agent skill: copied to .agents/skills/perfkit-cli with a .claude link, refreshed when it differs, skipped with skill: false', async () => {
+  const { lstatSync, readlinkSync } = await import('node:fs');
+  const { SKILL_DIR } = await import('./init.ts');
+  const shipped = readFileSync(join(SKILL_DIR, 'SKILL.md'), 'utf8');
+  const root = project();
+  applyInit(root, planInit(root));
+  assert.equal(read(root, '.agents/skills/perfkit-cli/SKILL.md'), shipped);
+  assert.ok(lstatSync(join(root, '.claude/skills/perfkit-cli')).isSymbolicLink());
+  assert.equal(readlinkSync(join(root, '.claude/skills/perfkit-cli')), '../../.agents/skills/perfkit-cli');
+  assert.equal(read(root, '.claude/skills/perfkit-cli/SKILL.md'), shipped);
+
+  const again = planInit(root);
+  assert.deepEqual(again.actions.filter((a) => a.path.includes('skills/')).map((a) => a.kind), ['skip', 'skip']);
+
+  writeFileSync(join(root, '.agents/skills/perfkit-cli/SKILL.md'), 'old version\n');
+  const refresh = planInit(root);
+  assert.equal(refresh.actions.find((a) => a.path === '.agents/skills/perfkit-cli/SKILL.md')!.kind, 'modify');
+  applyInit(root, refresh);
+  assert.equal(read(root, '.agents/skills/perfkit-cli/SKILL.md'), shipped);
+
+  const none = planInit(project(), { skill: false });
+  assert.ok(!none.actions.some((a) => a.path.includes('skills/')));
+});

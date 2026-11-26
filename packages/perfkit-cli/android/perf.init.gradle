@@ -1,0 +1,76 @@
+// perfkit-cli Gradle init script. `perfkit-cli build android` passes it via --init-script for perf builds only.
+// It edits the *merged* release manifest after AGP has merged everything (including any src/release manifest),
+// so the consumer's android/ project needs no changes and normal builds never see it:
+//   - adds a VIEW/DEFAULT/BROWSABLE `perf` intent filter to the launcher activity (found by parsing the merged manifest)
+// Applies to every module with com.android.application, release build type (all flavors).
+import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.transform.TransformerFactory
+import javax.xml.transform.dom.DOMSource
+import javax.xml.transform.stream.StreamResult
+
+abstract class PerfMergedManifestTask extends DefaultTask {
+    @InputFile
+    abstract RegularFileProperty getMergedManifest()
+
+    @OutputFile
+    abstract RegularFileProperty getUpdatedManifest()
+
+    @TaskAction
+    void run() {
+        final String ANDROID = 'http://schemas.android.com/apk/res/android'
+        def dbf = DocumentBuilderFactory.newInstance()
+        dbf.setNamespaceAware(true)
+        def doc = dbf.newDocumentBuilder().parse(mergedManifest.get().asFile)
+        def name = { e -> e.getAttributeNS(ANDROID, 'name') }
+        def children = { parent, tag ->
+            def out = []
+            def nl = parent.getChildNodes()
+            for (int i = 0; i < nl.length; i++) if (nl.item(i).nodeName == tag) out << nl.item(i)
+            out
+        }
+        def app = children(doc.documentElement, 'application')[0]
+        if (app == null) throw new GradleException('perfkit-cli: merged manifest has no <application>')
+        def launcher = null
+        for (tag in ['activity', 'activity-alias']) {
+            for (act in children(app, tag)) {
+                for (f in children(act, 'intent-filter')) {
+                    boolean main = children(f, 'action').any { name(it) == 'android.intent.action.MAIN' }
+                    boolean launch = children(f, 'category').any { name(it) == 'android.intent.category.LAUNCHER' }
+                    if (main && launch && launcher == null) launcher = act
+                }
+            }
+        }
+        if (launcher == null) throw new GradleException('perfkit-cli: no MAIN/LAUNCHER activity in the merged manifest')
+        def filter = doc.createElement('intent-filter')
+        def add = { tag, attr, value ->
+            def e = doc.createElement(tag)
+            e.setAttributeNS(ANDROID, 'android:' + attr, value)
+            filter.appendChild(e)
+        }
+        add('action', 'name', 'android.intent.action.VIEW')
+        add('category', 'name', 'android.intent.category.DEFAULT')
+        add('category', 'name', 'android.intent.category.BROWSABLE')
+        add('data', 'scheme', 'perf')
+        launcher.appendChild(filter)
+        logger.lifecycle("perfkit-cli: perf:// intent filter added to ${name(launcher)}")
+        def t = TransformerFactory.newInstance().newTransformer()
+        t.transform(new DOMSource(doc), new StreamResult(updatedManifest.get().asFile))
+    }
+}
+
+if (System.getenv('PERF_MOCKING') == '1') {
+    allprojects { p ->
+        p.plugins.withId('com.android.application') {
+            // AGP classes live on the project's classpath, not this script's: load the artifact type from AGP's loader.
+            def loader = p.plugins.getPlugin('com.android.application').class.classLoader
+            def merged = loader.loadClass('com.android.build.api.artifact.SingleArtifact$MERGED_MANIFEST').INSTANCE
+            p.extensions.getByName('androidComponents').onVariants(
+                p.extensions.getByName('androidComponents').selector().withBuildType('release')) { variant ->
+                def task = p.tasks.register("perfUpdate${variant.name.capitalize()}Manifest", PerfMergedManifestTask)
+                variant.artifacts.use(task)
+                    .wiredWithFiles({ it.mergedManifest }, { it.updatedManifest })
+                    .toTransform(merged)
+            }
+        }
+    }
+}

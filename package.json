@@ -17,7 +17,10 @@
     "publish:core-cpp:mavenLocal": "yarn workspace @margelo/analytics-sdk-core-cpp publish:mavenLocal",
     "build:android-native": "yarn workspace @margelo/analytics-sdk-android-native assemble",
     "publish:android-native:mavenLocal": "yarn workspace @margelo/analytics-sdk-android-native publish:mavenLocal",
-    "build:ios-native:spm": "yarn workspace @margelo/analytics-sdk-ios-native build:spm"
+    "build:ios-native:spm": "yarn workspace @margelo/analytics-sdk-ios-native build:spm",
+    "build:cli": "yarn workspace perfkit-cli build",
+    "typecheck:cli": "yarn workspace perfkit-cli typecheck",
+    "test:cli": "yarn workspace perfkit-cli test"
   },
   "repository": {
     "type": "git",

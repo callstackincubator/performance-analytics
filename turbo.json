@@ -43,6 +43,14 @@
         "!apps/example-react-native/ios/Pods"
       ],
       "outputs": []
-    }
+    },
+    "build": {
+      "dependsOn": ["^build"],
+      "inputs": ["src/**", "scripts/**", "tsconfig*.json", "package.json"],
+      "outputs": ["dist/**"]
+    },
+    "typecheck": { "dependsOn": ["^build"] },
+    "lint": {},
+    "test": { "dependsOn": ["^build"] }
   }
 }

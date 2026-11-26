@@ -1,0 +1,232 @@
+export type MocksArgs = { files: string[]; grep?: string; prune: boolean };
+
+/** Parses `perfkit-cli mocks` arguments; returns an error message string on bad input. */
+export function parseMocksArgs(argv: string[]): MocksArgs | string {
+  const out: MocksArgs = { files: [], prune: false };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--prune') out.prune = true;
+    else if (a === '--grep') {
+      const v = argv[++i];
+      if (!v || v.startsWith('--')) return '--grep needs a title';
+      out.grep = v;
+    } else if (a.startsWith('--grep=')) out.grep = a.slice(7);
+    else if (a.startsWith('--')) return `unknown option ${a}`;
+    else out.files.push(a);
+  }
+  if (out.prune && (out.files.length || out.grep)) return '--prune needs every contract to know what is unused, so it cannot be combined with files or --grep';
+  return out;
+}
+
+/** `filters`: bare words before `--` select which perf tests (file name or title substring) get bundled. */
+export type BuildArgs = { /** `--device <name|UDID|serial|AVD>`: the device to build for and install on. */ device?: string; dryRun: boolean; filters: string[]; rest: string[] };
+
+/** Parses `perfkit-cli build <platform>` flags; anything unrecognised is passed through to the build command. */
+export function parseBuildArgs(argv: string[]): BuildArgs | string {
+  const out: BuildArgs = { dryRun: false, filters: [], rest: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--') {
+      out.rest.push(...argv.slice(i + 1));
+      break;
+    }
+    if (a === '--device' || a.startsWith('--device=')) {
+      const v = a.includes('=') ? a.slice('--device='.length) : argv[i + 1]?.startsWith('-') ? undefined : argv[++i];
+      if (!v?.trim()) return `--device needs the device to build for: a name, UDID, adb serial or AVD name (e.g. --device "iPhone 17 Pro", --device emulator-5554)`;
+      out.device = v.trim();
+    } else if (a === '--dry-run') out.dryRun = true;
+    else if (a.startsWith('-')) out.rest.push(a);
+    else out.filters.push(a);
+  }
+  return out;
+}
+
+export type InitArgs = {
+  dryRun: boolean;
+  yes: boolean;
+  wiring?: string;
+  apiUrl?: string;
+  mocking?: boolean;
+  platforms?: ('ios' | 'android')[];
+  device?: string;
+  devices: { ios?: string; android?: string };
+  entry?: string;
+  skill?: boolean;
+};
+
+export const INIT_USAGE = `usage: perfkit-cli init [options]
+  --yes, -y                  accept every default, ask nothing (also the behaviour without a TTY)
+  --dry-run                  print the plan, write and install nothing
+  --api-url <url>            API origin the interceptor answers for (no default: API_BASE is left empty)
+  --mocking | --no-mocking   wire the interceptor into the app (default: yes)
+  --skill | --no-skill       install/refresh the perfkit-cli agent skill in .agents/skills/perfkit-cli (default: yes)
+  --platforms <ios,android>  platforms to set up (default: the e2e targets' platforms)
+  --device <name>            device for every chosen platform, written into that target's mobile({ device }) in e2e.config.ts
+                             unless it already has one (default: the first booted simulator/emulator or connected device)
+  --ios-device <name>        same, for ios only
+  --android-device <name>    same, for android only
+  --entry <file>             file that gets the wiring import (default: index.js, App.tsx or the Expo layout)
+  --wiring <path>            where to write the wiring file (default src/api/mocking/index.ts)`;
+
+/** Parses `perfkit-cli init` flags; returns an error message string on bad input. */
+export function parseInitArgs(argv: string[]): InitArgs | string {
+  const out: InitArgs = { dryRun: false, yes: false, devices: {} };
+  const value = (i: number, flag: string): string | undefined => {
+    const v = argv[i + 1];
+    return v === undefined || (v.startsWith('--') && v.length > 2) ? undefined : v;
+  };
+  for (let i = 0; i < argv.length; i++) {
+    let a = argv[i];
+    let inline: string | undefined;
+    const eq = a.startsWith('--') ? a.indexOf('=') : -1;
+    if (eq !== -1) [a, inline] = [a.slice(0, eq), a.slice(eq + 1)];
+    const need = (): string | undefined => {
+      if (inline !== undefined) return inline;
+      const v = value(i, a);
+      if (v !== undefined) i++;
+      return v;
+    };
+    switch (a) {
+      case '--dry-run': out.dryRun = true; break;
+      case '--yes': case '-y': out.yes = true; break;
+      case '--mocking': out.mocking = true; break;
+      case '--no-mocking': out.mocking = false; break;
+      case '--skill': out.skill = true; break;
+      case '--no-skill': out.skill = false; break;
+      case '--ios-build': case '--android-build':
+        return `${a} is gone: perfkit-cli build works the Release command out itself (Expo or bare React Native); override it in perf.config.ts \`build\` if you must`;
+      case '--wiring': case '--api-url': case '--device': case '--ios-device': case '--android-device': case '--entry': case '--platforms': case '--platform': {
+        const v = need();
+        if (!v) return `${a} needs a value`;
+        if (a === '--wiring') out.wiring = v;
+        else if (a === '--api-url') out.apiUrl = v;
+        else if (a === '--device') out.device = v;
+        else if (a === '--ios-device') out.devices.ios = v;
+        else if (a === '--android-device') out.devices.android = v;
+        else if (a === '--entry') out.entry = v;
+        else {
+          const list = v.split(',').map((p) => p.trim()).filter(Boolean);
+          const bad = list.find((p) => p !== 'ios' && p !== 'android');
+          if (bad || !list.length) return `${a} takes ios, android or ios,android (got '${v}')`;
+          out.platforms = [...new Set([...(out.platforms ?? []), ...(list as ('ios' | 'android')[])])];
+        }
+        break;
+      }
+      default:
+        return `unexpected argument ${argv[i]}`;
+    }
+  }
+  if (out.apiUrl !== undefined) {
+    const e = validateApiUrl(out.apiUrl);
+    if (e) return e;
+  }
+  return out;
+}
+
+/** Error message for a bad API base URL, else undefined. */
+export function validateApiUrl(url: string): string | undefined {
+  return /^https?:\/\/[^/\s]+(\/\S*)?$/.test(url.trim()) ? undefined : `API url '${url}' must look like https://api.yourapp.com`;
+}
+
+/** `e2e run` flags that take a separate value (`--flag value`); `--flag=value` needs no entry. */
+const E2E_VALUE_FLAGS = new Set(['--config', '--target', '--tag', '--tag-mode', '--exclude-tag', '--grep', '--grep-invert', '--shard', '--agent', '--workers', '--retries', '--max-failures', '--repeat-each', '--reporter', '--output']);
+/** `--trace` / `--video` take a value only when the next word is one of these. */
+const E2E_MODE_FLAGS = new Set(['--trace', '--video']);
+const E2E_MODES = new Set(['off', 'on', 'retain-on-failure', 'on-first-retry', 'on-all-retries']);
+
+/** True when `perfkit-cli run`'s arguments name test files (any positional that is not a flag's value). */
+export function e2eFilesGiven(argv: string[]): boolean {
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--') return i + 1 < argv.length;
+    if (!a.startsWith('-')) return true;
+    if (a.includes('=')) continue;
+    if (E2E_VALUE_FLAGS.has(a)) i++;
+    else if (E2E_MODE_FLAGS.has(a) && E2E_MODES.has(argv[i + 1])) i++;
+  }
+  return false;
+}
+
+export type DoctorArgs = { device?: string; platform?: 'ios' | 'android'; json: boolean };
+
+export const DOCTOR_USAGE = 'usage: perfkit-cli doctor [--platform ios|android] [--device <id|name>] [--json]   # read-only: what perfkit-cli can control on a device; with several devices and no --device, lists them';
+
+/** Parses `perfkit-cli doctor` flags; returns an error message string on bad input. */
+export function parseDoctorArgs(argv: string[]): DoctorArgs | string {
+  const out: DoctorArgs = { json: false };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--json') out.json = true;
+    else if (a === '--device') {
+      const v = argv[++i];
+      if (!v || v.startsWith('--')) return '--device needs a device id';
+      out.device = v;
+    } else if (a.startsWith('--device=')) out.device = a.slice(9) || undefined;
+    else if (a === '--platform' || a.startsWith('--platform=')) {
+      const v = a.includes('=') ? a.slice(11) : argv[++i];
+      if (v !== 'ios' && v !== 'android') return '--platform must be ios or android';
+      out.platform = v;
+    } else return `unexpected argument ${a}`;
+  }
+  return out;
+}
+
+export const ENV_USAGE = `usage: perfkit-cli env apply --device <serial> [--options <json>] [--out <dir>]\n       perfkit-cli env restore --device <serial> [--out <dir>]\n  internal, Android only. --options: {"network":"offline","lowPower":"off","screen":"awake","doNotDisturb":true,"otherApps":"closed","install":"clear-data","appId":"com.x","apk":"/path.apk"}\n  --out: where the snapshot file (env-snapshot.json) lives (default .perfkit/env/<serial>)`;
+export type EnvArgs = { action: 'apply' | 'restore'; device: string; options?: string; out?: string };
+
+/** Parses `perfkit-cli env apply|restore` flags; returns an error message string on bad input. */
+export function parseEnvArgs(argv: string[]): EnvArgs | string {
+  const [action, ...rest] = argv;
+  if (action !== 'apply' && action !== 'restore') return 'expected apply or restore';
+  const out: Partial<EnvArgs> = { action };
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i];
+    const key = a === '--device' ? 'device' : a === '--options' ? 'options' : a === '--out' ? 'out' : undefined;
+    if (!key) return `unexpected argument ${a}`;
+    const v = rest[++i];
+    if (!v || (v.startsWith('--') && key !== 'options')) return `${a} needs a value`;
+    out[key] = v;
+  }
+  if (!out.device) return '--device <serial> is required';
+  return out as EnvArgs;
+}
+
+/** `e2e run` flags that narrow the selection; the same ones `e2e list` accepts (`--flag=value` forms stay one word). */
+const SELECTION_FLAGS = new Set(['--config', '--target', '--tag', '--tag-mode', '--exclude-tag', '--grep', '--grep-invert', '--changed-since', '--shard']);
+const SELECTION_SWITCHES = new Set(['--last-failed']);
+
+/** Keeps the files and selection flags of `perfkit-cli run`'s arguments, so `e2e list` prints exactly the tests the run would select. */
+export function selectionArgs(argv: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--') {
+      out.push(...argv.slice(i));
+      break;
+    }
+    const name = a.split('=')[0];
+    if (SELECTION_SWITCHES.has(a)) out.push(a);
+    else if (SELECTION_FLAGS.has(name)) {
+      out.push(a);
+      if (!a.includes('=') && i + 1 < argv.length) out.push(argv[++i]);
+    } else if (!a.startsWith('-')) out.push(a);
+    else if (!a.includes('=') && E2E_VALUE_FLAGS.has(a)) i++; // a run-only flag's value
+    else if (E2E_MODE_FLAGS.has(a) && E2E_MODES.has(argv[i + 1])) i++;
+  }
+  return out;
+}
+
+/** `perfkit-cli run`'s arguments without the test files (positionals and anything after `--`), flags and their values kept. */
+export function withoutFiles(argv: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--') break;
+    if (!a.startsWith('-')) continue;
+    out.push(a);
+    if (a.includes('=')) continue;
+    if (E2E_VALUE_FLAGS.has(a) && i + 1 < argv.length) out.push(argv[++i]);
+    else if (E2E_MODE_FLAGS.has(a) && E2E_MODES.has(argv[i + 1])) out.push(argv[++i]);
+  }
+  return out;
+}

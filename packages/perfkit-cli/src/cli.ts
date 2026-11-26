@@ -1,0 +1,506 @@
+#!/usr/bin/env node
+/**
+ * `perfkit-cli mocks [files...] [--grep <title>] [--prune]`: resolve (generate or reuse) the fixtures the performance/*.perf.ts contracts declare,
+ * without running a device. Contracts register through perf(), so we import them with perf() in collect-only mode.
+ */
+import { spawnSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { parseBuildArgs, parseMocksArgs } from './args.ts';
+import { adbSerials, androidTargetAbi } from './target.ts';
+import { agentDeviceStateDir, projectRoot, useOwnAgentDeviceState } from './project.ts';
+import { checkGetTaskAllow, findDeviceApp } from './signing.ts';
+import { androidTargetProblem, loadPerfConfig, renderBuild, resetMetroCache, resolveBuild } from './build.ts';
+
+const [cmd, ...rest] = process.argv.slice(2);
+// perfkit-cli runs get their own agent-device daemon/sessions instead of the shared ~/.agent-device
+useOwnAgentDeviceState(projectRoot());
+
+const BUILD_USAGE = `usage: perfkit-cli build ios|android [test filters...] [--device <name|UDID|serial|AVD>] [--dry-run] [-- build args...]\n  --dry-run            print the resolved command and env, run nothing\n  test filters...      only bundle perf tests whose contract file name or title contains a filter (default: all); mocks are generated here (perf.config.ts mocks.autoGenerate) and recorded in .perf/build-manifest.json
+  build args...        after "--" (or unknown flags); appended to the build command (always Release: \`expo run:<platform>\` in Expo projects, \`react-native run-<platform>\` in bare ones; perf.config.ts \`build\` overrides)\n  --device <device>    the simulator, emulator or phone to build for and install on (name, UDID, adb serial or AVD name; the emulator must be running). Needed with several Android devices connected`;
+
+const USAGE = `usage: perfkit-cli init [--yes] [--dry-run] [--api-url <url>] [--no-mocking] [--platforms ios,android] [--device <name>] [--entry <file>] [--wiring <path>] [--no-skill]\n                                          # wire a project up (e2e config + device, example contract, app wiring, entry import, Babel, scripts, .gitignore, agent skill); asks each step unless flagged, --yes or no TTY\n       perfkit-cli run [files...] [--target <name>] [e2e run flags]   # e2e run on performance/**/*.perf.ts; files you pass replace that default
+                                          # --runs <n>: repeat each test n times (fresh app launch per run), report p50/p95 across runs; overrides perf.runs(n)
+       perfkit-cli mocks [files...] [--grep <title>] [--prune]   # generate/reuse fixtures for performance/*.perf.ts
+       perfkit-cli build ios|android [--device <device>] [--dry-run]   # Release build with mocking enabled, installed on that device
+       perfkit-cli doctor [--platform ios|android] [--device <id|name>] [--json]   # read-only: what perfkit-cli can control; several devices → list, --device for details\n       perfkit-cli env apply|restore --device <serial> [--options <json>]   # internal, Android only\n       perfkit-cli history clear [test filter]   # delete the kept per-test run history\n       perfkit-cli guide   # print the agent skill (SKILL.md) shipped with this version
+  files...        only these contracts (e.g. user-list.perf.ts)
+  --grep <title>  only contracts whose title contains <title> (case-insensitive)
+  --prune         after resolving ALL contracts, delete performance/generated/*.mock.json no contract uses (cannot combine with files/--grep)`;
+
+
+
+/**
+ * `perfkit-cli build ios|android`: runs the Release build command (worked out for Expo / bare React Native, or perf.config.ts `build`)
+ * with the env contract (PERF_MOCKING=1). Only this build
+ * contains the interceptor; a normal build has none. See build.ts.
+ */
+if (cmd === 'init') {
+  const clack = await import('@clack/prompts');
+  const { applyInit, planInit, renderPlan, renderSummary } = await import('./init.ts');
+  const { INIT_USAGE, parseInitArgs } = await import('./args.ts');
+  const { clackPrompter, resolveInitOptions } = await import('./prompts.ts');
+  const { logoBanner } = await import('./logo.ts');
+  if (rest.includes('--help') || rest.includes('-h')) {
+    console.log(INIT_USAGE);
+    process.exit(0);
+  }
+  const args = parseInitArgs(rest);
+  if (typeof args === 'string') {
+    console.error(`perfkit-cli init: ${args}\n${INIT_USAGE}`);
+    process.exit(2);
+  }
+  const root = projectRoot();
+  const tty = Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  const interactive = !args.yes && tty;
+  process.stdout.write(logoBanner(process.stdout));
+  clack.intro(args.dryRun ? 'perfkit-cli init --dry-run' : 'perfkit-cli init');
+  const options = await resolveInitOptions(args, root, interactive, interactive ? clackPrompter() : undefined);
+  if (options === null) {
+    clack.cancel('Cancelled; no changes were made');
+    process.exit(130);
+  }
+  if (typeof options === 'string') {
+    clack.log.error(options);
+    process.exit(2);
+  }
+  const plan = planInit(root, options);
+  if (!args.dryRun) {
+    const spinner = clack.spinner();
+    spinner.start('Setting up the project');
+    try {
+      applyInit(root, plan);
+    } catch (e) {
+      spinner.error('Setup failed');
+      clack.log.error((e as Error).message);
+      process.exit(1);
+    }
+    spinner.stop('Project set up');
+  }
+  if (args.dryRun) clack.log.message(renderPlan(plan, true));
+  else {
+    clack.note(renderSummary(plan), 'What changed');
+    for (const n of plan.notes) clack.log.warn(n);
+  }
+  clack.outro(args.dryRun ? 'Dry run: nothing written' : 'perfkit-cli is set up. Next: npm run perf:mocks, npm run perf:build, npm run perf -- --target ios');
+  process.exit(0);
+}
+if (cmd === 'env') {
+  // Internal, Android only: drives the environment lifecycle by hand. The public API is perf.environment() (later).
+  const { ENV_USAGE, parseEnvArgs } = await import('./args.ts');
+  const { applyEnvironment, armSignals, restoreFromFile, SNAPSHOT_NAME } = await import('./env-run.ts');
+  const args = parseEnvArgs(rest);
+  if (typeof args === 'string') {
+    console.error(`perfkit-cli env: ${args}\n${ENV_USAGE}`);
+    process.exit(2);
+  }
+  const outDir = resolve(args.out ?? join('.perfkit', 'env', args.device));
+  const file = join(outDir, SNAPSHOT_NAME);
+  try {
+    if (args.action === 'apply') {
+      const wanted = args.options ? JSON.parse(args.options) : {};
+      const disarm = armSignals(file);
+      const { results } = await applyEnvironment({ serial: args.device, wanted, outDir });
+      disarm();
+      console.log(JSON.stringify({ snapshot: file, results }, null, 2));
+      process.exit(results.some((r) => r.status === 'failed') ? 1 : 0);
+    } else {
+      const results = await restoreFromFile(file);
+      console.log(JSON.stringify({ snapshot: file, results }, null, 2));
+      process.exit(results.some((r) => r.status === 'failed') ? 1 : 0);
+    }
+  } catch (e) {
+    console.error(`perfkit-cli env: ${(e as Error).message}`);
+    process.exit(1);
+  }
+}
+
+if (cmd === 'doctor') {
+  const { DOCTOR_USAGE, parseDoctorArgs } = await import('./args.ts');
+  const { discoverDevices, doctorDevice } = await import('./doctor-probe.ts');
+  const { renderReport } = await import('./doctor.ts');
+  const args = parseDoctorArgs(rest);
+  if (typeof args === 'string') {
+    console.error(`perfkit-cli doctor: ${args}\n${DOCTOR_USAGE}`);
+    process.exit(2);
+  }
+  const all = await discoverDevices();
+  const byPlatform = args.platform ? all.filter((d) => (args.platform === 'android' ? d.kind === 'android' : d.kind !== 'android')) : all;
+  const picked = args.device ? byPlatform.filter((d) => d.id === args.device || d.name.toLowerCase() === args.device!.toLowerCase()) : byPlatform;
+  if (!picked.length) {
+    console.error(args.device ? `perfkit-cli doctor: no connected device '${args.device}' (have: ${byPlatform.map((d) => d.id).join(', ') || 'none'})` : `perfkit-cli doctor: no connected ${args.platform ?? ''} device found (adb, devicectl, booted simulators)`.replace('  ', ' '));
+    process.exit(1);
+  }
+  // several devices and none chosen: list them, details only for the one named with --device
+  if (picked.length > 1 && !args.device && !args.json) {
+    console.log(`${picked.length} devices connected:\n${picked.map((d) => `  ${d.name}  (${d.kind}, ${d.id})`).join('\n')}\nPass --device <id|name> for one device's details.`);
+    process.exit(0);
+  }
+  const reports = await Promise.all(picked.map((d) => doctorDevice(d)));
+  console.log(args.json ? JSON.stringify({ devices: reports }, null, 2) : reports.map(renderReport).join('\n\n'));
+  process.exit(0);
+}
+if (cmd === 'history') {
+  if (rest[0] !== 'clear') {
+    console.error('usage: perfkit-cli history clear [test filter]   # delete the kept run history (performance/reports/history); newest runs of each test+target are kept up to PERFKIT_HISTORY_KEEP (default 10)');
+    process.exit(2);
+  }
+  const { clearHistory } = await import('./history.ts');
+  const { REPORT_DIR } = await import('./report.ts');
+  const removed = clearHistory(join(projectRoot(), REPORT_DIR), rest[1]);
+  console.log(removed.length ? `cleared history of ${removed.length} test/target pair${removed.length === 1 ? '' : 's'}:\n${removed.map((k) => `  ${k}`).join('\n')}` : 'no history to clear');
+  process.exit(0);
+}
+
+if (cmd === 'guide') {
+  const { readFileSync } = await import('node:fs');
+  const { SKILL_DIR } = await import('./init.ts');
+  process.stdout.write(readFileSync(join(SKILL_DIR, 'SKILL.md'), 'utf8'));
+  process.exit(0);
+}
+if (cmd === 'run') {
+  const { e2eFilesGiven } = await import('./args.ts');
+  const { TESTS_GLOB } = await import('./init.ts');
+  // Files you pass replace the default; with none, the contracts glob. Everything else goes to `e2e run` untouched.
+  // `npm run perf --target ios` (no `--`) makes npm eat the flag: it arrives as a bare `ios` plus npm_config_target. Restore the flag.
+  // Depending on the npm version, npm_config_target is "ios" or just "true" (the value then arrives as the first bare word).
+  const npmTarget = process.env.npm_config_target;
+  let args = rest;
+  if (npmTarget && !rest.some((a) => a === '--target' || a.startsWith('--target='))) {
+    const i = npmTarget === 'true' ? rest.findIndex((a) => !a.startsWith('-')) : rest.indexOf(npmTarget);
+    if (i >= 0) args = [...rest.slice(0, i), ...rest.slice(i + 1), '--target', npmTarget === 'true' ? rest[i] : npmTarget];
+  }
+  // `--runs n` is perfkit-cli's own (not an e2e flag): repeat every selected test n times, overriding perf.runs()
+  const runEnv: Record<string, string> = { PERFKIT_RUN_STAMP: new Date().toISOString().slice(0, 19).replace(/:/g, '-') };
+  {
+    const i = args.findIndex((a) => a === '--runs' || a.startsWith('--runs='));
+    if (i >= 0) {
+      const raw = args[i].includes('=') ? args[i].slice('--runs='.length) : args[i + 1];
+      if (!/^[1-9]\d*$/.test(raw ?? '')) {
+        console.error(`perfkit-cli run: --runs needs an integer >= 1 (got '${raw ?? ''}')`);
+        process.exit(2);
+      }
+      runEnv.PERFKIT_RUNS = raw;
+      args = args.filter((_, j) => j !== i && !(j === i + 1 && !args[i].includes('=')));
+    }
+  }
+  const files = e2eFilesGiven(args) ? [] : [TESTS_GLOB];
+  const root = projectRoot();
+  // workers: `--workers` > perf.config.ts `workers` (passed on to e2e) > e2e.config.ts. Repeated runs need exactly one.
+  {
+    const { loadPerfConfig } = await import('./build.ts');
+    const { configuredWorkers } = await import('./e2e-config.ts');
+    const wi = args.findIndex((a) => a === '--workers' || a.startsWith('--workers='));
+    const cliWorkers = wi < 0 ? undefined : Number(args[wi].includes('=') ? args[wi].slice('--workers='.length) : args[wi + 1]);
+    const fromPerf = (await loadPerfConfig(root))?.workers;
+    if (wi < 0 && fromPerf !== undefined) args = [...args, '--workers', String(fromPerf)];
+    const workers = cliWorkers ?? fromPerf ?? configuredWorkers(root);
+    if (workers !== undefined && Number.isFinite(workers)) runEnv.PERFKIT_WORKERS = String(workers);
+    if (runEnv.PERFKIT_RUNS && Number(runEnv.PERFKIT_RUNS) > 1 && workers !== undefined && workers > 1) {
+      console.error(`perfkit-cli run: --runs ${runEnv.PERFKIT_RUNS} needs workers: 1 (runs of a test are sequential and share one device), got ${workers}`);
+      process.exit(2);
+    }
+  }
+  let selectedForRun: import('./manifest.ts').ContractTest[] = [];
+  // Before any device work: every test this run selects must be in the app's mock bundle (a filtered build bundles only some).
+  {
+    const { selectionArgs } = await import('./args.ts');
+    const { loadAllContracts, mocksProblem, readManifest, selectedTests, unbundledProblem } = await import('./manifest.ts');
+    const listed = spawnSync('npx', ['--no-install', 'e2e', 'list', ...files, ...selectionArgs(args)], { cwd: root, encoding: 'utf8' });
+    if (listed.status === 0) {
+      const all = await loadAllContracts(root);
+      delete process.env.PERF_COLLECT_ONLY; // loadAllContracts sets it; the e2e child must register tests for real
+      const selected = selectedTests(listed.stdout, all);
+      selectedForRun = selected;
+      const manifest = readManifest(root);
+      const problem = unbundledProblem(selected.map((t) => t.title), manifest) ?? mocksProblem(root, selected, manifest);
+      if (problem) {
+        console.error(problem);
+        process.exit(2);
+      }
+    } else {
+      console.warn('perfkit-cli run: could not list the selected tests, skipping the mock bundle check');
+    }
+  }
+  const argv = ['--no-install', 'e2e', 'run', ...files, ...args];
+  // A real iPhone needs agent-device's UI runner signed with the user's team (see runner-signing.ts).
+  const { planRunnerSigning, probeRunnerSigning, runIncludesIos } = await import('./runner-signing.ts');
+  const { readConfiguredDevices } = await import('./e2e-config.ts');
+  const signing = planRunnerSigning(probeRunnerSigning(root, runIncludesIos(args) ? readConfiguredDevices(root).ios : undefined));
+  signing.notes.forEach((n) => console.log(n));
+  if (signing.problem) {
+    console.error(signing.problem);
+    process.exit(1);
+  }
+  // Fail fast when the perf build is not on a device this run uses (perfkit-cli never installs it; see app-installed.ts)
+  {
+    const { appInstalled, devicesInRun, missingAppMessage } = await import('./app-installed.ts');
+    const { groupByDevice, findDevice, targetsInArgs, targetsOf } = await import('./device-switch.ts');
+    const { listDevices } = await import('./device.ts');
+    const { configuredBundleId, e2eConfigName } = await import('./e2e-config.ts');
+    const { readFileSync } = await import('node:fs');
+    const configName = e2eConfigName(root);
+    const configText = configName ? readFileSync(join(root, configName), 'utf8') : '';
+    const wanted = targetsInArgs(args);
+    const configured = Object.fromEntries(
+      Object.entries(readConfiguredDevices(root)).filter(([plat]) => !wanted.length || targetsOf(configText, plat as 'ios' | 'android').some((t) => wanted.includes(t))),
+    ) as Partial<Record<'ios' | 'android', string>>;
+    let groups: { device?: string }[] = [{}];
+    try {
+      if (selectedForRun.some((t) => t.device)) groups = groupByDevice(selectedForRun);
+    } catch {
+      /* mixed devices in a file: the device switch reports it */
+    }
+    const used = devicesInRun(await listDevices(root, true), groups, configured, findDevice);
+    const missing = used.flatMap((device) => {
+      const appId = configuredBundleId(root, device.platform);
+      return appId && appInstalled(device, appId) === false ? [{ device, appId }] : [];
+    });
+    if (missing.length) {
+      const perfConfig = await loadPerfConfig(root).catch(() => undefined);
+      console.error(missingAppMessage(missing, { customBuild: (p) => perfConfig?.build?.[p] !== undefined }));
+      process.exit(2);
+    }
+  }
+  const startedAt = Date.now();
+  const runEnvFull = { ...process.env, ...runEnv, ...signing.env };
+  let r: ReturnType<typeof spawnSync>;
+  // perf.device: every device its own `e2e run` against a config with that device (see device-switch.ts)
+  if (selectedForRun.some((t) => t.device)) {
+    const { groupByDevice, runByDevice } = await import('./device-switch.ts');
+    const { listDevices } = await import('./device.ts');
+    const { withoutFiles } = await import('./args.ts');
+    const { e2eConfigName } = await import('./e2e-config.ts');
+    const { readFileSync, writeFileSync, rmSync } = await import('node:fs');
+    const { resolve } = await import('node:path');
+    const { stopAgentDevice } = await import('./project.ts');
+    const ci = args.findIndex((a) => a === '--config' || a.startsWith('--config='));
+    const given = ci < 0 ? undefined : args[ci].includes('=') ? args[ci].slice(9) : args[ci + 1];
+    const name = given ?? e2eConfigName(root);
+    if (!name) {
+      console.error('perfkit-cli run: perf.device needs the e2e config (e2e.config.ts), none found');
+      process.exit(2);
+    }
+    // Cancelling must not leave a derived e2e config behind. Ctrl-C reaches e2e too (same process group): wait for it to exit so
+    // runByDevice's cleanup runs. SIGTERM/SIGHUP reach only this process: pass them on. Either way no further device runs start.
+    const { spawn } = await import('node:child_process');
+    const { readdirSync } = await import('node:fs');
+    let cancelled: NodeJS.Signals | undefined;
+    let child: import('node:child_process').ChildProcess | undefined;
+    const onSignal = (sig: NodeJS.Signals) => {
+      cancelled = sig;
+      if (sig !== 'SIGINT') child?.kill(sig);
+    };
+    const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+    signals.forEach((s) => process.on(s, onSignal));
+    try {
+      const status = await runByDevice(groupByDevice(selectedForRun), {
+        root,
+        args: withoutFiles(args),
+        configPath: resolve(root, name),
+        readConfig: (p) => readFileSync(p, 'utf8'),
+        writeConfig: (p, t) => writeFileSync(p, t),
+        removeConfig: (p) => rmSync(p, { force: true }),
+        listDevices: () => listDevices(root, true), // unranked: a UDID of a simulator whose name repeats must still resolve
+        runE2e: (a) =>
+          new Promise<number>((done) => {
+            child = spawn('npx', ['--no-install', 'e2e', 'run', ...a], { stdio: 'inherit', cwd: root, env: runEnvFull });
+            child.on('error', () => done(1));
+            child.on('exit', (code) => done(code ?? 1));
+          }),
+        listDir: (d) => readdirSync(d),
+        cancelled: () => cancelled !== undefined,
+        stop: () => stopAgentDevice(process.env.AGENT_DEVICE_STATE_DIR ?? agentDeviceStateDir(root)),
+        log: (m) => console.log(m),
+      });
+      signals.forEach((s) => process.off(s, onSignal));
+      process.exit(cancelled ? 130 : status);
+    } catch (e) {
+      console.error(`perfkit-cli run: ${(e as Error).message}`);
+      process.exit(2);
+    }
+  }
+  r = spawnSync('npx', argv, { stdio: 'inherit', cwd: root, env: runEnvFull });
+  // The run is over, passed or failed: end this project's agent-device daemon so the next run (another device, other signing) starts clean.
+  const { stopAgentDevice } = await import('./project.ts');
+  stopAgentDevice(process.env.AGENT_DEVICE_STATE_DIR ?? agentDeviceStateDir(root));
+  if (r.error) {
+    console.error(`perfkit-cli run: could not run e2e: ${r.error.message}`);
+    process.exit(1);
+  }
+  if (r.status && Object.keys(signing.env).length) {
+    const { runnerLogShowsMaxApps, MAX_APPS_MESSAGE } = await import('./runner-signing.ts');
+    if (runnerLogShowsMaxApps(startedAt)) console.error(MAX_APPS_MESSAGE);
+  }
+  process.exit(r.status ?? 1);
+}
+if (cmd === 'build') {
+  const [platform, ...extra] = rest;
+  if (platform !== 'ios' && platform !== 'android') {
+    console.error(BUILD_USAGE);
+    process.exit(2);
+  }
+  const parsed = parseBuildArgs(extra);
+  if (typeof parsed === 'string') {
+    console.error(`perfkit-cli build: ${parsed}\n${BUILD_USAGE}`);
+    process.exit(2);
+  }
+  const root = projectRoot();
+  const config = await loadPerfConfig(root);
+  // Mocks are made here, not by `perfkit-cli run`: load the contracts (registration only), make their fixtures current, record the manifest.
+  const { loadAllContracts, filterContracts, syncMocks, writeManifest } = await import('./manifest.ts');
+  const { writeBundle } = await import('./bundle.ts');
+  if (!parsed.dryRun) try {
+    const allTests = await loadAllContracts(root);
+    const tests = filterContracts(allTests, parsed.filters);
+    const clack = await import('@clack/prompts');
+    const manifestTests = await syncMocks(root, tests, {
+      autoGenerate: config?.mocks?.autoGenerate ?? true,
+      allTests,
+      progress: { start: (m) => console.log(`perfkit-cli build: ${m}…`), stop: (m, failed) => (failed ? clack.log.error(m) : console.log(`perfkit-cli build: ${m}`)) },
+      warn: (m) => console.warn(process.stderr.isTTY && !process.env.NO_COLOR ? `\x1b[33m⚠ ${m}\x1b[0m` : `⚠ ${m}`),
+    });
+    console.log(`perfkit-cli build: wrote ${writeManifest(root, manifestTests, new Date(), parsed.filters)} (${manifestTests.length} test${manifestTests.length === 1 ? '' : 's'})`);
+    console.log(`perfkit-cli build: wrote ${writeBundle(root, tests)} (mock bundle, one contract per test)`);
+  } catch (e) {
+    console.error((e as Error).message.startsWith('perfkit-cli build') ? (e as Error).message : `perfkit-cli build: ${(e as Error).message}`);
+    process.exit(2);
+  }
+  // --device: the device to build for and install on, looked up like perf.device (name, UDID, adb serial, AVD name).
+  // ANDROID_SERIAL from the shell still works as a fallback for Android.
+  let target: import('./build.ts').BuildTarget | undefined;
+  const wantDevice = parsed.device ?? (platform === 'android' ? process.env.ANDROID_SERIAL?.trim() || undefined : undefined);
+  if (wantDevice) {
+    const { listDevices } = await import('./device.ts');
+    const { findDevice } = await import('./device-switch.ts');
+    const list = (await listDevices(root, true)).filter((d) => d.platform === platform);
+    const hit = findDevice(list, wantDevice);
+    if (!hit) {
+      console.error(`perfkit-cli build ${platform}: no ${platform} device '${wantDevice}' (a name, UDID, adb serial or AVD name; exact). Available: ${list.map((d) => d.label).join(', ') || 'none found'}`);
+      process.exit(2);
+    }
+    if (platform === 'android' && !hit.booted) {
+      console.error(`perfkit-cli build android: '${wantDevice}' is an emulator that is not running, and the build can only install on a running one. Start it (emulator -avd ${hit.value}), then build again.`);
+      process.exit(2);
+    }
+    const id = platform === 'android' ? (hit.id ?? hit.value) : hit.id;
+    if (!id) {
+      console.error(`perfkit-cli build ios: could not tell the UDID of '${wantDevice}'; pass the UDID itself (xcrun simctl list devices, xcrun devicectl list devices).`);
+      process.exit(2);
+    }
+    target = { platform, kind: hit.kind, id, name: hit.name ?? hit.value };
+    if (config?.build?.[platform] !== undefined) console.warn(`perfkit-cli build: perf.config.ts sets its own ${platform} build command, which perfkit-cli does not point at ${target.name}${platform === 'android' ? ' (it only sets ANDROID_SERIAL)' : ''}: make it install there.`);
+  }
+  let resolved;
+  try {
+    resolved = resolveBuild({ platform, root, config, target, extra: parsed.rest, androidAbi: platform === 'android' ? androidTargetAbi(target ? { ...process.env, ANDROID_SERIAL: target.id } : process.env) : undefined });
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(2);
+  }
+  console.log(renderBuild(resolved, platform));
+  if (parsed.dryRun) {
+    console.log('dry run: nothing executed');
+    process.exit(0);
+  }
+  // no device named: Gradle installs on every connected device and run-android launches on every one
+  if (platform === 'android' && !target && resolved.source !== 'config') {
+    const problem = androidTargetProblem(adbSerials(), resolved.env);
+    if (problem) {
+      console.error(problem);
+      process.exit(2);
+    }
+  }
+  // Metro's transform cache ignores env values; clear it so this build neither reads nor leaves inlined PERF_* values.
+  resetMetroCache();
+  if (resolved.before) {
+    const b = spawnSync(resolved.before.argv[0], resolved.before.argv.slice(1), { stdio: 'inherit', env: resolved.env, cwd: resolved.before.cwd });
+    if (b.status !== 0) {
+      console.error(`perfkit-cli build: '${resolved.before.argv.join(' ')}' failed${b.error ? `: ${b.error.message}` : ''}`);
+      resetMetroCache();
+      process.exit(b.status ?? 1);
+    }
+  }
+  const startedAt = Date.now();
+  const r = resolved.shell
+    ? spawnSync(resolved.shell, { stdio: 'inherit', env: resolved.env, cwd: resolved.cwd, shell: true })
+    : spawnSync(resolved.argv[0], resolved.argv.slice(1), { stdio: 'inherit', env: resolved.env, cwd: resolved.cwd });
+  resetMetroCache();
+  if (r.error) {
+    console.error(`perfkit-cli build: could not run '${resolved.argv[0]}': ${r.error.message}`);
+    process.exit(1);
+  }
+  if (r.status === 0 && target?.kind === 'device' && platform === 'ios') {
+    // CPU/RAM attach debugserver, which needs get-task-allow (a development profile).
+    const app = findDeviceApp(resolved.cwd, startedAt - 1000);
+    if (!app) console.warn('perfkit-cli build: could not find the built .app to check its signing (get-task-allow); CPU/RAM on the iPhone need a development-signed build.');
+    else {
+      const problem = checkGetTaskAllow(app);
+      if (problem) {
+        console.error(problem);
+        process.exit(1);
+      }
+      console.log(`perfkit-cli build: ${app} is development-signed (get-task-allow).`);
+    }
+  }
+  process.exit(r.status ?? 1);
+}
+if (cmd !== 'mocks') {
+  console.error(USAGE);
+  process.exit(2);
+}
+
+const args = parseMocksArgs(rest);
+if (typeof args === 'string') {
+  console.error(`perfkit-cli mocks: ${args}\n${USAGE}`);
+  process.exit(2);
+}
+process.env.PERF_COLLECT_ONLY = '1';
+// Contracts are .ts files in a project without "type": "module"; Node reparses them as ESM and warns on every run. Drop only that warning.
+const emitWarning = process.emitWarning.bind(process) as (...a: unknown[]) => void;
+process.emitWarning = ((w: unknown, ...a: unknown[]) => {
+  const code = (a[0] as { code?: string } | undefined)?.code ?? a[1];
+  if (code === 'MODULE_TYPELESS_PACKAGE_JSON' || (w as { code?: string })?.code === 'MODULE_TYPELESS_PACKAGE_JSON') return;
+  emitWarning(w, ...a);
+}) as typeof process.emitWarning;
+const root = projectRoot();
+const dir = join(root, 'performance');
+const all = readdirSync(dir).filter((f) => f.endsWith('.perf.ts'));
+const files = args.files.length
+  ? args.files.map((f) => {
+      const name = basename(f);
+      if (!all.includes(name)) {
+        console.error(`perfkit-cli mocks: no contract '${f}' in performance/ (have: ${all.join(', ')})`);
+        process.exit(2);
+      }
+      return name;
+    })
+  : all;
+const { collected } = await import('./collect.ts');
+for (const f of files) await import(pathToFileURL(resolve(dir, f)).href);
+const selected = args.grep ? collected.filter((c) => c.title.toLowerCase().includes(args.grep!.toLowerCase())) : collected;
+if (args.grep && !selected.length) {
+  console.error(`perfkit-cli mocks: no contract title contains '${args.grep}' (have: ${collected.map((c) => c.title).join(' | ')})`);
+  process.exit(2);
+}
+const { resolveMock, pruneFixtures, fixturesInUse } = await import('./fixtures.ts');
+const inUse = fixturesInUse(root, collected); // all contracts, so a --grep run never deletes another test's shared fixture
+const clackPrompts = await import('@clack/prompts');
+const spinnerProgress = (): import('./fixtures.ts').Progress => {
+  const s = clackPrompts.spinner();
+  return { start: (m) => s.start(m), stop: (m, failed) => (failed ? s.error(m) : s.stop(m)) };
+};
+const used: { route: string; hash: string }[] = [];
+for (const c of selected) {
+  for (const [route, spec] of Object.entries(c.mocks)) {
+    const m = await resolveMock(route, spec, root, c.title, spinnerProgress(), inUse);
+    used.push({ route, hash: m.hash });
+    console.log(`${m.status.padEnd(9)} ${c.title} · ${route} → ${m.file} (${m.items} items, hash ${m.hash.slice(0, 10)})`);
+  }
+}
+if (args.prune) {
+  const removed = pruneFixtures(root, used);
+  for (const r of removed) console.log(`pruned    ${r}`);
+  console.log(removed.length ? `pruned ${removed.length} unused fixture(s)` : 'nothing to prune');
+}
