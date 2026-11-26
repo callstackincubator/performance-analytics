@@ -51,6 +51,7 @@ test('signing: a running daemon with other signing is reported with the stop com
   const daemon = { pid: 42, stateDir: '/h/.agent-device', env: {} };
   const p = planRunnerSigning({ env: {}, device: phone, physical, appTeam: 'T1', daemon });
   assert.match(p.problem ?? '', /pid 42[\s\S]*team none, com\.callstack\.agentdevice\.runner[\s\S]*daemon stop --state-dir \/h\/\.agent-device/);
+  assert.equal(p.staleDaemon, true, 'a mismatched daemon is flagged so perfkit-cli run can restart it');
   const same = planRunnerSigning({ env: {}, device: phone, physical, appTeam: 'T1', daemon: { ...daemon, env: { [TEAM_VAR]: 'T1', [BUNDLE_VAR]: 'com.perfkit.runner.t1' } } });
   assert.equal(same.problem, undefined);
   const unread = planRunnerSigning({ env: {}, device: phone, physical, appTeam: 'T1', daemon: { pid: 42, stateDir: '/s' } });

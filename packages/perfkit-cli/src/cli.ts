@@ -231,7 +231,16 @@ if (cmd === 'run') {
   // A real iPhone needs agent-device's UI runner signed with the user's team (see runner-signing.ts).
   const { planRunnerSigning, probeRunnerSigning, runIncludesIos } = await import('./runner-signing.ts');
   const { readConfiguredDevices } = await import('./e2e-config.ts');
-  const signing = planRunnerSigning(probeRunnerSigning(root, runIncludesIos(args) ? readConfiguredDevices(root).ios : undefined));
+  const iosDevice = runIncludesIos(args) ? readConfiguredDevices(root).ios : undefined;
+  let signing = planRunnerSigning(probeRunnerSigning(root, iosDevice));
+  // A daemon left over from an earlier run with other signing keeps it for every run. When it is this project's own daemon (perfkit-cli
+  // gives each project its own state dir), restart it; one the user runs elsewhere (their own state dir) is only reported.
+  if (signing.staleDaemon && (process.env.AGENT_DEVICE_STATE_DIR ?? agentDeviceStateDir(root)) === agentDeviceStateDir(root)) {
+    const { stopAgentDevice } = await import('./project.ts');
+    console.log('perfkit-cli run: restarting the stale agent-device daemon (it was started with other runner signing).');
+    stopAgentDevice(agentDeviceStateDir(root));
+    signing = planRunnerSigning(probeRunnerSigning(root, iosDevice));
+  }
   signing.notes.forEach((n) => console.log(n));
   if (signing.problem) {
     console.error(signing.problem);
