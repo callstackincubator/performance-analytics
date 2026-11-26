@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -225,6 +225,8 @@ export type ResolvedBuild = {
   cwd: string;
   /** Full env for the child. */
   env: NodeJS.ProcessEnv;
+  /** iOS with an ios/Podfile: `pod install` ran with PERFKIT_LAB=1 (the SDK's lab mode); this Podfile.lock is put back after the build. */
+  podfileLock?: string;
   /** Only what perf adds (config env + contract), for printing. */
   added: Record<string, string>;
   /** Printable command line. */
@@ -237,6 +239,24 @@ export const shellQuote = (s: string): string => (SAFE.test(s) ? s : `'${s.repla
 /** Env the contract sets. */
 export function contractEnv(): Record<string, string> {
   return { [BUILD_ENV.mocking]: '1' };
+}
+
+/** Env of an iOS perf build: the SDK's lab-mode compile flag, and the locale CocoaPods needs. */
+export function labBuildEnv(): Record<string, string> {
+  return { PERFKIT_LAB: '1', LANG: 'en_US.UTF-8' };
+}
+
+/**
+ * `pod install` with PERFKIT_LAB rewrites Podfile.lock's checksums. Reads the file now and returns a function that puts it back
+ * (or removes it when there was none), so a perf build never leaves the project's lockfile modified.
+ */
+export function snapshotPodfileLock(path: string): () => void {
+  const had = existsSync(path);
+  const content = had ? readFileSync(path) : undefined;
+  return () => {
+    if (content) writeFileSync(path, content);
+    else rmSync(path, { force: true });
+  };
 }
 
 export function resolveBuild(input: ResolveInput): ResolvedBuild {
@@ -284,8 +304,13 @@ export function resolveBuild(input: ResolveInput): ResolvedBuild {
   const cwd = cwdRaw === undefined ? defaultCwd : isAbsolute(cwdRaw) ? cwdRaw : resolve(root, cwdRaw);
   // Gradle installs on the ANDROID_SERIAL device (Expo's gradlew, a custom command): the one --device names
   const serialEnv: Record<string, string> = target?.platform === 'android' && platform === 'android' ? { ANDROID_SERIAL: target.id } : {};
-  const added: Record<string, string> = { ...(config?.build?.env ?? {}), ...(obj?.env ?? {}), ...serialEnv, ...contractEnv() };
-  return { before, gradleInstall: gradleInstall || undefined, source, argv, shell, cwd, env: { ...baseEnv, ...added }, added, display };
+  // iOS: build the perfkit-sdk in lab mode (the app only streams when perfkit-cli also gives it a sink address at launch). pod install
+  // reads PERFKIT_LAB and wants a UTF-8 locale. Expo without ios/ (prebuild creates it) has no Podfile yet: its own build runs pods.
+  const podfile = join(root, 'ios', 'Podfile');
+  const lab = platform === 'ios' && existsSync(podfile);
+  if (lab) before = { argv: ['pod', 'install'], cwd: join(root, 'ios') };
+  const added: Record<string, string> = { ...(config?.build?.env ?? {}), ...(obj?.env ?? {}), ...serialEnv, ...contractEnv(), ...(platform === 'ios' ? labBuildEnv() : {}) };
+  return { before, ...(lab ? { podfileLock: join(root, 'ios', 'Podfile.lock') } : {}), gradleInstall: gradleInstall || undefined, source, argv, shell, cwd, env: { ...baseEnv, ...added }, added, display };
 }
 
 export function renderBuild(r: ResolvedBuild, platform: Platform): string {

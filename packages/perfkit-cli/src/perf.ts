@@ -30,6 +30,8 @@ import { remainingMs } from './core/wait.ts';
 import { callerFile, scopes, type BudgetLimits, type Iterations, type Route } from './scope.ts';
 import { breachOp, type MetricKey } from './metrics.ts';
 import { debugAttach } from './core/metrics/debug.ts';
+import { LabSink } from './core/metrics/lab/sink.ts';
+import { labHostUrl, labSelected, labSupportProblem, lanAddress } from './core/metrics/lab/support.ts';
 import { adbSerialForName, adbSerials, readTargetDevice, targetFromConfig } from './target.ts';
 
 /**
@@ -162,11 +164,24 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
       // The session reports no kind for Android; an emulator's adb serial is `emulator-NNNN`, anything else is a phone (FPS only exists there).
       if (target?.platform === 'android' && target.id) target.kind = target.id.startsWith('emulator-') ? 'emulator' : 'device';
       const appId = pinnedAppOf(device) ?? pinnedAppOf(app) ?? configuredBundleId(root, (target?.platform ?? platform) as 'ios' | 'android');
+      // PERFKIT_METRICS=lab: CPU/RAM stream from the app's perfkit-sdk to a sink started here, before the launch that tells the app its address
+      let labSink: LabSink | undefined;
+      let labHost: string | undefined;
+      if (labSelected() && !process.env.PERF_COLLECT_ONLY) {
+        const plat = target?.platform ?? platform;
+        if (plat !== 'ios') throw new Error('PERFKIT_METRICS=lab: lab metrics are iOS only for now (Android lab mode is a later ticket); unset it to use the /proc collector.');
+        const problem = labSupportProblem(root);
+        if (problem) throw new Error(`PERFKIT_METRICS=lab: ${problem}`);
+        const address = target?.kind === 'simulator' ? '127.0.0.1' : lanAddress();
+        if (!address) throw new Error('PERFKIT_METRICS=lab: no network address found for this Mac, so the phone cannot reach the lab sink. Connect to Wi-Fi.');
+        labSink = new LabSink();
+        labHost = labHostUrl(address, await labSink.listen(Number(process.env.PERFKIT_LAB_PORT) || 0));
+      }
       const launchTarget = () => {
         if (!appId) throw new Error('the app id is unknown: set app.bundleId on the e2e target in e2e.config.ts');
         const serial = target?.id ?? process.env.ANDROID_SERIAL ?? (adbSerials().length === 1 ? adbSerials()[0] : undefined);
         const plat = target?.platform ?? platform;
-        return { platform: plat, appId, serial, permissions: plat === 'android' ? configuredPermissions(root, 'android') : undefined };
+        return { platform: plat, appId, serial, permissions: plat === 'android' ? configuredPermissions(root, 'android') : undefined, labHost };
       };
       /** (Re)launches the app on this test's mock contract; the one place that hides the iOS/Android difference. */
       const launchWithContract = async (id: string) => {
@@ -226,9 +241,12 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
         try {
         for (let n = 0; n < it.warmup + it.measured; n++) {
           // host timestamps immediately around the measured phase; synchronous, so they never delay it
+          // lab: the device must be holding its uploads before t0 (waits outside the window)
+          await metricsSession?.beginWindow?.();
           const t0 = performance.now();
           const run = (await phase(spec.run))!;
           const t1 = performance.now();
+          metricsSession?.endWindow?.(t1 - t0);
           // Android: the screen is in the tree while still sliding in, so wait for its last frame before reset and
           // close the CPU/RAM window there. After t1, so `run`'s time is unchanged.
           const t1Metrics = metricsSession && run.pass ? await metricsSession.settled(t1) : t1;
@@ -317,7 +335,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
               try {
                 if (!id) throw new Error(`no device id for the ${target.kind}; pin it in e2e.config.ts mobile({ device })`);
                 if (!appId) throw new Error('the app id is unknown: set app.bundleId on the e2e target in e2e.config.ts');
-                metricsSession = await startMetrics({ target: { platform: target.platform, kind: target.kind, id }, appId });
+                metricsSession = await startMetrics({ target: { platform: target.platform, kind: target.kind, id }, appId, lab: labSink });
               } catch (e) {
                 state.error = errMsg(e);
                 throw e;
@@ -343,6 +361,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
         }
       } finally {
         await metricsSession?.stop().catch(() => {});
+        await labSink?.close().catch(() => {});
         const mocks: MockRecord[] = resolved.map((m) => ({
           route: m.route,
           kind: m.kind,

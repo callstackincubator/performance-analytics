@@ -1,0 +1,111 @@
+import type { CpuSample } from '../types.ts';
+
+/** One entry of `samples` in a `POST /lab/samples` body (perfkit-sdk lab mode, protocol v1). */
+export type LabWireSample = { seq: number; tm: number; cpuMs?: number; memBytes?: number };
+/** A ping the device made: `t0`/`t1` device monotonic ms around the request, `th` the host epoch ms in the reply. */
+export type LabWirePing = { t0: number; t1: number; th: number };
+export type LabBatch = { v?: number; samples?: LabWireSample[]; pings?: LabWirePing[]; clock?: LabWirePing & { rtt?: number; n?: number }; sendTm?: number; held?: boolean };
+
+/** Offset (host epoch ms minus device mid-point) of the ping the best clock estimate comes from. */
+type ClockPoint = { mid: number; offset: number; rtt: number };
+
+/**
+ * Device monotonic time -> host time. Each ping gives offset = th - (t0 + t1) / 2, wrong by at most rtt / 2, so a sample takes the
+ * offset of the lowest-RTT ping within `reachMs` of it (the burst of 10 pings after the window it belongs to; drift is ~2 ms/min,
+ * so a ping seconds away is still better than a near one with a slow round trip). With none in reach, the nearest ping.
+ */
+export class ClockMap {
+  private points: ClockPoint[] = [];
+  /** `origin` is the epoch ms of the host's `performance.now() === 0`; results are on the `performance.now()` timeline. */
+  private origin: number;
+  private reachMs: number;
+  constructor(origin: number = performance.timeOrigin, reachMs = 10_000) {
+    this.origin = origin;
+    this.reachMs = reachMs;
+  }
+
+  add(p: LabWirePing): void {
+    if (![p.t0, p.t1, p.th].every(Number.isFinite) || p.t1 < p.t0) return;
+    const mid = (p.t0 + p.t1) / 2;
+    this.points.push({ mid, offset: p.th - mid, rtt: p.t1 - p.t0 });
+  }
+
+  get size(): number {
+    return this.points.length;
+  }
+
+  /** Host `performance.now()` time of device time `tm`, or undefined before any ping. */
+  toHost(tm: number): number | undefined {
+    let best: ClockPoint | undefined;
+    let nearest: ClockPoint | undefined;
+    for (const p of this.points) {
+      const d = Math.abs(p.mid - tm);
+      if (!nearest || d < Math.abs(nearest.mid - tm)) nearest = p;
+      if (d <= this.reachMs && (!best || p.rtt < best.rtt)) best = p;
+    }
+    const p = best ?? nearest;
+    return p ? tm + p.offset - this.origin : undefined;
+  }
+}
+
+type Raw = { tm: number; cpuMs: number; memBytes: number; epoch: number };
+
+/**
+ * Turns the device's lab batches into the `CpuSample`s `reduce()` already consumes: `deviceUs` from the device `tm`, `cpuTimeUs`
+ * from the cumulative `cpuMs`, `memoryBytes` from `phys_footprint`, and `at` the sample's own host time (not its arrival).
+ * `epoch` changes when `seq` or `tm` goes backwards (the app relaunched, a new lab session), so counters of two processes are
+ * never subtracted. A sample lacking either field is dropped: there is no honest value to put in its place.
+ */
+export class LabIngest {
+  readonly clock: ClockMap;
+  private raw: Raw[] = [];
+  private epoch = 1;
+  private lastSeq = 0;
+  private lastTm = -Infinity;
+  /** Host times (`performance.now()` ms) at which the device did network I/O (a sample batch or a ping). */
+  readonly io: number[] = [];
+
+  constructor(origin: number = performance.timeOrigin, reachMs?: number) {
+    this.clock = new ClockMap(origin, reachMs);
+  }
+
+  /** `recv` is the host `performance.now()` at which the request arrived. */
+  push(batch: LabBatch, recv: number): void {
+    this.io.push(recv);
+    for (const p of batch.pings ?? []) this.clock.add(p);
+    if (batch.clock) this.clock.add(batch.clock);
+    for (const s of batch.samples ?? []) {
+      if (!Number.isFinite(s.seq) || !Number.isFinite(s.tm)) continue;
+      if (s.seq <= this.lastSeq || s.tm < this.lastTm) this.epoch++;
+      this.lastSeq = s.seq;
+      this.lastTm = s.tm;
+      if (typeof s.cpuMs === 'number' && typeof s.memBytes === 'number') this.raw.push({ tm: s.tm, cpuMs: s.cpuMs, memBytes: s.memBytes, epoch: this.epoch });
+    }
+  }
+
+  /** Records a ping the sink answered (the device reports it again in a later batch; the duplicate is harmless). */
+  ping(recv: number): void {
+    this.io.push(recv);
+  }
+
+  get sampleCount(): number {
+    return this.raw.length;
+  }
+
+  /** Host time of the newest sample, or undefined without samples or a clock point. */
+  lastSampleAt(): number | undefined {
+    const r = this.raw[this.raw.length - 1];
+    return r ? this.clock.toHost(r.tm) : undefined;
+  }
+
+  /** All samples so far on the host timeline, re-mapped with every clock point known now (a later window's pings refine earlier samples). */
+  cpuSamples(): CpuSample[] {
+    const out: CpuSample[] = [];
+    for (const r of this.raw) {
+      const at = this.clock.toHost(r.tm);
+      if (at === undefined) continue;
+      out.push({ at, deviceUs: r.tm * 1000, cpuTimeUs: r.cpuMs * 1000, memoryBytes: r.memBytes, epoch: r.epoch });
+    }
+    return out;
+  }
+}

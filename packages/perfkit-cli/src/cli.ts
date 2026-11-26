@@ -11,7 +11,7 @@ import { parseBuildArgs, parseMocksArgs } from './args.ts';
 import { adbSerials, androidTargetAbi } from './target.ts';
 import { agentDeviceStateDir, projectRoot, useOwnAgentDeviceState } from './project.ts';
 import { checkGetTaskAllow, findDeviceApp } from './signing.ts';
-import { androidTargetProblem, loadPerfConfig, renderBuild, resetMetroCache, resolveBuild } from './build.ts';
+import { androidTargetProblem, loadPerfConfig, renderBuild, resetMetroCache, resolveBuild, snapshotPodfileLock } from './build.ts';
 
 const [cmd, ...rest] = process.argv.slice(2);
 // perfkit-cli runs get their own agent-device daemon/sessions instead of the shared ~/.agent-device
@@ -414,6 +414,9 @@ if (cmd === 'build') {
   }
   // Metro's transform cache ignores env values; clear it so this build neither reads nor leaves inlined PERF_* values.
   resetMetroCache();
+  // the lab-mode `pod install` rewrites Podfile.lock: put it back once the build is over, however it ends
+  const restorePodfileLock = resolved.podfileLock ? snapshotPodfileLock(resolved.podfileLock) : () => {};
+  process.on('exit', restorePodfileLock);
   if (resolved.before) {
     const b = spawnSync(resolved.before.argv[0], resolved.before.argv.slice(1), { stdio: 'inherit', env: resolved.env, cwd: resolved.before.cwd });
     if (b.status !== 0) {

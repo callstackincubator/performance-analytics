@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { LAB_HOST_ARG } from './core/metrics/lab/support.ts';
 import { CONTRACT_ARG, contractLink } from './native/contract.ts';
 
 /** The slice of the e2e `device` the launch needs (`@e2e-dev/mobile`). */
@@ -18,6 +19,8 @@ export type LaunchTarget = {
   adb?: (args: string[]) => void;
   /** The target's `app.permissions` from e2e.config.ts. Android launches by deep link, which e2e does not preset, so perf applies them first. */
   permissions?: Readonly<Record<string, 'grant' | 'deny' | 'reset'>>;
+  /** iOS: `http://<mac-ip>:<port>` of the lab sink; the app (built in lab mode) streams CPU/RAM samples there. */
+  labHost?: string;
 };
 
 /**
@@ -28,7 +31,7 @@ export type LaunchTarget = {
  */
 export async function launchApp(device: LaunchDevice, target: LaunchTarget, id: string): Promise<void> {
   if (target.platform === 'ios') {
-    await device.openApp(target.appId, { relaunch: true, launchArguments: [`-${CONTRACT_ARG}`, id] });
+    await device.openApp(target.appId, { relaunch: true, launchArguments: [`-${CONTRACT_ARG}`, id, ...(target.labHost ? [`-${LAB_HOST_ARG}`, target.labHost] : [])] });
     return;
   }
   if (target.platform === 'android') {

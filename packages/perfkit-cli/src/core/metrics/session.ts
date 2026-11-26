@@ -8,6 +8,7 @@ import { debugAttach } from './debug.ts';
 import { resolvePid } from './process.ts';
 import { androidFrameCounter, waitForQuiet, type FrameCounter, type QuietOptions } from './quiet.ts';
 import { reduce } from './reduce.ts';
+import type { LabSink } from './lab/sink.ts';
 import { errorMessage } from './types.ts';
 import type { CpuSample, FpsSample, IterationMetrics, MetricsTarget, Monitor } from './types.ts';
 
@@ -46,6 +47,13 @@ export type MetricsSession = {
    * frame and `run` already ends after the transition) or when the counter can't be read.
    */
   settled(after: number): Promise<number>;
+  /**
+   * Lab sink only: before `mark()` for the window's t0. Makes sure the device is holding its uploads for the measured phase
+   * (no network I/O inside t0..t1), waiting for the next hold when the running one is too short. No-op elsewhere.
+   */
+  beginWindow?(): Promise<void>;
+  /** Lab sink only: right after t1, with the measured phase's duration; sizes the next hold. */
+  endWindow?(runMs: number): void;
   stop(): Promise<void>;
   /** FPS needs a physical device; false on simulators/emulators (fps is then always null). */
   fpsAvailable: boolean;
@@ -62,9 +70,14 @@ export type StartOptions = {
   lateMs?: number;
   /** Tuning for settled(). */
   quiet?: Omit<QuietOptions, 'signal'>;
+  /** CPU/RAM come from the app's perfkit-sdk lab stream into this sink (already listening, the app launched with its address) instead of debugserver or `/proc`. */
+  lab?: LabSink;
 };
 
 const PID_ATTEMPTS = 20;
+const LAB_FIRST_SAMPLE_MS = 15_000;
+/** First hold of a lab test, before a measured phase has been timed (PERFKIT_LAB_HOLD_MS overrides). */
+const LAB_DEFAULT_HOLD_MS = 6000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** Starts the collectors once for a test (after the app is open). Throws, with a fix hint, when one cannot start. */
@@ -72,6 +85,7 @@ export async function startMetrics(options: StartOptions): Promise<MetricsSessio
   const { target, appId } = options;
   const starters = options.starters ?? deviceStarters;
   const lateMs = options.lateMs ?? 5000;
+  const lab = options.lab;
   const abort = new AbortController();
   const cpu: CpuSample[] = [];
   const fpsByKey = new Map<string, FpsSample>();
@@ -82,6 +96,7 @@ export async function startMetrics(options: StartOptions): Promise<MetricsSessio
   let cpuAlive = false;
   let fpsAlive = false;
   let gap: string | undefined;
+  let labRunMs = 0;
   const monitors: Monitor[] = [];
 
   const startCpu = async (): Promise<Monitor> => {
@@ -129,17 +144,25 @@ export async function startMetrics(options: StartOptions): Promise<MetricsSessio
     return m;
   };
 
+  const startLab = async (sink: LabSink) => {
+    try {
+      await sink.waitForSamples(LAB_FIRST_SAMPLE_MS);
+    } catch (e) {
+      throw new Error(`${errorMessage(e)}. The app must be built with perfkit-cli build ios (lab mode), launched by this run, on the same network as this Mac, with Local Network allowed.`);
+    }
+  };
+
   try {
-    await Promise.all([startCpu(), fpsAvailable ? startFps() : Promise.resolve(undefined)]);
+    await Promise.all([lab ? startLab(lab) : startCpu(), fpsAvailable ? startFps() : Promise.resolve(undefined)]);
   } catch (e) {
     stopping = true;
     abort.abort();
     await Promise.allSettled(monitors.map((m) => m.stop()));
-    throw new Error(`perf: could not start the metrics collectors: ${errorMessage(e)}. ${startHint(target)}`);
+    throw new Error(`perf: could not start the metrics collectors: ${errorMessage(e)}.${lab ? '' : ` ${startHint(target)}`}`);
   }
 
   const sources = [
-    target.platform === 'android' ? 'proc' : 'debugserver',
+    lab ? 'perfkit-lab' : target.platform === 'android' ? 'proc' : 'debugserver',
     ...(fpsAvailable ? [target.platform === 'android' ? 'perfetto' : 'instruments'] : []),
   ];
 
@@ -151,29 +174,46 @@ export async function startMetrics(options: StartOptions): Promise<MetricsSessio
     sources,
     mark: () => performance.now(),
     settled: (after) => (frames ? waitForQuiet(frames, after, { ...options.quiet, signal: abort.signal }) : Promise.resolve(after)),
+    ...(lab ? {
+      async beginWindow() {
+        if (lab.hold === 0) lab.setHold(Number(process.env.PERFKIT_LAB_HOLD_MS) || LAB_DEFAULT_HOLD_MS);
+        // the measured phase is not known yet: ask for a hold with room for the last one (min 1 s)
+        await lab.openWindow(Math.max(labRunMs * 1.3 + 300, 1000));
+      },
+      endWindow(runMs: number) {
+        labRunMs = Math.max(labRunMs, runMs);
+        lab.setHold(Math.max(Number(process.env.PERFKIT_LAB_HOLD_MS) || 0, labRunMs * 1.6 + 1500, 3000));
+      },
+    } : {}),
     async window(t0, t1) {
       const ready = () => {
-        const cpuOk = !cpuAlive || (cpu.length > 0 && cpu[cpu.length - 1].at >= t1);
+        const cpuOk = lab ? (lab.ingest.lastSampleAt() ?? -Infinity) >= t1 : !cpuAlive || (cpu.length > 0 && cpu[cpu.length - 1].at >= t1);
         const fpsOk = !fpsAlive || [...fpsByKey.values()].some((b) => b.at >= t1);
         return cpuOk && fpsOk;
       };
       let late: string | undefined;
       if (!ready()) {
         let timer: NodeJS.Timeout | undefined;
+        // lab samples reach the sink without a notify(), and only when the hold ends: poll, and outlast the hold
+        let poll: NodeJS.Timeout | undefined;
         await new Promise<void>((resolve) => {
           const check = () => { if (ready()) { waiters.delete(check); resolve(); } };
           waiters.add(check);
-          timer = setTimeout(() => { waiters.delete(check); late = 'timed out waiting for samples after the window'; resolve(); }, lateMs);
+          if (lab) poll = setInterval(check, 50);
+          timer = setTimeout(() => { waiters.delete(check); late = 'timed out waiting for samples after the window'; resolve(); }, lab ? lateMs + lab.hold : lateMs);
         });
         clearTimeout(timer);
+        clearInterval(poll);
       }
-      const reduced = reduce(cpu, [...fpsByKey.values()], t0, t1);
-      const why = late ?? gap;
+      const reduced = reduce(lab ? lab.ingest.cpuSamples() : cpu, [...fpsByKey.values()], t0, t1);
+      const leak = lab?.ioDuring(t0, t1) ? 'the app uploaded lab samples during the window (it ran longer than the hold); CPU/RAM may include network cost' : undefined;
+      const why = late ?? gap ?? leak;
       return { ...reduced, ...(why ? { gap: why } : {}) };
     },
     async stop() {
       debugAttach('session stop');
       stopping = true;
+      await lab?.close();
       // Stop the monitors BEFORE aborting: the abort signal tears down the debugserver transport, which would cut the
       // detach (`D`) short and leave the app under a stale debugger (the next attach then gets E96 "already being debugged").
       await Promise.allSettled(monitors.map((m) => m.stop()));
