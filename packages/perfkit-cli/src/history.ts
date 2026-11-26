@@ -10,8 +10,15 @@ import { compareWarnings, type DeviceMeta } from './device-meta.ts';
 export const HISTORY_DIR = 'history';
 /** Retention: the newest N invocations per test+target; older entries are deleted on each write. `PERFKIT_HISTORY_KEEP` overrides (0 disables history). */
 export const DEFAULT_HISTORY_KEEP = 10;
+/**
+ * History schema. Bump it when what an entry's numbers mean changes, so runs recorded before are never compared with new ones.
+ * 2: iOS CPU/RAM come from the perfkit-sdk lab sink (phys_footprint, in-process sampling) instead of debugserver (entries without `schema` are 1).
+ */
+export const HISTORY_SCHEMA = 2;
 
 export type HistoryEntry = {
+  /** HISTORY_SCHEMA at write time; absent on entries from before schema 2. */
+  schema?: number;
   title: string;
   /** The platform the run measured (`ios` / `android`; the device name when unknown), so a device change is compared, not a fresh history. */
   target: string;
@@ -21,7 +28,7 @@ export type HistoryEntry = {
   deviceMeta?: DeviceMeta;
 };
 
-export type PreviousRun = { startedAt: string; warnings: string[] };
+export type PreviousRun = { startedAt?: string; warnings: string[] };
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'x';
 export const historyKey = (title: string, target: string) => `${slug(title)}--${slug(target)}`;
@@ -31,8 +38,8 @@ export function historyKeep(env: NodeJS.ProcessEnv = process.env): number {
   return env.PERFKIT_HISTORY_KEEP !== undefined && env.PERFKIT_HISTORY_KEEP !== '' && Number.isInteger(n) && n >= 0 ? n : DEFAULT_HISTORY_KEEP;
 }
 
-/** Entries of one test+target, oldest first (stamps sort chronologically). Unreadable files are skipped. */
-export function readHistory(reportDir: string, title: string, target: string): HistoryEntry[] {
+/** Entries of one test+target, oldest first (stamps sort chronologically). Unreadable files are skipped; `all` also returns other schema versions. */
+export function readHistory(reportDir: string, title: string, target: string, all = false): HistoryEntry[] {
   const dir = join(reportDir, HISTORY_DIR, historyKey(title, target));
   let files: string[] = [];
   try {
@@ -41,7 +48,8 @@ export function readHistory(reportDir: string, title: string, target: string): H
   const out: HistoryEntry[] = [];
   for (const f of files) {
     try {
-      out.push(JSON.parse(readFileSync(join(dir, f), 'utf8')) as HistoryEntry);
+      const e = JSON.parse(readFileSync(join(dir, f), 'utf8')) as HistoryEntry;
+      if (all || (e.schema ?? 1) === HISTORY_SCHEMA) out.push(e);
     } catch {}
   }
   return out;
@@ -55,6 +63,9 @@ export function changedConditions(prev: HistoryEntry, cur: Pick<HistoryEntry, 's
   ]).map((w) => w.replace('reports differ in', 'conditions changed since the previous run:'));
 }
 
+export const staleHistoryWarning = (n: number): string =>
+  `${n} earlier run${n === 1 ? '' : 's'} of this test skipped: recorded with an older history format (before iOS CPU/RAM moved to perfkit lab samples), so not comparable. \`perfkit-cli history clear\` removes them.`;
+
 /** Deletes everything beyond the newest `keep` entries of a key. */
 export function pruneHistory(reportDir: string, key: string, keep: number): void {
   const dir = join(reportDir, HISTORY_DIR, key);
@@ -67,16 +78,19 @@ export function pruneHistory(reportDir: string, key: string, keep: number): void
 
 /**
  * Records this invocation and compares it with the previous one (the newest entry with a different stamp).
- * Returns undefined for a first run, or when history is disabled.
+ * Returns undefined for a first run, or when history is disabled. Earlier runs of another schema are never compared; a warning says they were skipped.
  */
 export function recordRun(reportDir: string, entry: HistoryEntry, keep = historyKeep()): PreviousRun | undefined {
   if (keep === 0) return undefined;
-  const prev = readHistory(reportDir, entry.title, entry.target).filter((e) => e.stamp !== entry.stamp).pop();
+  const earlier = readHistory(reportDir, entry.title, entry.target, true).filter((e) => e.stamp !== entry.stamp);
+  const prev = earlier.filter((e) => (e.schema ?? 1) === HISTORY_SCHEMA).pop();
+  const stale = earlier.length - earlier.filter((e) => (e.schema ?? 1) === HISTORY_SCHEMA).length;
   const dir = join(reportDir, HISTORY_DIR, historyKey(entry.title, entry.target));
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, `${entry.stamp}.json`), JSON.stringify(entry, null, 2) + '\n');
+  writeFileSync(join(dir, `${entry.stamp}.json`), JSON.stringify({ ...entry, schema: HISTORY_SCHEMA }, null, 2) + '\n');
   pruneHistory(reportDir, historyKey(entry.title, entry.target), keep);
-  return prev ? { startedAt: prev.startedAt, warnings: changedConditions(prev, entry) } : undefined;
+  if (prev) return { startedAt: prev.startedAt, warnings: changedConditions(prev, entry) };
+  return stale > 0 ? { warnings: [staleHistoryWarning(stale)] } : undefined;
 }
 
 /** `perfkit-cli history clear [filter]`: removes the history of tests whose key contains the filter (all without one). Returns the keys removed. */

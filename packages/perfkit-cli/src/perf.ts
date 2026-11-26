@@ -29,9 +29,8 @@ import { configuredBundleId, configuredPermissions, configuredTransitionMs, DEFA
 import { remainingMs } from './core/wait.ts';
 import { callerFile, scopes, type BudgetLimits, type Iterations, type Route } from './scope.ts';
 import { breachOp, type MetricKey } from './metrics.ts';
-import { debugAttach } from './core/metrics/debug.ts';
 import { LabSink } from './core/metrics/lab/sink.ts';
-import { labHostUrl, labSelected, labSupportProblem, lanAddress } from './core/metrics/lab/support.ts';
+import { labHostUrl, labSupportProblem, lanAddress } from './core/metrics/lab/support.ts';
 import { adbSerialForName, adbSerials, readTargetDevice, targetFromConfig } from './target.ts';
 
 /**
@@ -164,16 +163,14 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
       // The session reports no kind for Android; an emulator's adb serial is `emulator-NNNN`, anything else is a phone (FPS only exists there).
       if (target?.platform === 'android' && target.id) target.kind = target.id.startsWith('emulator-') ? 'emulator' : 'device';
       const appId = pinnedAppOf(device) ?? pinnedAppOf(app) ?? configuredBundleId(root, (target?.platform ?? platform) as 'ios' | 'android');
-      // PERFKIT_METRICS=lab: CPU/RAM stream from the app's perfkit-sdk to a sink started here, before the launch that tells the app its address
+      // iOS: CPU/RAM stream from the app's perfkit-sdk (lab mode) to a sink started here, before the launch that tells the app its address (Android keeps its /proc collector)
       let labSink: LabSink | undefined;
       let labHost: string | undefined;
-      if (labSelected() && !process.env.PERF_COLLECT_ONLY) {
-        const plat = target?.platform ?? platform;
-        if (plat !== 'ios') throw new Error('PERFKIT_METRICS=lab: lab metrics are iOS only for now (Android lab mode is a later ticket); unset it to use the /proc collector.');
+      if ((target?.platform ?? platform) === 'ios' && !process.env.PERF_COLLECT_ONLY) {
         const problem = labSupportProblem(root);
-        if (problem) throw new Error(`PERFKIT_METRICS=lab: ${problem}`);
+        if (problem) throw new Error(`iOS CPU/RAM metrics: ${problem}`);
         const address = target?.kind === 'simulator' ? '127.0.0.1' : lanAddress();
-        if (!address) throw new Error('PERFKIT_METRICS=lab: no network address found for this Mac, so the phone cannot reach the lab sink. Connect to Wi-Fi.');
+        if (!address) throw new Error('iOS CPU/RAM metrics: no network address found for this Mac, so the phone cannot reach the lab sink. Connect to Wi-Fi.');
         labSink = new LabSink();
         labHost = labHostUrl(address, await labSink.listen(Number(process.env.PERFKIT_LAB_PORT) || 0));
       }
@@ -185,9 +182,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
       };
       /** (Re)launches the app on this test's mock contract; the one place that hides the iOS/Android difference. */
       const launchWithContract = async (id: string) => {
-        debugAttach('relaunch start', id);
         await launchApp(device as LaunchDevice, launchTarget(), id);
-        debugAttach('relaunch end', id);
       };
       // `app.open()`, `app.restart()` and `app.clearState()` in a test body must land on the same contract (a plain launch carries none)
       const contractApp = withContract(app, {
@@ -319,7 +314,6 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
         const envCfg = mergeEnvironment(getDefaultEnvironment(), r.environment);
         const envAppId = pinnedAppOf(device) ?? pinnedAppOf(app) ?? (target ? configuredBundleId(root, target.platform) : undefined);
         try {
-          debugAttach('env apply start');
           await runInEnvironment(envCfg, target ? { platform: target.platform, kind: target.kind, id: target.id, appId: envAppId } : undefined, root, async () => {
             await launchWithContract(fullTitle);
             try {

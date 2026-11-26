@@ -1,4 +1,10 @@
-import type { CpuReading } from "./counters.ts";
+export type CpuReading = {
+  timestampUs: bigint;
+  intervalUs: number;
+  cpuPercent: number | null;
+  memoryBytes: number;
+  threads: Array<{ id: string; name: string; cpuPercent: number | null }>;
+};
 
 const TICKS = /^\d{1,20}$/;
 export type AndroidReady = { type: "ready"; pid: number; collectorPid: number; clockTicks: number; processStart: string };

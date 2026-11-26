@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { reduce } from '../reduce.ts';
 import { ClockMap, LabIngest, type LabBatch } from './ingest.ts';
 import { LabSink } from './sink.ts';
-import { labSelected, labSupportProblem, lanAddress } from './support.ts';
+import { labSupportProblem, lanAddress } from './support.ts';
 
 const MiB = 1048576;
 type Rec = { path: string; body: LabBatch };
@@ -121,9 +121,7 @@ test('sink: serves the protocol over HTTP', async () => {
   }
 });
 
-test('support: selection env, LAN address choice, and the SDK capability check', () => {
-  assert.equal(labSelected({ PERFKIT_METRICS: 'lab' }), true);
-  assert.equal(labSelected({}), false);
+test('support: LAN address choice, and the SDK capability check', () => {
   const nic = (address: string, internal = false) => [{ address, family: 'IPv4' as const, internal, netmask: '', mac: '', cidr: null }];
   assert.equal(lanAddress({ lo0: nic('127.0.0.1', true), utun3: nic('10.8.0.2'), en0: nic('192.168.1.20') }), '192.168.1.20', 'en0 first');
   assert.equal(lanAddress({ lo0: nic('127.0.0.1', true), en5: nic('10.0.0.4') }), '10.0.0.4');

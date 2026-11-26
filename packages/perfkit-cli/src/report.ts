@@ -85,7 +85,7 @@ export type PerfReport = {
   build: string;
   /** Metrics that are generated, not measured. */
   fakeMetrics: MetricKey[];
-  /** Where the real metrics come from: `proc`/`debugserver` (cpu, memory), `perfetto`/`instruments` (fps). */
+  /** Where the real metrics come from: `proc` (Android cpu, memory), `perfkit-lab` (iOS cpu, memory), `perfetto`/`instruments` (fps). */
   metricSources: string[];
   /** FPS is device-wide (the whole display, not just the app). */
   fpsScope: 'device';

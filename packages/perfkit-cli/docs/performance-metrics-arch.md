@@ -11,7 +11,7 @@ flowchart LR
   perf[perf.ts measure loop] --> session[MetricsSession<br/>session.ts]
   session --> reduce[reduce.ts<br/>one value per window]
   session --> acpu[Android CPU/RAM<br/>mobile-dev-cpu over adb]
-  session --> icpu[iOS CPU/RAM<br/>debugserver]
+  session --> icpu[iOS CPU/RAM<br/>perfkit lab sink]
   session --> afps[Android FPS<br/>mobile-dev-fps / Perfetto]
   session --> ifps[iOS FPS<br/>mobile-dev-ios-fps / device counter service]
   session --> quiet[Frame-quiet wait<br/>dumpsys gfxinfo, Android]
@@ -98,16 +98,13 @@ flowchart LR
 - The binary is checked against the SHA-256 in `native/android-cpu/release.json` before it is pushed. It is pushed atomically (temp file, `chmod 700`, `mv`), so concurrent runs can share it.
 - If the process start time changes (the app restarted), the helper exits. The session then re-resolves the pid and starts a new epoch.
 
-### iOS CPU and memory: `cpu/ios.ts`, debugserver
+### iOS CPU and memory: perfkit-sdk lab mode, `lab/`
 
-- **Simulator:** launches Xcode's own `debugserver` (`<xcode-select>/../SharedFrameworks/LLDB.framework/Resources/debugserver`) on a local port.
-- **Physical device:** `mobile-dev-ios-fps debugserver <udid>` opens a tunnel to the paired device's debugserver.
-- perfkit-cli attaches with `vAttach`, then enables async profiling: `QSetEnableAsyncProfiling;enable:1;interval_usec:1000000;scan_type:0x4e;`.
-- debugserver pushes one profile per second:
-  - **CPU:** `task_used_usec` (CPU time of exited threads) plus every live thread's CPU time (`processTime` in `cpu/counters.ts`).
-  - **Memory:** **`phys_footprint`**, the figure Xcode's memory gauge shows.
-- **Hermes SIGPROF workaround:** the profiler stops the app with SIGPROF (27). perfkit-cli forwards it with `vCont;C1b:<thread>;c` to the interrupted thread only, because Hermes waits for its handler and swallowing the signal deadlocks JS.
-- On stop, perfkit-cli interrupts the app, disables profiling and detaches (`D`).
+- The app (built with `perfkit-cli build ios`, which runs `pod install` with `PERFKIT_LAB=1`) samples itself in-process every 100 ms and streams the samples to a `LabSink` the CLI runs per test (`lab/sink.ts`). A simulator reaches it on 127.0.0.1; an iPhone on the Mac's LAN address.
+- **CPU:** the process's cumulative CPU time. **Memory:** **`phys_footprint`**, the figure Xcode's memory gauge shows.
+- Device time is mapped to host time with the clock offset measured by pings (`lab/ingest.ts`), then `reduce.ts` runs unchanged.
+- During a measured window the app holds its uploads (a control channel: the CLI says `open`/`close`), so no network I/O lands inside it.
+- There is no debugserver, no attach, and no SIGPROF/Hermes workaround; no debugger or `get-task-allow` build is needed.
 
 ### FPS (physical devices only)
 
@@ -139,18 +136,16 @@ FPS is **device-wide**, not per app, and the report says so. On simulators and e
 | Android device | `getprop ro.build.version.sdk`, `perfetto --query` | Check Android 12+ and that the FrameTimeline source exists |
 | Android device | `adb shell -T <fps helper>` | Long-lived Perfetto stream (a device-wide trace) |
 | iOS simulator | `xcrun simctl spawn <id> launchctl list` | Resolve the pid |
-| iOS simulator | `xcode-select --print-path`, then launch `debugserver` | CPU/RAM transport |
 | iPhone | `xcrun devicectl device info apps` + `… processes` | Resolve the pid |
-| iPhone | `mobile-dev-ios-fps debugserver <udid>`, `mobile-dev-ios-fps fps <udid>` | CPU/RAM tunnel and FPS stream |
-| iOS | `vAttach` + `QSetEnableAsyncProfiling` | Attach. **This pauses the app briefly**, which warmup absorbs. |
-| All | Teardown: `stop\n` to the Android helper, then detach debugserver (interrupt, disable profiling, `D`) | Stop the collectors |
+| iPhone | `mobile-dev-ios-fps fps <udid>` | FPS stream |
+| All | Teardown: `stop\n` to the Android helper, close the lab sink | Stop the collectors |
 
 ### Continuously, for the whole test
 
 | Platform | Who does the work | Load on the app |
 |---|---|---|
 | Android | The helper reads `/proc` every 100 ms, including one file per app thread | None in the app process. The helper runs as its own process and uses device CPU outside the app's counters. |
-| iOS | debugserver interrupts the app with SIGPROF once per second, and Hermes runs its handler | A small stop/resume per second inside the app |
+| iOS | The app samples itself every 100 ms (the SDK's lab mode) and buffers; uploads happen between windows | A small in-process sampler (a timer and a few kernel calls per sample); no network I/O inside a window |
 | Android device | Perfetto FrameTimeline trace | Device-wide tracing in SurfaceFlinger, not in the app |
 | iPhone | The iPhone's Instruments counter service (no Instruments app) | Device-side |
 | All | Mock interceptor: answers mocked requests from the in-app bundle, in memory | No network or host traffic for a mocked request |
@@ -166,7 +161,7 @@ Total: about **1 percentage point** of a ~17% window (≈9 ms of CPU in ≈0.95 
 
 **Memory:** with either poller running, peak anonymous RSS is about 2–3 MB above idle (mean about +1 MB). The extra is short-lived garbage on the Java heap, larger for snapshots, and it does not grow from run to run. On the posts spec's ~80 MB that is about 3%. This was measured on an idle app, 2 clean runs per variant; the baseline itself moves by several MB when the OS trims memory.
 
-**iOS (physical iPhone 17 Pro Max, idle app, debugserver over 30 s windows, 2 clean runs per variant):** idle 0.5–0.8% CPU; with the accessibility snapshot loop (`agent-device snapshot -i` about 2.5 per second) **12.8% CPU**, about 48 ms of app CPU per snapshot (the XCUITest runner makes the app build its accessibility tree on request). Memory did not move (`phys_footprint` 54.3 MB in both). A third snapshot run stalled after one poll and was discarded. In the posts run (cpu p50 28%), snapshots can therefore be a large share of the reading: much larger than on Android (about 1.8 ms per snapshot). Not subtracted; whether snapshots delay frames, and so stretch `run`, has not been measured.
+**iOS (physical iPhone 17 Pro Max, idle app, debugserver over 30 s windows, measured before the move to lab mode, 2 clean runs per variant):** idle 0.5–0.8% CPU; with the accessibility snapshot loop (`agent-device snapshot -i` about 2.5 per second) **12.8% CPU**, about 48 ms of app CPU per snapshot (the XCUITest runner makes the app build its accessibility tree on request). Memory did not move (`phys_footprint` 54.3 MB in both). A third snapshot run stalled after one poll and was discarded. In the posts run (cpu p50 28%), snapshots can therefore be a large share of the reading: much larger than on Android (about 1.8 ms per snapshot). Not subtracted; whether snapshots delay frames, and so stretch `run`, has not been measured.
 
 ### Outside the window
 
@@ -177,8 +172,7 @@ Total: about **1 percentage point** of a ~17% window (≈9 ms of CPU in ≈0.95 
 | Value | Where | Meaning |
 |---|---|---|
 | 100 ms | `ANDROID_SAMPLE_INTERVAL_MS`, `cpu/android.ts` | Android CPU/RAM sampling. The helper accepts 10–60000 ms. |
-| 1000 ms | `IOS_SAMPLE_INTERVAL_MS`, `cpu/ios.ts` | iOS sampling. It must be whole seconds: debugserver reads the sub-second part as ns (100 ms produced about 5,500 samples/s). |
-| `0x4e` | `scan_type`, `cpu/ios.ts` | debugserver profile fields (per-thread times and memory) |
+| 100 ms | `PERFKIT_LAB_INTERVAL_MS` (SDK lab mode, `LabMode.swift`) | iOS CPU/RAM sampling. Floor 100 ms. |
 | 200 / 50 / 3000 ms | `quietMs` / `pollMs` / `maxMs`, `quiet.ts` | Frame-quiet: no new frame for this long / poll gap / give-up cap |
 | 500 ms | `DEFAULT_TRANSITION_MS`, `src/e2e-config.ts` | Wait 2 floor. It matches e2e's `transition` default, and `mobile({ transition })` in `e2e.config.ts` overrides it. |
 | 100 ms | e2e `POLL_INTERVAL_MS` | The e2e runner's snapshot poll while waiting |
@@ -198,13 +192,13 @@ There are no outlier thresholds and no trimming.
 
 ## Known limitations
 
-- **iOS sampling is coarse.** At 1 s, a window snaps out to the bracketing samples (often about 2 s), which dilutes a short `run`'s CPU. This is a deliberate choice: debugserver works the same on simulators and devices.
+- **iOS sampling is 100 ms** (in-process, lab mode), so a window snaps to the bracketing samples within about 0.2 s.
 - **Memory differs by platform.** Android reports anonymous RSS and iOS reports `phys_footprint`, so the two are not comparable. Budget each platform separately.
 - **FPS** is reported on physical devices only, and it is device-wide.
 - **Frame-quiet is Android only.** A screen that keeps animating closes the window at the 3 s cap. The returned time can overshoot the real last frame by up to one poll.
 - **Observer cost** (above) is included in the numbers: about 1 pp of CPU and 2–3 MB of peak memory on an Android emulator, but about 48 ms of CPU per snapshot on an iPhone (12.8% vs 0.7% idle at 2.5 snapshots/s). The effect on frame timing is not measured.
 - **App restart inside a test:** the collector restarts with a new pid and epoch. A window that spans the restart gets CPU `null`, and its memory may come from the old process (not yet handled).
-- **Physical devices:** Android (Samsung SM-S908E) and iPhone (17 Pro Max) were each run with real CPU, memory and FPS. The iPhone needs a development-signed (`get-task-allow`) build for debugserver to attach: `perfkit-cli build ios --device <iPhone>` checks the built `.app` and fails with a fix when it is missing. The agent-device UI runner must also be signed with your team (`AGENT_DEVICE_IOS_TEAM_ID`, `AGENT_DEVICE_IOS_BUNDLE_ID`). Absolute numbers are per phone and per device state; compare only the same device.
+- **Physical devices:** Android (Samsung SM-S908E) and iPhone (17 Pro Max) were each run with real CPU, memory and FPS. The iPhone needs a lab-mode build (`perfkit-cli build ios --device <iPhone>`) and must reach this Mac over the network. The agent-device UI runner must also be signed with your team (`AGENT_DEVICE_IOS_TEAM_ID`, `AGENT_DEVICE_IOS_BUNDLE_ID`). Absolute numbers are per phone and per device state; compare only the same device.
 - **iOS memory grows across iterations on the iPhone** (peak `phys_footprint` about 21 MB in the first warmup window, 60–85 MB later). It looks like real heap growth, so memory budgets on a phone need a baseline from more than a few iterations.
 - **FPS on the iPhone is device-wide** (36 p50, 52.7 p95 on the posts screen) and depends on the reading rate of the iPhone's Instruments counter service.
 - **`run` timing spread:** on the Android emulator a few iterations take about 25 ms longer (around 250 ms against a ~230 ms p50), and the cause is unexplained.

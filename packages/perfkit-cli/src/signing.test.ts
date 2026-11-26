@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { checkGetTaskAllow, findDeviceApp, hasGetTaskAllow } from './signing.ts';
+import { findDeviceApp } from './signing.ts';
 
 const dirs: string[] = [];
 after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -12,32 +12,6 @@ const tmp = (): string => {
   dirs.push(d);
   return d;
 };
-const plist = (v: string) => `<?xml version="1.0"?><plist version="1.0"><dict><key>application-identifier</key><string>X.org.app</string><key>get-task-allow</key>\n\t<${v}/></dict></plist>`;
-
-test('hasGetTaskAllow reads the entitlement value', () => {
-  assert.equal(hasGetTaskAllow(plist('true')), true);
-  assert.equal(hasGetTaskAllow(plist('false')), false);
-  assert.equal(hasGetTaskAllow('<dict><key>aps-environment</key><string>production</string></dict>'), false);
-  assert.equal(hasGetTaskAllow(''), false);
-});
-
-test('checkGetTaskAllow passes a development build', () => {
-  assert.equal(checkGetTaskAllow('/a.app', () => ({ status: 0, stdout: plist('true'), stderr: '' })), undefined);
-});
-
-test('checkGetTaskAllow explains how to fix a missing entitlement', () => {
-  const msg = checkGetTaskAllow('/a.app', () => ({ status: 0, stdout: plist('false'), stderr: '' }));
-  assert.match(msg ?? '', /without get-task-allow/);
-  assert.match(msg ?? '', /Automatically manage signing/);
-  assert.match(msg ?? '', /perfkit-cli build ios --device/);
-});
-
-test('checkGetTaskAllow reports an unreadable or unsigned app', () => {
-  const msg = checkGetTaskAllow('/a.app', () => ({ status: 1, stdout: '', stderr: '/a.app: code object is not signed at all\n' }));
-  assert.match(msg ?? '', /not signed at all/);
-  assert.match(msg ?? '', /Signing & Capabilities/);
-});
-
 test('findDeviceApp picks the newest app from the build folder and ignores stale ones', () => {
   const root = tmp();
   const dir = join(root, 'ios/build/Build/Products/Release-iphoneos');

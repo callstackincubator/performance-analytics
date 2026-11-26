@@ -2,9 +2,6 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { dirname, join } from 'node:path';
 
-/** `PERFKIT_METRICS=lab` selects the perfkit-sdk lab sink for CPU/RAM; anything else keeps the debugserver / `/proc` collectors. */
-export const labSelected = (env: NodeJS.ProcessEnv = process.env): boolean => env.PERFKIT_METRICS === 'lab';
-
 /** The launch argument the SDK reads for the lab host (takes precedence over env and Info.plist). */
 export const LAB_HOST_ARG = 'PERFKIT_LAB_HOST';
 
@@ -56,7 +53,7 @@ export function labSupportProblem(root: string): string | undefined {
     return existsSync(base) && hasLabApi(base);
   });
   if (js || native) return undefined;
-  return `margelo-analytics-sdk ${version} in this project has no lab mode (PerformanceAnalytics.lab / ${LAB_MARKER} not found). Upgrade it to a perfkit-sdk release with lab mode, rebuild with perfkit-cli build ios, or unset PERFKIT_METRICS=lab.`;
+  return `margelo-analytics-sdk ${version} in this project has no lab mode (PerformanceAnalytics.lab / ${LAB_MARKER} not found). Upgrade it to a perfkit-sdk release with lab mode, then rebuild with perfkit-cli build ios.`;
 }
 
 function hasLabApi(base: string): boolean {

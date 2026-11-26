@@ -1,10 +1,7 @@
 import { startAndroidCpuMonitor } from './cpu/android.ts';
-import { startIosCpuMonitor } from './cpu/ios.ts';
-import { openPhysicalDebugserver } from './cpu/physical.ts';
 import { startAndroidFps } from './fps/android.ts';
 import { startIosFps } from './fps/ios.ts';
 import type { FrameReading } from './fps/frame-timeline.ts';
-import { debugAttach } from './debug.ts';
 import { resolvePid } from './process.ts';
 import { androidFrameCounter, waitForQuiet, type FrameCounter, type QuietOptions } from './quiet.ts';
 import { reduce } from './reduce.ts';
@@ -21,12 +18,11 @@ export type Starters = {
   frames?(target: MetricsTarget, appId: string): FrameCounter | undefined;
 };
 
-/** The real platform collectors. CPU/RAM: Android /proc helper over adb, iOS debugserver. FPS: Perfetto FrameTimeline / Instruments. */
+/** The real platform collectors. CPU/RAM: Android /proc helper over adb (iOS has none here: it streams from the app's perfkit-sdk lab mode into a LabSink). FPS: Perfetto FrameTimeline / Instruments. */
 export const deviceStarters: Starters = {
   cpu(target, pid, signal, onSample) {
     if (target.platform === 'android') return startAndroidCpuMonitor({ deviceId: target.id, pid, signal, onSample });
-    if (target.kind === 'device') return startIosCpuMonitor({ pid, signal, onSample }, (s) => openPhysicalDebugserver(target.id, s));
-    return startIosCpuMonitor({ pid, signal, onSample });
+    return Promise.reject(new Error('iOS CPU/RAM come from the perfkit-sdk lab sink; this run has none (pass `lab` to startMetrics).'));
   },
   fps(target, signal, onSample) {
     return target.platform === 'android' ? startAndroidFps({ deviceId: target.id, signal, onSample }) : startIosFps({ deviceId: target.id, signal, onSample });
@@ -70,7 +66,7 @@ export type StartOptions = {
   lateMs?: number;
   /** Tuning for settled(). */
   quiet?: Omit<QuietOptions, 'signal'>;
-  /** CPU/RAM come from the app's perfkit-sdk lab stream into this sink (already listening, the app launched with its address) instead of debugserver or `/proc`. */
+  /** CPU/RAM come from the app's perfkit-sdk lab stream into this sink (already listening, the app launched with its address) instead of the `/proc` collector. Required on iOS. */
   lab?: LabSink;
 };
 
@@ -104,7 +100,6 @@ export async function startMetrics(options: StartOptions): Promise<MetricsSessio
     let pid: number | undefined;
     for (let i = 0; i < PID_ATTEMPTS && pid === undefined; i++) {
       pid = await starters.pid(target, appId, abort.signal);
-      debugAttach("pid resolved", pid ?? "none");
       if (pid === undefined) await sleep(500);
     }
     if (pid === undefined) throw new Error(`'${appId}' is not running on the device (could not find its process).`);
@@ -163,7 +158,7 @@ export async function startMetrics(options: StartOptions): Promise<MetricsSessio
   }
 
   const sources = [
-    lab ? 'perfkit-lab' : target.platform === 'android' ? 'proc' : 'debugserver',
+    lab ? 'perfkit-lab' : 'proc',
     ...(fpsAvailable ? [target.platform === 'android' ? 'perfetto' : 'instruments'] : []),
   ];
 
@@ -216,14 +211,10 @@ export async function startMetrics(options: StartOptions): Promise<MetricsSessio
       return { ...reduced, ...(why ? { gap: why } : {}) };
     },
     async stop() {
-      debugAttach('session stop');
       stopping = true;
       await lab?.close();
-      // Stop the monitors BEFORE aborting: the abort signal tears down the debugserver transport, which would cut the
-      // detach (`D`) short and leave the app under a stale debugger (the next attach then gets E96 "already being debugged").
       await Promise.allSettled(monitors.map((m) => m.stop()));
       abort.abort();
-      debugAttach('session stopped');
       notify();
     },
   };
@@ -231,8 +222,5 @@ export async function startMetrics(options: StartOptions): Promise<MetricsSessio
 
 function startHint(target: MetricsTarget): string {
   if (target.platform === 'android') return 'Check `adb devices`, that the app is running, and that adb shell can read its /proc counters.';
-  if (target.kind === 'device') {
-    return 'On a physical iPhone the app must be development-signed with get-task-allow (a Release build needs a development profile, not ad hoc/App Store), Developer Mode on, no Xcode/LLDB attached.';
-  }
-  return 'Needs the full Xcode installation selected (`xcode-select`) for debugserver, and the app running in the booted simulator.';
+  return 'Check the Instruments FPS collector: the iPhone must be connected over USB with Developer Mode on (PERF_NO_FPS=1 skips FPS).';
 }

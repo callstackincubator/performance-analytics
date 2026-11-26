@@ -10,7 +10,6 @@ import { pathToFileURL } from 'node:url';
 import { parseBuildArgs, parseMocksArgs } from './args.ts';
 import { adbSerials, androidTargetAbi } from './target.ts';
 import { agentDeviceStateDir, projectRoot, useOwnAgentDeviceState } from './project.ts';
-import { checkGetTaskAllow, findDeviceApp } from './signing.ts';
 import { androidTargetProblem, loadPerfConfig, renderBuild, resetMetroCache, resolveBuild, snapshotPodfileLock } from './build.ts';
 
 const [cmd, ...rest] = process.argv.slice(2);
@@ -425,7 +424,6 @@ if (cmd === 'build') {
       process.exit(b.status ?? 1);
     }
   }
-  const startedAt = Date.now();
   const r = resolved.shell
     ? spawnSync(resolved.shell, { stdio: 'inherit', env: resolved.env, cwd: resolved.cwd, shell: true })
     : spawnSync(resolved.argv[0], resolved.argv.slice(1), { stdio: 'inherit', env: resolved.env, cwd: resolved.cwd });
@@ -433,19 +431,6 @@ if (cmd === 'build') {
   if (r.error) {
     console.error(`perfkit-cli build: could not run '${resolved.argv[0]}': ${r.error.message}`);
     process.exit(1);
-  }
-  if (r.status === 0 && target?.kind === 'device' && platform === 'ios') {
-    // CPU/RAM attach debugserver, which needs get-task-allow (a development profile).
-    const app = findDeviceApp(resolved.cwd, startedAt - 1000);
-    if (!app) console.warn('perfkit-cli build: could not find the built .app to check its signing (get-task-allow); CPU/RAM on the iPhone need a development-signed build.');
-    else {
-      const problem = checkGetTaskAllow(app);
-      if (problem) {
-        console.error(problem);
-        process.exit(1);
-      }
-      console.log(`perfkit-cli build: ${app} is development-signed (get-task-allow).`);
-    }
   }
   process.exit(r.status ?? 1);
 }

@@ -85,7 +85,7 @@ test('fps is only collected on a physical device and late revisions replace thei
   const hooks: Hooks = { stops: 0 };
   const s = await startMetrics({ target: phone, appId: 'a.b', starters: fake(hooks), lateMs: 50 });
   assert.equal(s.fpsAvailable, true);
-  assert.deepEqual(s.sources, ['debugserver', 'instruments']);
+  assert.deepEqual(s.sources, ['proc', 'instruments']);
   const now = performance.now() / 1000;
   hooks.cpu!({ deviceUs: 0, cpuTimeUs: 0, memoryBytes: MB });
   hooks.fps!({ fps: 10, interval: 1, recordedAt: now + 1 });
@@ -98,7 +98,7 @@ test('fps is only collected on a physical device and late revisions replace thei
 test('a start failure stops what started and explains the fix', async () => {
   const hooks: Hooks = { stops: 0 };
   const starters = fake(hooks, { fps: async () => { throw new Error('no helper'); } });
-  await assert.rejects(startMetrics({ target: phone, appId: 'a.b', starters }), /could not start the metrics collectors: no helper.*get-task-allow/);
+  await assert.rejects(startMetrics({ target: phone, appId: 'a.b', starters }), /could not start the metrics collectors: no helper.*Instruments FPS/);
   assert.equal(hooks.stops, 1);
 });
 
