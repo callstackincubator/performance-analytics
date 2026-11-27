@@ -242,6 +242,9 @@ if (cmd === 'run') {
     signing = planRunnerSigning(probeRunnerSigning(root, iosDevice));
   }
   signing.notes.forEach((n) => console.log(n));
+  // Every agent-device call from here on (device listing below starts the daemon, which keeps the env it started with) must see the signing,
+  // not only the final e2e spawn: otherwise the runner is built with agent-device's default team.
+  Object.assign(process.env, signing.env);
   if (signing.problem) {
     console.error(signing.problem);
     process.exit(1);
