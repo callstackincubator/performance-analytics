@@ -1,15 +1,15 @@
 require "json"
 
-package = JSON.parse(
-  File.read(File.join(__dir__, "..", "react-native-sdk", "package.json"))
-)
+package_path = File.join(__dir__, "..", "package.json")
+package_json = File.read(package_path)
+package = JSON.parse(package_json)
 
 Pod::Spec.new do |s|
   s.name         = "CallstackPerformanceAnalytics"
   s.version      = package["version"]
   s.summary      = "Native iOS SDK for Callstack Performance Analytics"
   s.homepage     = package["homepage"]
-  s.license      = { :type => package["license"], :file => "../../LICENSE" }
+  s.license      = { :type => package["license"], :file => "../LICENSE" }
   s.authors      = package["author"]
 
   s.platforms    = { :ios => "13.0" }
@@ -25,8 +25,8 @@ Pod::Spec.new do |s|
   ]
 
   s.public_header_files = [
-    "ObjC/CallstackPerformanceAnalyticsObjC.h",
-    "ObjC/MargeloMeasurementViewObjC.h"
+    "ObjC/include/CallstackPerformanceAnalytics/CallstackPerformanceAnalyticsObjC.h",
+    "ObjC/include/CallstackPerformanceAnalytics/MargeloMeasurementViewObjC.h"
   ]
 
   s.pod_target_xcconfig = {

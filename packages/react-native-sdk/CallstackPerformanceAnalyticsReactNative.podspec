@@ -1,12 +1,9 @@
 require "json"
-require_relative "./scripts/margelo_analytics_sdk_utils"
 
 package = JSON.parse(File.read(File.join(__dir__, "package.json")))
 
 react_native_pods_available = defined?(min_ios_version_supported) && defined?(install_modules_dependencies)
 ios_min_version = react_native_pods_available ? min_ios_version_supported : "13.0"
-analytics_sdk_config = react_native_pods_available ? margelo_analytics_find_config() : { :react_native_minor_version => 0 }
-version_flags = "-DMARGELO_ANALYTICS_SDK_REACT_NATIVE_MINOR_VERSION=#{analytics_sdk_config[:react_native_minor_version]}"
 
 Pod::Spec.new do |s|
   s.name         = "CallstackPerformanceAnalyticsReactNative"
@@ -45,8 +42,7 @@ Pod::Spec.new do |s|
   end
 
   s.pod_target_xcconfig = {
-    "CLANG_CXX_LANGUAGE_STANDARD" => "c++20",
-    "OTHER_CFLAGS" => "$(inherited) #{version_flags}"
+    "CLANG_CXX_LANGUAGE_STANDARD" => "c++20"
   }
 
   s.dependency "CallstackPerformanceAnalytics", s.version.to_s

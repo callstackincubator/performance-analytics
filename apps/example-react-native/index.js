@@ -1,11 +1,11 @@
 import { PerformanceAnalytics } from '@callstack/performance-analytics';
 import { enableScreens } from 'react-native-screens';
-import Config from 'react-native-superconfig';
+import { PERFKIT_HOST, PERFKIT_API_KEY } from '@env';
 
 enableScreens();
 
-const host = Config.PERFKIT_HOST;
-const appKey = Config.PERFKIT_API_KEY;
+const host = PERFKIT_HOST;
+const appKey = PERFKIT_API_KEY;
 if (!host || !appKey) {
   throw new Error('Set PERFKIT_HOST and PERFKIT_API_KEY in the example .env file');
 }

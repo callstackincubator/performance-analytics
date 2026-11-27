@@ -98,10 +98,10 @@ These instructions apply to the entire repository unless a deeper `AGENTS.md` ov
 Run relevant checks after native changes:
 
 1. `yarn typecheck`
-2. Android example build: `cd example/android && ./gradlew :app:assembleDebug -x lint -x test --no-daemon`
-3. iOS pods (if podspec/native iOS changed): `cd example/ios && pod install`
+2. Android example build: `cd apps/example-react-native/android && ./gradlew :app:assembleDebug -x lint -x test --no-daemon`
+3. iOS packages: `yarn example ios:setup`. Check podspec changes in the Expo CocoaPods example.
 4. iOS example build (when possible):
-   - `cd example/ios && xcodebuild -workspace MargeloAnalyticsSdkExample.xcworkspace -scheme MargeloAnalyticsSdkExample -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' build`
+   - `cd apps/example-react-native/ios && xcodebuild -project MargeloAnalyticsSdkExample.xcodeproj -scheme MargeloAnalyticsSdkExample -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' build`
 
 ## Editing Discipline
 

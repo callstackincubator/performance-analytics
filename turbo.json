@@ -23,20 +23,14 @@
       "outputs": []
     },
     "build:ios": {
-      "env": [
-        "RCT_NEW_ARCH_ENABLED",
-        "RCT_REMOVE_LEGACY_ARCH",
-        "RCT_USE_RN_DEP",
-        "RCT_USE_PREBUILT_RNCORE"
-      ],
       "inputs": [
         "package.json",
-        "packages/ios-native-sdk/CallstackPerformanceAnalytics.podspec",
-        "packages/react-native-sdk/*.podspec",
         "packages/react-native-sdk/ios",
+        "packages/react-native-sdk/Package.swift",
+        "packages/react-native-sdk/cpp/**",
         "packages/react-native-sdk/src/*.ts",
         "packages/react-native-sdk/src/*.tsx",
-        "packages/ios-native-sdk/**",
+        "packages/react-native-sdk/apple/**",
         "apps/example-react-native/package.json",
         "apps/example-react-native/ios",
         "!apps/example-react-native/ios/build",

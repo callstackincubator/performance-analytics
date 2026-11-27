@@ -1,11 +1,6 @@
 const pkg = require('../../packages/react-native-sdk/package.json');
 
 module.exports = {
-  project: {
-    ios: {
-      automaticPodsInstallation: true,
-    },
-  },
   dependencies: {
     [pkg.name]: {
       platforms: {

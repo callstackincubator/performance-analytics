@@ -5,6 +5,6 @@
   "description": "Native iOS SDK package sources for Callstack Performance Analytics",
   "scripts": {
     "build:spm": "cd ../.. && xcodebuild -scheme CallstackPerformanceAnalytics -destination 'generic/platform=iOS Simulator' build",
-    "lint:pod": "pod lib lint CallstackPerformanceAnalytics.podspec --allow-warnings"
+    "lint:pod": "pod lib lint ../react-native-sdk/apple/CallstackPerformanceAnalytics.podspec --allow-warnings"
   }
 }

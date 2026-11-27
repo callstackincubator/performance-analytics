@@ -6,7 +6,7 @@ Performance analytics SDK suite for React Native, native Android, and native iOS
 
 - `packages/react-native-sdk`: React Native adapter package (`@callstack/performance-analytics`)
 - `packages/android-native-sdk`: Native Android SDK sources (Maven artifact: `com.callstack:performance-analytics-android`)
-- `packages/ios-native-sdk`: Native iOS SDK sources (CocoaPod/SPM product: `CallstackPerformanceAnalytics`, podspec at `packages/ios-native-sdk/CallstackPerformanceAnalytics.podspec`)
+- `packages/react-native-sdk/apple`: Native iOS SDK sources (CocoaPod/SPM product: `CallstackPerformanceAnalytics`, podspec at `packages/react-native-sdk/apple/CallstackPerformanceAnalytics.podspec`)
 - `packages/core-cpp`: Shared C++ components (Android Prefab provider: `com.callstack:performance-analytics-core-cpp`)
 - `apps/example-react-native`: Example React Native app
 - `apps/example-expo`: Example Expo development app
@@ -176,6 +176,18 @@ Unknown-phase and unattributed frames contribute to totals. iOS hitch time is ad
 MetricKit ratios appear in their own dated reports. Google Play Android vitals and MetricKit each
 apply their own reporting and aggregation rules.
 
+### iOS dependency managers
+
+The npm package includes its Swift sources and a React Native SwiftPM manifest.
+In a SwiftPM app, run React Native’s SwiftPM setup after installing the SDK.
+The app’s codegen package supplies the matching native module and Fabric headers.
+In a CocoaPods app, add the bundled native pod inside your app target before running
+`pod install` (the path below assumes a Podfile under `ios/`):
+
+```ruby
+pod 'CallstackPerformanceAnalytics', :path => '../node_modules/@callstack/performance-analytics/apple'
+```
+
 ## Native APIs (v1)
 
 The Android and iOS SDKs expose `CallstackPerformanceAnalytics` with these methods:
@@ -208,11 +220,17 @@ yarn example android
 yarn example ios
 ```
 
-The examples use React Native 0.88.1 and React 19.3.0. The Expo example uses SDK 58.
+The bare example uses React Native 0.89.0-rc.3 with Swift Package Manager on iOS.
+The Expo SDK 58 example uses React Native 0.88.1 and CocoaPods. Both use React 19.3.0.
 The React Native adapter requires React Native 0.87 or newer.
 Node 22.13 or newer, Xcode with an installed iOS simulator, and the Android SDK
 are required for the respective platforms. The SDK and Expo example use React
 Native's Strict TypeScript API.
+
+The bare example reads `PERFKIT_HOST` and `PERFKIT_API_KEY` from its `.env` file
+when Metro builds the JavaScript bundle. To open the iOS example in Xcode,
+run `yarn example ios:setup` after installing dependencies and open the
+`MargeloAnalyticsSdkExample.xcodeproj`. Setup resolves the native packages and runs React Native codegen.
 
 For the Expo example:
 

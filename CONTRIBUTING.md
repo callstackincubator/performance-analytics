@@ -10,7 +10,7 @@ This project is a monorepo managed using [Yarn workspaces](https://yarnpkg.com/f
 
 - React Native adapter package in `packages/react-native-sdk`.
 - Native Android SDK package in `packages/android-native-sdk`.
-- Native iOS SDK package in `packages/ios-native-sdk`.
+- Native iOS SDK package in `packages/react-native-sdk/apple`.
 - Shared C++ components in `packages/core-cpp`.
 - Example app in `apps/example-react-native/`.
 
@@ -28,7 +28,7 @@ The [example app](/apps/example-react-native/) demonstrates usage of the library
 
 It is configured to use the local version of the library, so any changes you make to the library's source code will be reflected in the example app. Changes to the library's JavaScript code will be reflected in the example app without a rebuild, but native code changes will require a rebuild of the example app.
 
-If you want to use Android Studio or Xcode to edit the native code, you can open the `apps/example-react-native/android` or `apps/example-react-native/ios` directories respectively in those editors. To edit the Objective-C or Swift files, open `apps/example-react-native/ios/MargeloAnalyticsSdkExample.xcworkspace` in Xcode and find the source files at `Pods > Development Pods > CallstackPerformanceAnalyticsReactNative`.
+If you want to use Android Studio or Xcode to edit the native code, you can open the `apps/example-react-native/android` or `apps/example-react-native/ios` directories respectively in those editors. To edit the Objective-C or Swift files, run `yarn example ios:setup`, then open `apps/example-react-native/ios/MargeloAnalyticsSdkExample.xcodeproj` in Xcode and select the SDK under Package Dependencies.
 
 To edit the Java or Kotlin files, open `apps/example-react-native/android` in Android studio and find the source files in the `callstack_performance-analytics` Gradle project under `Android`.
 

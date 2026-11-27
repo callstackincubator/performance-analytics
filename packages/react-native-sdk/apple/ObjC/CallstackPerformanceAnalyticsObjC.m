@@ -1,6 +1,8 @@
-#import "CallstackPerformanceAnalyticsObjC.h"
+#import "include/CallstackPerformanceAnalytics/CallstackPerformanceAnalyticsObjC.h"
 
-#if __has_include("CallstackPerformanceAnalytics-Swift.h")
+#if SWIFT_PACKAGE
+@import CallstackPerformanceAnalytics;
+#elif __has_include("CallstackPerformanceAnalytics-Swift.h")
 #import "CallstackPerformanceAnalytics-Swift.h"
 #elif __has_include(<CallstackPerformanceAnalytics/CallstackPerformanceAnalytics-Swift.h>)
 #import <CallstackPerformanceAnalytics/CallstackPerformanceAnalytics-Swift.h>

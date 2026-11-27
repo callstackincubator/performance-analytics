@@ -16,7 +16,8 @@
   "files": [
     "src",
     "lib",
-    "scripts",
+    "Package.swift",
+    "apple",
     "android",
     "ios",
     "cpp",
@@ -60,7 +61,7 @@
   },
   "peerDependencies": {
     "react": "*",
-    "react-native": ">=0.87.0"
+    "react-native": ">=0.87.0 || ^0.89.0-rc.3"
   },
   "react-native-builder-bob": {
     "source": "src",
@@ -79,6 +80,9 @@
         }
       ]
     ]
+  },
+  "swiftpmConfig": {
+    "name": "CallstackPerformanceAnalyticsReactNative"
   },
   "codegenConfig": {
     "name": "MargeloAnalyticsSdkSpec",

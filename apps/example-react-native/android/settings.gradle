@@ -1,4 +1,4 @@
-pluginManagement { includeBuild("../../../node_modules/@react-native/gradle-plugin") }
+pluginManagement { includeBuild("../node_modules/@react-native/gradle-plugin") }
 plugins { id("com.facebook.react.settings") }
 extensions.configure(com.facebook.react.ReactSettingsExtension){ ex -> ex.autolinkLibrariesFromCommand() }
 rootProject.name = 'margeloanalyticssdk.example'
@@ -7,4 +7,4 @@ include ':performance-analytics-core-cpp'
 project(':performance-analytics-core-cpp').projectDir = new File(rootProject.projectDir, '../../../packages/core-cpp')
 include ':performance-analytics-android'
 project(':performance-analytics-android').projectDir = new File(rootProject.projectDir, '../../../packages/android-native-sdk')
-includeBuild('../../../node_modules/@react-native/gradle-plugin')
+includeBuild('../node_modules/@react-native/gradle-plugin')

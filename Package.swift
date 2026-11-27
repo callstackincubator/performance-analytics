@@ -15,7 +15,7 @@ let package = Package(
   targets: [
     .target(
       name: "CallstackPerformanceAnalytics",
-      path: "packages/ios-native-sdk/Sources/CallstackPerformanceAnalytics",
+      path: "packages/react-native-sdk/apple/Sources/CallstackPerformanceAnalytics",
       linkerSettings: [
         .linkedLibrary("z")
       ]

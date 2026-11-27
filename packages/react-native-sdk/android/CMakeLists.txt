@@ -28,19 +28,6 @@ add_library(
   ${android_files}
 )
 
-if(NOT DEFINED MARGELO_ANALYTICS_SDK_REACT_NATIVE_MINOR_VERSION)
-  MESSAGE("MARGELO_ANALYTICS_SDK_REACT_NATIVE_MINOR_VERSION not defined, defaulting to 0")
-  set(MARGELO_ANALYTICS_SDK_REACT_NATIVE_MINOR_VERSION 0)
-else()
-  MESSAGE("MARGELO_ANALYTICS_SDK_REACT_NATIVE_MINOR_VERSION defined as ${MARGELO_ANALYTICS_SDK_REACT_NATIVE_MINOR_VERSION}")
-endif()
-
-target_compile_definitions(
-  margeloanalyticssdk
-  PRIVATE
-  MARGELO_ANALYTICS_SDK_REACT_NATIVE_MINOR_VERSION=${MARGELO_ANALYTICS_SDK_REACT_NATIVE_MINOR_VERSION}
-)
-
 include(
     "${REACT_NATIVE_DIR}/ReactCommon/cmake-utils/react-native-flags.cmake")
 target_compile_reactnative_options(margeloanalyticssdk PUBLIC)

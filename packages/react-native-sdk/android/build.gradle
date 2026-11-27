@@ -61,22 +61,6 @@ def resolveReactNativeDirectory() {
   )
 }
 
-def getReactNativeVersion() {
-  def reactNativeRootDir = resolveReactNativeDirectory()
-  def reactProperties = new Properties()
-  file("$reactNativeRootDir/ReactAndroid/gradle.properties").withInputStream {
-    reactProperties.load(it)
-  }
-  return reactProperties.getProperty("VERSION_NAME")
-}
-
-def getReactNativeMinorVersion() {
-  def reactNativeVersion = getReactNativeVersion()
-  return reactNativeVersion.startsWith("0.0.0-")
-    ? 1000
-    : reactNativeVersion.split("\\.")[1].toInteger()
-}
-
 def reactNativeArchitectures() {
   def value = rootProject.getProperties().get("reactNativeArchitectures")
   return value ? value.split(",") : ["armeabi-v7a", "x86", "x86_64", "arm64-v8a"]
@@ -92,7 +76,6 @@ static def toPlatformFileString(String path) {
 def reactNativeRootDir = resolveReactNativeDirectory()
 def nativeVersion = (project.findProperty("margeloAnalyticsNativeVersion") ?: "0.1.0").toString()
 def coreCppVersion = (project.findProperty("margeloAnalyticsCoreCppVersion") ?: "0.1.0").toString()
-def reactNativeMinorVersion = getReactNativeMinorVersion()
 
 android {
   namespace "com.margeloanalyticssdk"
@@ -112,7 +95,6 @@ android {
       cmake {
         cppFlags "-frtti -fexceptions -Wall -Wextra -fstack-protector-all"
         arguments "-DANDROID_STL=c++_shared",
-                  "-DMARGELO_ANALYTICS_SDK_REACT_NATIVE_MINOR_VERSION=${reactNativeMinorVersion}",
                   "-DREACT_NATIVE_DIR=${toPlatformFileString(reactNativeRootDir.path)}"
         abiFilters(*reactNativeArchitectures())
       }
