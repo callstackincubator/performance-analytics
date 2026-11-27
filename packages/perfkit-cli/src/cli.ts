@@ -277,7 +277,26 @@ if (cmd === 'run') {
     }
   }
   const startedAt = Date.now();
-  const runEnvFull = { ...process.env, ...runEnv, ...signing.env };
+  const runEnvFull: NodeJS.ProcessEnv = { ...process.env, ...runEnv, ...signing.env };
+  // e2e's engine finds a phone by name only: a UDID in the config's device env var (e.g. PERFKIT_IOS_DEVICE=<UDID>) is passed on as the phone's name
+  {
+    const { deviceEnvVars, e2eConfigName: cfgName } = await import('./e2e-config.ts');
+    const { listDevices } = await import('./device.ts');
+    const { findDevice } = await import('./device-switch.ts');
+    const { readFileSync } = await import('node:fs');
+    const cfg = cfgName(root);
+    const vars = cfg ? deviceEnvVars(readFileSync(join(root, cfg), 'utf8')) : [];
+    if (vars.length) {
+      const list = await listDevices(root, true).catch(() => []);
+      for (const v of vars) {
+        const hit = findDevice(list, v.value);
+        if (hit?.kind === 'device' && hit.value !== v.value) {
+          console.log(`perfkit-cli run: ${v.name}=${v.value} is a phone's UDID; e2e finds a phone by name, so it gets '${hit.value}'.`);
+          runEnvFull[v.name] = hit.value;
+        }
+      }
+    }
+  }
   let r: ReturnType<typeof spawnSync>;
   // perf.device: every device its own `e2e run` against a config with that device (see device-switch.ts)
   if (selectedForRun.some((t) => t.device)) {
