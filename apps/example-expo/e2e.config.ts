@@ -3,7 +3,8 @@ import { mobile } from '@e2e-dev/mobile';
 import { chatgpt } from 'e2e/oauth/chatgpt';
 import { perfReporter } from 'perfkit-cli';
 
-const bundleId = 'com.anonymous.exampleexpo';
+const iosBundleId = 'com.callstack.perfkit.exampleexpo'; // 'com.anonymous.*' (Expo's default) is registered to other teams, so a phone build cannot sign it
+const androidBundleId = 'com.anonymous.exampleexpo';
 
 export default {
   // Perf contracts never call the agent, but the fixture requires a model; `e2e login openai` only if you add agent tests.
@@ -18,12 +19,12 @@ export default {
     {
       name: 'ios',
       engine: mobile({ platform: 'ios', device: process.env.PERFKIT_IOS_DEVICE ?? 'iPhone 17 Pro' }),
-      app: { bundleId },
+      app: { bundleId: iosBundleId },
     },
     {
       name: 'android',
       engine: mobile({ platform: 'android', device: process.env.PERFKIT_ANDROID_DEVICE ?? 'SM S908E' }),
-      app: { bundleId, permissions: { notifications: 'grant' } },
+      app: { bundleId: androidBundleId, permissions: { notifications: 'grant' } },
     },
   ],
   workers: 1,
