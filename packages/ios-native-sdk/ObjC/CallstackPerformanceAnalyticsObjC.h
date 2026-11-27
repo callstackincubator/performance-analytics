@@ -4,7 +4,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@protocol MargeloAnalyticsNativeRuntimeMetricsProvider <NSObject>
+@protocol CallstackPerformanceAnalyticsRuntimeMetricsProvider <NSObject>
 
 - (void)getJSHeapInfoAsync:(void (^)(NSDictionary<NSString *, NSNumber *> *heapInfo))callback;
 - (NSArray<NSDictionary<NSString *, id> *> *)drainPerformanceEntries;
@@ -13,7 +13,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
-@interface MargeloAnalyticsNativeObjC : NSObject
+@interface CallstackPerformanceAnalyticsObjC : NSObject
 
 + (instancetype)shared;
 
@@ -62,7 +62,7 @@ NS_ASSUME_NONNULL_BEGIN
                     metrics:(NSDictionary<NSString *, NSNumber *> *)metrics
                  dimensions:(NSDictionary<NSString *, NSString *> *)dimensions;
 
-- (void)setRuntimeMetricsProvider:(id<MargeloAnalyticsNativeRuntimeMetricsProvider> _Nullable)provider;
+- (void)setRuntimeMetricsProvider:(id<CallstackPerformanceAnalyticsRuntimeMetricsProvider> _Nullable)provider;
 
 - (void)startAutomaticLifecycleTracking;
 

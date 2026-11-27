@@ -1,9 +1,9 @@
-package com.margelo.analytics.nativecore
+package com.callstack.performanceanalytics
 
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
-import com.margelo.analytics.nativecore.touch.TouchTracker
+import com.callstack.performanceanalytics.touch.TouchTracker
 import java.lang.ref.WeakReference
 
 internal object AutoLifecycleCallbacks : Application.ActivityLifecycleCallbacks {

@@ -1,7 +1,7 @@
 {
-  "name": "margelo-analytics-sdk",
+  "name": "@callstack/performance-analytics",
   "version": "0.1.0",
-  "description": "SDK for react-native mobile performance needs",
+  "description": "Callstack Performance Analytics SDK for React Native",
   "source": "./src/index.tsx",
   "main": "./lib/module/index.js",
   "types": "./lib/typescript/src/index.d.ts",
@@ -55,6 +55,7 @@
   },
   "homepage": "https://github.com/margelo/perfkit-sdk#readme",
   "publishConfig": {
+    "access": "public",
     "registry": "https://registry.npmjs.org/"
   },
   "peerDependencies": {

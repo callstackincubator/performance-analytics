@@ -28,7 +28,7 @@ These instructions apply to the entire repository unless a deeper `AGENTS.md` ov
 - Keep `cpp/entrypoint/InstallMargeloAnalyticsSdk.cpp` minimal unless feature work explicitly requires adding behavior.
 - When adding C++ files, ensure both platforms include them:
   - Android: update `android/CMakeLists.txt` includes/sources if needed.
-  - iOS: ensure `MargeloAnalyticsSdk.podspec` includes the new sources/headers.
+  - iOS: ensure `CallstackPerformanceAnalyticsReactNative.podspec` includes the new sources/headers.
 
 ## JNI Bridging Style (Android)
 

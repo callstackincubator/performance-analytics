@@ -7,25 +7,25 @@ const {
 /** Link the native SDK packages from this monorepo when regenerating the example. */
 module.exports = function withLocalAnalytics(config) {
   config = withSettingsGradle(config, (mod) => {
-    const marker = "include ':analytics-sdk-core-cpp-local'";
+    const marker = "include ':performance-analytics-core-cpp'";
     if (mod.modResults.contents.includes(marker)) {
       return mod;
     }
     mod.modResults.contents += `
-include ':analytics-sdk-core-cpp-local'
-project(':analytics-sdk-core-cpp-local').projectDir = new File(rootProject.projectDir, '../../../packages/core-cpp')
-include ':analytics-sdk-android-local'
-project(':analytics-sdk-android-local').projectDir = new File(rootProject.projectDir, '../../../packages/android-native-sdk')
+include ':performance-analytics-core-cpp'
+project(':performance-analytics-core-cpp').projectDir = new File(rootProject.projectDir, '../../../packages/core-cpp')
+include ':performance-analytics-android'
+project(':performance-analytics-android').projectDir = new File(rootProject.projectDir, '../../../packages/android-native-sdk')
 `;
     return mod;
   });
   config = withPodfile(config, (mod) => {
-    if (mod.modResults.contents.includes("pod 'MargeloAnalyticsNative'")) {
+    if (mod.modResults.contents.includes("pod 'CallstackPerformanceAnalytics'")) {
       return mod;
     }
     mod.modResults.contents = mod.modResults.contents.replace(
       /target '([^']+)' do\n/,
-      "$&  pod 'MargeloAnalyticsNative', :path => '../../../packages/ios-native-sdk'\n"
+      "$&  pod 'CallstackPerformanceAnalytics', :path => '../../../packages/ios-native-sdk'\n"
     );
     return mod;
   });

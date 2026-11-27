@@ -1,20 +1,24 @@
-# PerfKit SDK
+# Callstack Performance Analytics SDK
 
 Performance analytics SDK suite for React Native, native Android, and native iOS apps.
 
 ## Monorepo Layout
 
-- `packages/react-native-sdk`: React Native adapter package (`margelo-analytics-sdk`)
-- `packages/android-native-sdk`: Native Android SDK sources (Maven artifact: `com.margelo.analytics:analytics-sdk-android`)
-- `packages/ios-native-sdk`: Native iOS SDK sources (CocoaPod/SPM product: `MargeloAnalyticsNative`, podspec at `packages/ios-native-sdk/MargeloAnalyticsNative.podspec`)
-- `packages/core-cpp`: Shared C++ components (Android Prefab provider: `com.margelo.analytics:analytics-sdk-core-cpp`)
+- `packages/react-native-sdk`: React Native adapter package (`@callstack/performance-analytics`)
+- `packages/android-native-sdk`: Native Android SDK sources (Maven artifact: `com.callstack:performance-analytics-android`)
+- `packages/ios-native-sdk`: Native iOS SDK sources (CocoaPod/SPM product: `CallstackPerformanceAnalytics`, podspec at `packages/ios-native-sdk/CallstackPerformanceAnalytics.podspec`)
+- `packages/core-cpp`: Shared C++ components (Android Prefab provider: `com.callstack:performance-analytics-core-cpp`)
 - `apps/example-react-native`: Example React Native app
 - `apps/example-expo`: Example Expo development app
 
 ## React Native Usage
 
+```sh
+npm install @callstack/performance-analytics
+```
+
 ```ts
-import { PerformanceAnalytics } from 'margelo-analytics-sdk';
+import { PerformanceAnalytics } from '@callstack/performance-analytics';
 
 PerformanceAnalytics.init({
   host: 'https://perf.example.com',
@@ -27,7 +31,7 @@ PerformanceAnalytics.flushNow();
 const files = await PerformanceAnalytics.readStoredPayloadFilesForDebug();
 ```
 
-Create a project and an API key in your PerfKit instance's **Settings** screen.
+Create a project and an API key in your instance's **Settings** screen.
 `host` is the instance's base URL, including any deployment path. It is required
 for both hosted and self-hosted installations; there is no implicit destination.
 The key determines the project that owns the uploaded data. Use a different key
@@ -47,13 +51,13 @@ performance measures automatically:
 
 ### First contentful paint and custom draw markers
 
-By default, PerfKit records `app.fcp` once per app process. Call
+By default, the SDK records `app.fcp` once per app process. Call
 `PerformanceAnalytics.init` before mounting your React root so the SDK can
 observe its first content. The duration runs from `app.launchStart` to the
 native draw pass following React Native's first root child. Set `autoInjectFCP: false`
 to disable this automatic measure.
 
-PerfKit registers two React Native performance marks for the first visible app
+The SDK registers two React Native performance marks for the first visible app
 open in a process. Both are available with automatic FCP disabled.
 
 | Mark | Cold start | Warm start |
@@ -68,7 +72,7 @@ iOS background launch without that flag is classified as cold.
 the launch anchor is available. Subsequent foregrounds keep the original marks.
 
 For example, suppose Home is the initial route and its populated feed is the
-largest content you want to measure. Initialize PerfKit before registering
+largest content you want to measure. Initialize the SDK before registering
 the React root, then mount the marker when the feed replaces the skeleton
 on the visible Home screen.
 
@@ -77,7 +81,7 @@ import {
   MeasurementView,
   PerformanceAnalytics,
   type FirstDrawnFinishedEvent,
-} from 'margelo-analytics-sdk';
+} from '@callstack/performance-analytics';
 
 PerformanceAnalytics.init({ host, apiKey, autoInjectFCP: true });
 
@@ -111,7 +115,7 @@ function HomeScreen() {
 The callback fires once per mount. `uptimeMs` uses the same clock as
 `performance.now()`. `timestampMs` gives the same draw in Unix milliseconds.
 The guard counts Home once if navigation remounts it.
-PerfKit includes the measure in the uploaded session. Group FCP and custom
+The SDK includes the measure in the uploaded session. Group FCP and custom
 Home LCP measures by `sessionMetadata.appStartType` (`cold` or `warm`).
 Automatic FCP also carries `dimensions.appStartType`. The startup sample
 records `appStartTimeType` (1 cold, 2 warm).
@@ -146,7 +150,7 @@ For a custom navigator, call the public markers from its transition callbacks. U
 names such as `ProductDetails` across visits. Keep the handle for the individual transition.
 
 ```ts
-import { screenNavigation } from 'margelo-analytics-sdk';
+import { screenNavigation } from '@callstack/performance-analytics';
 
 screenNavigation.screen('Feed'); // Feed is visible and settled.
 const opening = screenNavigation.beginTransition('Feed', 'ProductDetails');
@@ -174,7 +178,7 @@ apply their own reporting and aggregation rules.
 
 ## Native APIs (v1)
 
-Android (`MargeloAnalyticsNative`) and iOS (`MargeloAnalyticsNative`) support:
+The Android and iOS SDKs expose `CallstackPerformanceAnalytics` with these methods:
 
 - `setup(...)`
 - `flushNow()`
@@ -213,9 +217,9 @@ Native's Strict TypeScript API.
 For the Expo example:
 
 ```sh
-yarn workspace margelo-analytics-sdk-example-expo start --port 8082
-yarn workspace margelo-analytics-sdk-example-expo ios
-yarn workspace margelo-analytics-sdk-example-expo android
+yarn workspace @callstack/performance-analytics-example-expo start --port 8082
+yarn workspace @callstack/performance-analytics-example-expo ios
+yarn workspace @callstack/performance-analytics-example-expo android
 ```
 
 Its config plugin links the monorepo's native packages during `expo prebuild`.
@@ -238,7 +242,7 @@ Validation:
 ```sh
 yarn typecheck
 yarn lint
-yarn workspace margelo-analytics-sdk-example-expo exec tsc --noEmit
+yarn workspace @callstack/performance-analytics-example-expo exec tsc --noEmit
 yarn build:ios-native:spm
 ```
 

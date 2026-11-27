@@ -2,7 +2,7 @@
   "compilerOptions": {
     "rootDir": ".",
     "paths": {
-      "margelo-analytics-sdk": [
+      "@callstack/performance-analytics": [
         "./src/index"
       ]
     },

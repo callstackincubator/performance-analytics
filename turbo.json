@@ -31,7 +31,7 @@
       ],
       "inputs": [
         "package.json",
-        "packages/ios-native-sdk/MargeloAnalyticsNative.podspec",
+        "packages/ios-native-sdk/CallstackPerformanceAnalytics.podspec",
         "packages/react-native-sdk/*.podspec",
         "packages/react-native-sdk/ios",
         "packages/react-native-sdk/src/*.ts",

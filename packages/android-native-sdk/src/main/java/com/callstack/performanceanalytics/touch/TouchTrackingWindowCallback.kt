@@ -1,4 +1,4 @@
-package com.margelo.analytics.nativecore.touch
+package com.callstack.performanceanalytics.touch
 
 import android.view.ActionMode
 import android.view.KeyEvent

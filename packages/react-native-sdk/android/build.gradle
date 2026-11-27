@@ -170,16 +170,16 @@ android {
 dependencies {
   implementation "com.facebook.react:react-android"
 
-  if (findProject(":analytics-sdk-core-cpp-local") != null) {
-    implementation project(":analytics-sdk-core-cpp-local")
+  if (findProject(":performance-analytics-core-cpp") != null) {
+    implementation project(":performance-analytics-core-cpp")
   } else {
-    implementation "com.margelo.analytics:analytics-sdk-core-cpp:${coreCppVersion}"
+    implementation "com.callstack:performance-analytics-core-cpp:${coreCppVersion}"
   }
 
-  if (findProject(":analytics-sdk-android-local") != null) {
-    implementation project(":analytics-sdk-android-local")
+  if (findProject(":performance-analytics-android") != null) {
+    implementation project(":performance-analytics-android")
   } else {
-    implementation "com.margelo.analytics:analytics-sdk-android:${nativeVersion}"
+    implementation "com.callstack:performance-analytics-android:${nativeVersion}"
   }
 }
 

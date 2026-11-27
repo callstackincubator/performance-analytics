@@ -67,19 +67,13 @@ find_library(LOG_LIB log)
 find_package(fbjni REQUIRED CONFIG)
 find_package(ReactAndroid REQUIRED CONFIG)
 
-find_package(analytics-sdk-core-cpp-local CONFIG QUIET)
-if(TARGET analytics-sdk-core-cpp-local::margeloanalyticscore)
-  set(MARGELO_ANALYTICS_CORE_CPP_TARGET analytics-sdk-core-cpp-local::margeloanalyticscore)
-else()
-  find_package(analytics-sdk-core-cpp REQUIRED CONFIG)
-  set(MARGELO_ANALYTICS_CORE_CPP_TARGET analytics-sdk-core-cpp::margeloanalyticscore)
-endif()
+find_package(performance-analytics-core-cpp REQUIRED CONFIG)
 
 target_link_libraries(
   margeloanalyticssdk
   ${LOG_LIB}
   android
-  ${MARGELO_ANALYTICS_CORE_CPP_TARGET}
+  performance-analytics-core-cpp::callstackperformanceanalyticscore
   fbjni::fbjni
   ReactAndroid::jsi
 )

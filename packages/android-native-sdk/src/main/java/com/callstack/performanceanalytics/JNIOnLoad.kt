@@ -1,4 +1,4 @@
-package com.margelo.analytics.nativecore
+package com.callstack.performanceanalytics
 
 object JNIOnLoad {
   @Volatile

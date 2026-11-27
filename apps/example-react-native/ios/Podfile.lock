@@ -1,23 +1,10 @@
 PODS:
   - boost (1.84.0):
     - ReactNativeDependencies
-  - DoubleConversion (1.1.6):
-    - ReactNativeDependencies
-  - fast_float (8.0.0):
-    - ReactNativeDependencies
-  - FBLazyVector (0.88.1):
-    - React-Core-prebuilt
-  - fmt (12.1.0):
-    - ReactNativeDependencies
-  - glog (0.3.5):
-    - ReactNativeDependencies
-  - hermes-engine (260318099.0.5):
-    - hermes-engine/Pre-built (= 260318099.0.5)
-  - hermes-engine/Pre-built (260318099.0.5)
-  - MargeloAnalyticsNative (0.1.0)
-  - MargeloAnalyticsSdk (0.1.0):
+  - CallstackPerformanceAnalytics (0.1.0)
+  - CallstackPerformanceAnalyticsReactNative (0.1.0):
+    - CallstackPerformanceAnalytics (= 0.1.0)
     - hermes-engine
-    - MargeloAnalyticsNative (= 0.1.0)
     - RCTRequired
     - RCTTypeSafety
     - React-bridging
@@ -39,6 +26,19 @@ PODS:
     - ReactCommon/turbomodule/core
     - ReactNativeDependencies
     - Yoga
+  - DoubleConversion (1.1.6):
+    - ReactNativeDependencies
+  - fast_float (8.0.0):
+    - ReactNativeDependencies
+  - FBLazyVector (0.88.1):
+    - React-Core-prebuilt
+  - fmt (12.1.0):
+    - ReactNativeDependencies
+  - glog (0.3.5):
+    - ReactNativeDependencies
+  - hermes-engine (260318099.0.5):
+    - hermes-engine/Pre-built (= 260318099.0.5)
+  - hermes-engine/Pre-built (260318099.0.5)
   - NitroModules (0.37.2):
     - hermes-engine
     - RCTRequired
@@ -1943,14 +1943,14 @@ PODS:
 
 DEPENDENCIES:
   - boost (from `build/rndeps-facades/boost`)
+  - CallstackPerformanceAnalytics (from `../../../packages/ios-native-sdk`)
+  - "CallstackPerformanceAnalyticsReactNative (from `../node_modules/@callstack/performance-analytics`)"
   - DoubleConversion (from `build/rndeps-facades/DoubleConversion`)
   - fast_float (from `build/rndeps-facades/fast_float`)
   - FBLazyVector (from `build/rncore-facades/FBLazyVector`)
   - fmt (from `build/rndeps-facades/fmt`)
   - glog (from `build/rndeps-facades/glog`)
   - hermes-engine (from `../node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec`)
-  - MargeloAnalyticsNative (from `../../../packages/ios-native-sdk`)
-  - MargeloAnalyticsSdk (from `../node_modules/margelo-analytics-sdk`)
   - NitroModules (from `../node_modules/react-native-nitro-modules`)
   - NitroSuperconfig (from `../node_modules/react-native-superconfig`)
   - RCT-Folly (from `build/rndeps-facades/RCT-Folly`)
@@ -2039,6 +2039,10 @@ DEPENDENCIES:
 EXTERNAL SOURCES:
   boost:
     :path: build/rndeps-facades/boost
+  CallstackPerformanceAnalytics:
+    :path: "../../../packages/ios-native-sdk"
+  CallstackPerformanceAnalyticsReactNative:
+    :path: "../node_modules/@callstack/performance-analytics"
   DoubleConversion:
     :path: build/rndeps-facades/DoubleConversion
   fast_float:
@@ -2052,10 +2056,6 @@ EXTERNAL SOURCES:
   hermes-engine:
     :podspec: "../node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec"
     :tag: hermes-v260318099.0.5
-  MargeloAnalyticsNative:
-    :path: "../../../packages/ios-native-sdk"
-  MargeloAnalyticsSdk:
-    :path: "../node_modules/margelo-analytics-sdk"
   NitroModules:
     :path: "../node_modules/react-native-nitro-modules"
   NitroSuperconfig:
@@ -2225,14 +2225,14 @@ EXTERNAL SOURCES:
 
 SPEC CHECKSUMS:
   boost: 8502bfdc46e2804408af2e163049ece181009af4
+  CallstackPerformanceAnalytics: 90e7795931a087486033c1cbe25177492649cc73
+  CallstackPerformanceAnalyticsReactNative: ee94d5364b5bc61606b8ba8b4ae3d4fb37fda80b
   DoubleConversion: 501a575c40c0b50c89685762dd3e415e6bb26fb0
   fast_float: 7c925d1cebf8328d4018d061f49377e9f887e3b4
   FBLazyVector: 07cb4c5b92110c132f2bb73b908e87f35cbe0a19
   fmt: ba0886e864ebb21d14c98b2e12e164b8002f5b93
   glog: 3cf7cb46f743c4bc758ae3e6d9c15bd1b4cfd6d4
   hermes-engine: 79484fc4e58f328d01b9339ef899ca633d3702ee
-  MargeloAnalyticsNative: c18112dfc6cf0c1e945e2f86038fa71728e69f05
-  MargeloAnalyticsSdk: 8132cb05eb14d44a624385c968a368eda938c7a5
   NitroModules: f1a11047ebbb0202a7d0033d6e99ad0527d34b00
   NitroSuperconfig: e2bd67a01440b754d6fd06c5d72fca9640fb9e59
   RCT-Folly: 82921e585c0400eda46fac1068297aa9dfb035e4
@@ -2317,6 +2317,6 @@ SPEC CHECKSUMS:
   SocketRocket: 37aec555668fb852ec12e3c0de59a86ca58f0871
   Yoga: d1c536142c5ff8ec8cd856ab2a7c227a1d875c8e
 
-PODFILE CHECKSUM: df1c2f0a789468218aeabb9ab7f0215294a4be3b
+PODFILE CHECKSUM: 151159077994a83a8bb16b2ae807d7c52059e014
 
 COCOAPODS: 1.15.2

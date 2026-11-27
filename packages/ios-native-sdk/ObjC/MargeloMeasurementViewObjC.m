@@ -1,11 +1,11 @@
 #import "MargeloMeasurementViewObjC.h"
 
-#if __has_include("MargeloAnalyticsNative-Swift.h")
-#import "MargeloAnalyticsNative-Swift.h"
-#elif __has_include(<MargeloAnalyticsNative/MargeloAnalyticsNative-Swift.h>)
-#import <MargeloAnalyticsNative/MargeloAnalyticsNative-Swift.h>
+#if __has_include("CallstackPerformanceAnalytics-Swift.h")
+#import "CallstackPerformanceAnalytics-Swift.h"
+#elif __has_include(<CallstackPerformanceAnalytics/CallstackPerformanceAnalytics-Swift.h>)
+#import <CallstackPerformanceAnalytics/CallstackPerformanceAnalytics-Swift.h>
 #else
-#error "MargeloAnalyticsNative-Swift.h not found"
+#error "CallstackPerformanceAnalytics-Swift.h not found"
 #endif
 
 @implementation MargeloMeasurementViewObjC {

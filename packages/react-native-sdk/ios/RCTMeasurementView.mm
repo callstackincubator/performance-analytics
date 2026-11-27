@@ -6,7 +6,7 @@
 #import <react/renderer/components/MargeloAnalyticsSdkSpec/Props.h>
 #import <react/renderer/components/MargeloAnalyticsSdkSpec/RCTComponentViewHelpers.h>
 
-#import <MargeloAnalyticsNative/MargeloMeasurementViewObjC.h>
+#import <CallstackPerformanceAnalytics/MargeloMeasurementViewObjC.h>
 
 using namespace facebook::react;
 

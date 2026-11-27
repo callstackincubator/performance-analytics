@@ -6,7 +6,7 @@ import {
   type ExpoRouterLogger,
   type ExpoRouterSanitizeContext,
   wrapExpoRouter,
-} from 'margelo-analytics-sdk';
+} from '@callstack/performance-analytics';
 
 import { Text, View } from '@/components/Themed';
 
@@ -36,7 +36,7 @@ export default function TabOneScreen() {
 
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>Margelo Analytics SDK</Text>
+      <Text style={styles.title}>Callstack Performance Analytics SDK</Text>
       <Text style={styles.subtitle}>Expo Router integration demo</Text>
       <Button
         title="Prefetch /modal"

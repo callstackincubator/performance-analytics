@@ -1,4 +1,4 @@
-package com.margelo.analytics.nativecore
+package com.callstack.performanceanalytics
 
 import android.os.Build
 import android.os.Handler
@@ -50,7 +50,7 @@ internal object FrameCollector {
     if (!enabled || windows.containsKey(window)) return
     var receiver = handler
     if (receiver == null) {
-      val thread = HandlerThread("PerfKit frames")
+      val thread = HandlerThread("Callstack Performance Analytics frames")
       thread.start()
       receiver = Handler(thread.looper)
       handler = receiver

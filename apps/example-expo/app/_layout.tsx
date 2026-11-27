@@ -15,7 +15,7 @@ import { useEffect } from 'react';
 import 'react-native-reanimated';
 import {
   PerformanceAnalytics,
-} from 'margelo-analytics-sdk';
+} from '@callstack/performance-analytics';
 
 import { navigationIntegration } from '@/integrations/navigation';
 import { useColorScheme } from '@/components/useColorScheme';

@@ -19,7 +19,7 @@ end
 target 'MargeloAnalyticsSdkExample' do
   config = use_native_modules!
 
-  pod 'MargeloAnalyticsNative', :path => '../../../packages/ios-native-sdk'
+  pod 'CallstackPerformanceAnalytics', :path => '../../../packages/ios-native-sdk'
 
   use_react_native!(
     :path => config[:reactNativePath],

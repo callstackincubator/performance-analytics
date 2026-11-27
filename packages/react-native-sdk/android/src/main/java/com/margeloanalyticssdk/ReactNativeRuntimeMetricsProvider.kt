@@ -1,9 +1,9 @@
 package com.margeloanalyticssdk
 
 import com.facebook.react.modules.systeminfo.ReactNativeVersion
-import com.margelo.analytics.nativecore.HeapMetricsCallback
-import com.margelo.analytics.nativecore.MetricSample
-import com.margelo.analytics.nativecore.RuntimeMetricsProvider
+import com.callstack.performanceanalytics.HeapMetricsCallback
+import com.callstack.performanceanalytics.MetricSample
+import com.callstack.performanceanalytics.RuntimeMetricsProvider
 import java.util.concurrent.Executor
 
 object ReactNativeRuntimeMetricsProvider : RuntimeMetricsProvider {

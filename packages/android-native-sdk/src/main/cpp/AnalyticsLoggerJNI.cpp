@@ -41,7 +41,7 @@ LogLevel toLogLevel(jint level) {
 } // namespace
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_margelo_analytics_nativecore_AnalyticsLogger_nativeLog(
+Java_com_callstack_performanceanalytics_AnalyticsLogger_nativeLog(
     JNIEnv* env,
     jobject /* this */,
     jint level,

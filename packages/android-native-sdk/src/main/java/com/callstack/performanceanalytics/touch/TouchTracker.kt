@@ -1,9 +1,9 @@
-package com.margelo.analytics.nativecore.touch
+package com.callstack.performanceanalytics.touch
 
 import android.app.Activity
 import android.view.ViewGroup
 import androidx.core.view.GestureDetectorCompat
-import com.margelo.analytics.nativecore.AnalyticsLogger
+import com.callstack.performanceanalytics.AnalyticsLogger
 
 internal object TouchTracker {
 

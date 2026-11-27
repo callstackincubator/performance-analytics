@@ -1,13 +1,13 @@
-package com.margelo.analytics.nativecore.touch
+package com.callstack.performanceanalytics.touch
 
 import android.os.Handler
 import android.os.Looper
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
-import com.margelo.analytics.nativecore.AnalyticsLogger
-import com.margelo.analytics.nativecore.ManualPerformanceEntries
-import com.margelo.analytics.nativecore.PerformanceEntry
+import com.callstack.performanceanalytics.AnalyticsLogger
+import com.callstack.performanceanalytics.ManualPerformanceEntries
+import com.callstack.performanceanalytics.PerformanceEntry
 import kotlin.math.abs
 
 /**

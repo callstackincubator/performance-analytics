@@ -1,10 +1,12 @@
-package com.margelo.analytics.nativecore
+package com.callstack.performanceanalytics
+
+import com.margelo.analytics.nativecore.BackgroundTransport
 
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.view.View
-import com.margelo.analytics.nativecore.touch.TouchTracker
+import com.callstack.performanceanalytics.touch.TouchTracker
 import org.json.JSONObject
 import java.lang.ref.WeakReference
 import java.util.Locale

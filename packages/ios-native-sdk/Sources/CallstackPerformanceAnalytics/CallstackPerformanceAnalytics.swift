@@ -1,8 +1,8 @@
 import UIKit
 
-@objc(MargeloAnalyticsNative)
-public final class MargeloAnalyticsNative: NSObject {
-  @objc public static let shared = MargeloAnalyticsNative()
+@objc(CallstackPerformanceAnalytics)
+public final class CallstackPerformanceAnalytics: NSObject {
+  @objc public static let shared = CallstackPerformanceAnalytics()
 
   private override init() {}
 

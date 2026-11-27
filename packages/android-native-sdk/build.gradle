@@ -1,5 +1,5 @@
 buildscript {
-  ext.MargeloAnalyticsNative = [
+  ext.CallstackPerformanceAnalytics = [
     kotlinVersion: "2.0.21",
     minSdkVersion: 24,
     compileSdkVersion: 36,
@@ -11,7 +11,7 @@ buildscript {
       return rootProject.ext.get(prop)
     }
 
-    return MargeloAnalyticsNative[prop]
+    return CallstackPerformanceAnalytics[prop]
   }
 
   repositories {
@@ -41,11 +41,11 @@ def nativeArchitectures() {
   return value ? value.split(",") : ["armeabi-v7a", "x86", "x86_64", "arm64-v8a"]
 }
 
-group = "com.margelo.analytics"
+group = "com.callstack"
 version = (project.findProperty("MARGELO_ANALYTICS_VERSION") ?: "0.1.0").toString()
 
 android {
-  namespace "com.margelo.analytics.nativecore"
+  namespace "com.callstack.performanceanalytics"
 
   compileSdkVersion getExtOrDefault("compileSdkVersion")
 
@@ -106,10 +106,10 @@ dependencies {
   implementation "androidx.core:core-ktx:1.13.1"
   implementation "androidx.work:work-runtime-ktx:2.10.0"
 
-  if (findProject(":analytics-sdk-core-cpp-local") != null) {
-    implementation project(":analytics-sdk-core-cpp-local")
+  if (findProject(":performance-analytics-core-cpp") != null) {
+    implementation project(":performance-analytics-core-cpp")
   } else {
-    implementation "com.margelo.analytics:analytics-sdk-core-cpp:${coreCppVersion}"
+    implementation "com.callstack:performance-analytics-core-cpp:${coreCppVersion}"
   }
 }
 
@@ -118,13 +118,13 @@ afterEvaluate {
     publications {
       release(MavenPublication) {
         from components.release
-        groupId = "com.margelo.analytics"
-        artifactId = "analytics-sdk-android"
+        groupId = "com.callstack"
+        artifactId = "performance-analytics-android"
         version = project.version
 
         pom {
-          name = "Margelo Analytics Native Android"
-          description = "Native Android performance analytics SDK for Margelo Analytics"
+          name = "Callstack Performance Analytics Native Android"
+          description = "Native Android performance analytics SDK for Callstack Performance Analytics"
           url = "https://github.com/margelo/perfkit-sdk"
 
           licenses {

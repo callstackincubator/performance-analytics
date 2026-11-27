@@ -1,24 +1,24 @@
-#import "MargeloAnalyticsNativeObjC.h"
+#import "CallstackPerformanceAnalyticsObjC.h"
 
-#if __has_include("MargeloAnalyticsNative-Swift.h")
-#import "MargeloAnalyticsNative-Swift.h"
-#elif __has_include(<MargeloAnalyticsNative/MargeloAnalyticsNative-Swift.h>)
-#import <MargeloAnalyticsNative/MargeloAnalyticsNative-Swift.h>
+#if __has_include("CallstackPerformanceAnalytics-Swift.h")
+#import "CallstackPerformanceAnalytics-Swift.h"
+#elif __has_include(<CallstackPerformanceAnalytics/CallstackPerformanceAnalytics-Swift.h>)
+#import <CallstackPerformanceAnalytics/CallstackPerformanceAnalytics-Swift.h>
 #else
-#error "MargeloAnalyticsNative-Swift.h not found"
+#error "CallstackPerformanceAnalytics-Swift.h not found"
 #endif
 
 @interface MargeloAnalyticsRuntimeMetricsProviderAdapter : NSObject <MargeloAnalyticsRuntimeMetricsProvider>
 
-@property(nonatomic, strong) id<MargeloAnalyticsNativeRuntimeMetricsProvider> provider;
+@property(nonatomic, strong) id<CallstackPerformanceAnalyticsRuntimeMetricsProvider> provider;
 
-- (instancetype)initWithProvider:(id<MargeloAnalyticsNativeRuntimeMetricsProvider>)provider;
+- (instancetype)initWithProvider:(id<CallstackPerformanceAnalyticsRuntimeMetricsProvider>)provider;
 
 @end
 
 @implementation MargeloAnalyticsRuntimeMetricsProviderAdapter
 
-- (instancetype)initWithProvider:(id<MargeloAnalyticsNativeRuntimeMetricsProvider>)provider
+- (instancetype)initWithProvider:(id<CallstackPerformanceAnalyticsRuntimeMetricsProvider>)provider
 {
   self = [super init];
   if (self != nil) {
@@ -49,26 +49,26 @@
 
 @end
 
-@interface MargeloAnalyticsNativeObjC ()
+@interface CallstackPerformanceAnalyticsObjC ()
 
 @property(nonatomic, strong, nullable)
     MargeloAnalyticsRuntimeMetricsProviderAdapter *runtimeProviderAdapter;
 
 @end
 
-@implementation MargeloAnalyticsNativeObjC
+@implementation CallstackPerformanceAnalyticsObjC
 
 + (void)load
 {
-  [MargeloAnalyticsNative preRegisterBackgroundTaskIfNeeded];
+  [CallstackPerformanceAnalytics preRegisterBackgroundTaskIfNeeded];
 }
 
 + (instancetype)shared
 {
-  static MargeloAnalyticsNativeObjC *sharedInstance = nil;
+  static CallstackPerformanceAnalyticsObjC *sharedInstance = nil;
   static dispatch_once_t onceToken;
   dispatch_once(&onceToken, ^{
-    sharedInstance = [[MargeloAnalyticsNativeObjC alloc] init];
+    sharedInstance = [[CallstackPerformanceAnalyticsObjC alloc] init];
   });
   return sharedInstance;
 }
@@ -80,7 +80,7 @@
             autoInjectFCP:(BOOL)autoInjectFCP
       enableTouchTracking:(BOOL)enableTouchTracking
 {
-  MargeloAnalyticsNative* nativeSdk = [MargeloAnalyticsNative shared];
+  CallstackPerformanceAnalytics* nativeSdk = [CallstackPerformanceAnalytics shared];
   [nativeSdk setupWithHost:host
                     apiKey:apiKey
           sampleIntervalMs:sampleIntervalMs
@@ -118,50 +118,50 @@
 
 - (void)observeFirstContentfulPaintInView:(UIView *)view source:(NSString *)source
 {
-  [[MargeloAnalyticsNative shared] observeFirstContentfulPaintInView:view source:source];
+  [[CallstackPerformanceAnalytics shared] observeFirstContentfulPaintInView:view source:source];
 }
 
 - (NSDictionary<NSString *, id> *)startupMarks
 {
-  return [MargeloAnalyticsNative shared].startupMarks;
+  return [CallstackPerformanceAnalytics shared].startupMarks;
 }
 
 - (void)markFrameScope:(NSString *)screen phase:(NSString *)phase from:(NSString *)from transition:(NSString *)transition
 {
-  [[MargeloAnalyticsNative shared] markFrameScope:screen phase:phase from:from transition:transition];
+  [[CallstackPerformanceAnalytics shared] markFrameScope:screen phase:phase from:from transition:transition];
 }
 
 - (void)finishFrameTransition:(NSString *)transition outcome:(NSString *)outcome
 {
-  [[MargeloAnalyticsNative shared] finishFrameTransition:transition outcome:outcome];
+  [[CallstackPerformanceAnalytics shared] finishFrameTransition:transition outcome:outcome];
 }
 
 - (void)flushNow
 {
-  [[MargeloAnalyticsNative shared] flushNow];
+  [[CallstackPerformanceAnalytics shared] flushNow];
 }
 
 - (void)attemptRecordStartupTimingIfNeeded
 {
-  [[MargeloAnalyticsNative shared] attemptRecordStartupTimingIfNeeded];
+  [[CallstackPerformanceAnalytics shared] attemptRecordStartupTimingIfNeeded];
 }
 
 - (void)readStoredPayloadFilesForDebugWithCompletion:
     (void (^)(NSDictionary<NSString *, NSArray<NSDictionary<NSString *, NSString *> *> *> *))completion
 {
-  [[MargeloAnalyticsNative shared] readStoredPayloadFilesForDebugWithCompletion:completion];
+  [[CallstackPerformanceAnalytics shared] readStoredPayloadFilesForDebugWithCompletion:completion];
 }
 
 - (void)mark:(NSString *)name atMs:(NSNumber * _Nullable)atMs
 {
-  [[MargeloAnalyticsNative shared] mark:name atMs:atMs];
+  [[CallstackPerformanceAnalytics shared] mark:name atMs:atMs];
 }
 
 - (BOOL)measure:(NSString *)name
       startMark:(NSString *)startMark
         endMark:(NSString * _Nullable)endMark
 {
-  return [[MargeloAnalyticsNative shared] measure:name startMark:startMark endMark:endMark];
+  return [[CallstackPerformanceAnalytics shared] measure:name startMark:startMark endMark:endMark];
 }
 
 - (void)recordEntryWithName:(NSString *)name
@@ -171,7 +171,7 @@
                     metrics:(NSDictionary<NSString *, NSNumber *> *)metrics
                  dimensions:(NSDictionary<NSString *, NSString *> *)dimensions
 {
-  [[MargeloAnalyticsNative shared] recordEntryWithName:name
+  [[CallstackPerformanceAnalytics shared] recordEntryWithName:name
                                              entryType:entryType
                                            startTimeMs:startTimeMs
                                             durationMs:durationMs
@@ -179,27 +179,27 @@
                                             dimensions:dimensions];
 }
 
-- (void)setRuntimeMetricsProvider:(id<MargeloAnalyticsNativeRuntimeMetricsProvider> _Nullable)provider
+- (void)setRuntimeMetricsProvider:(id<CallstackPerformanceAnalyticsRuntimeMetricsProvider> _Nullable)provider
 {
   if (provider == nil) {
     self.runtimeProviderAdapter = nil;
-    [[MargeloAnalyticsNative shared] setRuntimeMetricsProvider:nil];
+    [[CallstackPerformanceAnalytics shared] setRuntimeMetricsProvider:nil];
     return;
   }
 
   self.runtimeProviderAdapter =
       [[MargeloAnalyticsRuntimeMetricsProviderAdapter alloc] initWithProvider:provider];
-  [[MargeloAnalyticsNative shared] setRuntimeMetricsProvider:self.runtimeProviderAdapter];
+  [[CallstackPerformanceAnalytics shared] setRuntimeMetricsProvider:self.runtimeProviderAdapter];
 }
 
 - (void)startAutomaticLifecycleTracking
 {
-  [[MargeloAnalyticsNative shared] startAutomaticLifecycleTracking];
+  [[CallstackPerformanceAnalytics shared] startAutomaticLifecycleTracking];
 }
 
 - (void)stopAutomaticLifecycleTracking
 {
-  [[MargeloAnalyticsNative shared] stopAutomaticLifecycleTracking];
+  [[CallstackPerformanceAnalytics shared] stopAutomaticLifecycleTracking];
 }
 
 @end

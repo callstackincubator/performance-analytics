@@ -1,10 +1,10 @@
 {
-  "name": "@margelo/analytics-sdk-android-native",
+  "name": "@callstack/performance-analytics-android-native",
   "version": "0.1.0",
   "private": true,
-  "description": "Native Android SDK package sources for Margelo Analytics",
+  "description": "Native Android SDK package sources for Callstack Performance Analytics",
   "scripts": {
-    "publish:mavenLocal": "cd ../../apps/example-react-native/android && ./gradlew :analytics-sdk-core-cpp-local:publishToMavenLocal :analytics-sdk-android-local:publishToMavenLocal",
-    "assemble": "cd ../../apps/example-react-native/android && ./gradlew :analytics-sdk-android-local:assemble"
+    "publish:mavenLocal": "cd ../../apps/example-react-native/android && ./gradlew :performance-analytics-core-cpp:publishToMavenLocal :performance-analytics-android:publishToMavenLocal",
+    "assemble": "cd ../../apps/example-react-native/android && ./gradlew :performance-analytics-android:assemble"
   }
 }

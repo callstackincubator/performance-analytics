@@ -14,10 +14,10 @@ import com.facebook.react.common.annotations.FrameworkAPI
 import com.facebook.react.common.annotations.UnstableReactNativeAPI
 import com.facebook.react.turbomodule.core.CallInvokerHolderImpl
 import com.facebook.react.uimanager.UIManagerHelper
-import com.margelo.analytics.nativecore.AnalyticsNativeConfig
-import com.margelo.analytics.nativecore.AnalyticsLogger
-import com.margelo.analytics.nativecore.AnalyticsNativeSdk
-import com.margelo.analytics.nativecore.DebugPayloadFile
+import com.callstack.performanceanalytics.AnalyticsNativeConfig
+import com.callstack.performanceanalytics.AnalyticsLogger
+import com.callstack.performanceanalytics.AnalyticsNativeSdk
+import com.callstack.performanceanalytics.DebugPayloadFile
 
 @DoNotStrip
 @Keep

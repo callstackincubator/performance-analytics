@@ -1,9 +1,9 @@
 #import <Foundation/Foundation.h>
-#import <MargeloAnalyticsNative/MargeloAnalyticsNativeObjC.h>
+#import <CallstackPerformanceAnalytics/CallstackPerformanceAnalyticsObjC.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface RNRuntimeMetricsProvider : NSObject <MargeloAnalyticsNativeRuntimeMetricsProvider>
+@interface RNRuntimeMetricsProvider : NSObject <CallstackPerformanceAnalyticsRuntimeMetricsProvider>
 
 + (instancetype)shared;
 

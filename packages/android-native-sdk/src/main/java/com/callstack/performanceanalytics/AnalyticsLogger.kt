@@ -1,4 +1,4 @@
-package com.margelo.analytics.nativecore
+package com.callstack.performanceanalytics
 
 object AnalyticsLogger {
   private const val LEVEL_DEBUG = 0

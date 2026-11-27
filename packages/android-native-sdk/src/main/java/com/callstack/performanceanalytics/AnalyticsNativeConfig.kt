@@ -1,4 +1,4 @@
-package com.margelo.analytics.nativecore
+package com.callstack.performanceanalytics
 
 data class AnalyticsNativeConfig(
   val host: String,

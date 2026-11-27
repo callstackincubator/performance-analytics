@@ -1883,6 +1883,126 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@callstack/performance-analytics-android-native@workspace:packages/android-native-sdk":
+  version: 0.0.0-use.local
+  resolution: "@callstack/performance-analytics-android-native@workspace:packages/android-native-sdk"
+  languageName: unknown
+  linkType: soft
+
+"@callstack/performance-analytics-core-cpp@workspace:packages/core-cpp":
+  version: 0.0.0-use.local
+  resolution: "@callstack/performance-analytics-core-cpp@workspace:packages/core-cpp"
+  languageName: unknown
+  linkType: soft
+
+"@callstack/performance-analytics-example-expo@workspace:apps/example-expo":
+  version: 0.0.0-use.local
+  resolution: "@callstack/performance-analytics-example-expo@workspace:apps/example-expo"
+  dependencies:
+    "@babel/core": "npm:^7.29.7"
+    "@callstack/performance-analytics": "workspace:*"
+    "@expo/vector-icons": "npm:^15.0.2"
+    "@react-native/metro-config": "npm:0.88.1"
+    "@react-navigation/native": "npm:^7.1.8"
+    "@types/react": "npm:^19.3.0"
+    expo: "npm:~58.0.23"
+    expo-constants: "npm:~58.0.15"
+    expo-dev-client: "npm:~58.0.18"
+    expo-font: "npm:~58.0.11"
+    expo-linking: "npm:~58.0.16"
+    expo-router: "npm:~58.0.30"
+    expo-splash-screen: "npm:~58.0.13"
+    expo-status-bar: "npm:~58.0.4"
+    expo-web-browser: "npm:~58.0.7"
+    react: "npm:19.3.0"
+    react-dom: "npm:19.3.0"
+    react-native: "npm:0.88.1"
+    react-native-builder-bob: "npm:^0.40.18"
+    react-native-gesture-handler: "npm:~3.3.0"
+    react-native-monorepo-config: "npm:^0.3.3"
+    react-native-reanimated: "npm:4.7.1"
+    react-native-safe-area-context: "npm:~5.11.1"
+    react-native-screens: "npm:~4.30.1"
+    react-native-web: "npm:~0.21.4"
+    react-native-worklets: "npm:0.13.0"
+    react-test-renderer: "npm:19.3.0"
+    typescript: "npm:^6.0.3"
+  languageName: unknown
+  linkType: soft
+
+"@callstack/performance-analytics-example@workspace:apps/example-react-native":
+  version: 0.0.0-use.local
+  resolution: "@callstack/performance-analytics-example@workspace:apps/example-react-native"
+  dependencies:
+    "@babel/core": "npm:^7.25.2"
+    "@babel/preset-env": "npm:^7.25.3"
+    "@babel/runtime": "npm:^7.25.0"
+    "@callstack/performance-analytics": "workspace:*"
+    "@react-native-community/cli": "npm:20.2.0"
+    "@react-native-community/cli-platform-android": "npm:20.2.0"
+    "@react-native-community/cli-platform-ios": "npm:20.2.0"
+    "@react-native/babel-preset": "npm:0.88.1"
+    "@react-native/jest-preset": "npm:0.88.1"
+    "@react-native/metro-config": "npm:0.88.1"
+    "@react-native/typescript-config": "npm:0.88.1"
+    "@react-navigation/native": "npm:^7.1.18"
+    "@react-navigation/native-stack": "npm:^7.4.10"
+    "@types/react": "npm:^19.2.0"
+    react: "npm:19.3.0"
+    react-native: "npm:0.88.1"
+    react-native-builder-bob: "npm:^0.40.18"
+    react-native-monorepo-config: "npm:^0.3.3"
+    react-native-nitro-modules: "npm:^0.37.2"
+    react-native-safe-area-context: "npm:^5.11.1"
+    react-native-screens: "npm:^4.30.1"
+    react-native-superconfig: "patch:react-native-superconfig@npm%3A0.10.0#~/.yarn/patches/react-native-superconfig-npm-0.10.0-dbbf379388.patch"
+    strict-uri-encode: "npm:^2.0.0"
+  languageName: unknown
+  linkType: soft
+
+"@callstack/performance-analytics-ios-native@workspace:packages/ios-native-sdk":
+  version: 0.0.0-use.local
+  resolution: "@callstack/performance-analytics-ios-native@workspace:packages/ios-native-sdk"
+  languageName: unknown
+  linkType: soft
+
+"@callstack/performance-analytics-monorepo@workspace:.":
+  version: 0.0.0-use.local
+  resolution: "@callstack/performance-analytics-monorepo@workspace:."
+  dependencies:
+    "@eslint/compat": "npm:^1.3.2"
+    "@eslint/eslintrc": "npm:^3.3.1"
+    "@eslint/js": "npm:^9.35.0"
+    "@react-native/babel-preset": "npm:0.88.1"
+    "@react-native/eslint-config": "npm:0.88.1"
+    "@release-it/conventional-changelog": "npm:^10.0.1"
+    "@types/react": "npm:^19.2.0"
+    del-cli: "npm:^6.0.0"
+    eslint: "npm:^9.35.0"
+    eslint-config-prettier: "npm:^10.1.8"
+    eslint-plugin-prettier: "npm:^5.5.4"
+    prettier: "npm:^2.8.8"
+    react: "npm:19.3.0"
+    react-native: "npm:0.88.1"
+    react-native-builder-bob: "npm:^0.40.18"
+    release-it: "npm:^19.0.4"
+    turbo: "npm:^2.5.6"
+    typescript: "npm:^6.0.3"
+  languageName: unknown
+  linkType: soft
+
+"@callstack/performance-analytics@workspace:*, @callstack/performance-analytics@workspace:packages/react-native-sdk":
+  version: 0.0.0-use.local
+  resolution: "@callstack/performance-analytics@workspace:packages/react-native-sdk"
+  dependencies:
+    react-native-builder-bob: "npm:^0.40.18"
+    typescript: "npm:^5.9.3"
+  peerDependencies:
+    react: "*"
+    react-native: ">=0.87.0"
+  languageName: unknown
+  linkType: soft
+
 "@conventional-changelog/git-client@npm:^2.5.1":
   version: 2.5.1
   resolution: "@conventional-changelog/git-client@npm:2.5.1"
@@ -3071,24 +3191,6 @@ __metadata:
   checksum: 10c0/4b30ec8cd56c5fd9a661f088230af01e0c1a3888d11ffb6b47639700f71225be21d1f7e168048d6d4f9449207b978a235c07c8f15c07705685d16dc06280e9d9
   languageName: node
   linkType: hard
-
-"@margelo/analytics-sdk-android-native@workspace:packages/android-native-sdk":
-  version: 0.0.0-use.local
-  resolution: "@margelo/analytics-sdk-android-native@workspace:packages/android-native-sdk"
-  languageName: unknown
-  linkType: soft
-
-"@margelo/analytics-sdk-core-cpp@workspace:packages/core-cpp":
-  version: 0.0.0-use.local
-  resolution: "@margelo/analytics-sdk-core-cpp@workspace:packages/core-cpp"
-  languageName: unknown
-  linkType: soft
-
-"@margelo/analytics-sdk-ios-native@workspace:packages/ios-native-sdk":
-  version: 0.0.0-use.local
-  resolution: "@margelo/analytics-sdk-ios-native@workspace:packages/ios-native-sdk"
-  languageName: unknown
-  linkType: soft
 
 "@nicolo-ribaudo/eslint-scope-5-internals@npm:5.1.1-v1":
   version: 5.1.1-v1
@@ -9813,108 +9915,6 @@ __metadata:
   checksum: 10c0/b0e6e599780ce6bab49cc413eba822f7d1f0dfebd1c103eaa3785c59e43e22c59018323cf9e1708f0ef5329e94a745d163fcbb6bff8e4c6742f9be9e86f3500c
   languageName: node
   linkType: hard
-
-"margelo-analytics-monorepo@workspace:.":
-  version: 0.0.0-use.local
-  resolution: "margelo-analytics-monorepo@workspace:."
-  dependencies:
-    "@eslint/compat": "npm:^1.3.2"
-    "@eslint/eslintrc": "npm:^3.3.1"
-    "@eslint/js": "npm:^9.35.0"
-    "@react-native/babel-preset": "npm:0.88.1"
-    "@react-native/eslint-config": "npm:0.88.1"
-    "@release-it/conventional-changelog": "npm:^10.0.1"
-    "@types/react": "npm:^19.2.0"
-    del-cli: "npm:^6.0.0"
-    eslint: "npm:^9.35.0"
-    eslint-config-prettier: "npm:^10.1.8"
-    eslint-plugin-prettier: "npm:^5.5.4"
-    prettier: "npm:^2.8.8"
-    react: "npm:19.3.0"
-    react-native: "npm:0.88.1"
-    react-native-builder-bob: "npm:^0.40.18"
-    release-it: "npm:^19.0.4"
-    turbo: "npm:^2.5.6"
-    typescript: "npm:^6.0.3"
-  languageName: unknown
-  linkType: soft
-
-"margelo-analytics-sdk-example-expo@workspace:apps/example-expo":
-  version: 0.0.0-use.local
-  resolution: "margelo-analytics-sdk-example-expo@workspace:apps/example-expo"
-  dependencies:
-    "@babel/core": "npm:^7.29.7"
-    "@expo/vector-icons": "npm:^15.0.2"
-    "@react-native/metro-config": "npm:0.88.1"
-    "@react-navigation/native": "npm:^7.1.8"
-    "@types/react": "npm:^19.3.0"
-    expo: "npm:~58.0.23"
-    expo-constants: "npm:~58.0.15"
-    expo-dev-client: "npm:~58.0.18"
-    expo-font: "npm:~58.0.11"
-    expo-linking: "npm:~58.0.16"
-    expo-router: "npm:~58.0.30"
-    expo-splash-screen: "npm:~58.0.13"
-    expo-status-bar: "npm:~58.0.4"
-    expo-web-browser: "npm:~58.0.7"
-    margelo-analytics-sdk: "workspace:*"
-    react: "npm:19.3.0"
-    react-dom: "npm:19.3.0"
-    react-native: "npm:0.88.1"
-    react-native-builder-bob: "npm:^0.40.18"
-    react-native-gesture-handler: "npm:~3.3.0"
-    react-native-monorepo-config: "npm:^0.3.3"
-    react-native-reanimated: "npm:4.7.1"
-    react-native-safe-area-context: "npm:~5.11.1"
-    react-native-screens: "npm:~4.30.1"
-    react-native-web: "npm:~0.21.4"
-    react-native-worklets: "npm:0.13.0"
-    react-test-renderer: "npm:19.3.0"
-    typescript: "npm:^6.0.3"
-  languageName: unknown
-  linkType: soft
-
-"margelo-analytics-sdk-example@workspace:apps/example-react-native":
-  version: 0.0.0-use.local
-  resolution: "margelo-analytics-sdk-example@workspace:apps/example-react-native"
-  dependencies:
-    "@babel/core": "npm:^7.25.2"
-    "@babel/preset-env": "npm:^7.25.3"
-    "@babel/runtime": "npm:^7.25.0"
-    "@react-native-community/cli": "npm:20.2.0"
-    "@react-native-community/cli-platform-android": "npm:20.2.0"
-    "@react-native-community/cli-platform-ios": "npm:20.2.0"
-    "@react-native/babel-preset": "npm:0.88.1"
-    "@react-native/jest-preset": "npm:0.88.1"
-    "@react-native/metro-config": "npm:0.88.1"
-    "@react-native/typescript-config": "npm:0.88.1"
-    "@react-navigation/native": "npm:^7.1.18"
-    "@react-navigation/native-stack": "npm:^7.4.10"
-    "@types/react": "npm:^19.2.0"
-    margelo-analytics-sdk: "workspace:*"
-    react: "npm:19.3.0"
-    react-native: "npm:0.88.1"
-    react-native-builder-bob: "npm:^0.40.18"
-    react-native-monorepo-config: "npm:^0.3.3"
-    react-native-nitro-modules: "npm:^0.37.2"
-    react-native-safe-area-context: "npm:^5.11.1"
-    react-native-screens: "npm:^4.30.1"
-    react-native-superconfig: "patch:react-native-superconfig@npm%3A0.10.0#~/.yarn/patches/react-native-superconfig-npm-0.10.0-dbbf379388.patch"
-    strict-uri-encode: "npm:^2.0.0"
-  languageName: unknown
-  linkType: soft
-
-"margelo-analytics-sdk@workspace:*, margelo-analytics-sdk@workspace:packages/react-native-sdk":
-  version: 0.0.0-use.local
-  resolution: "margelo-analytics-sdk@workspace:packages/react-native-sdk"
-  dependencies:
-    react-native-builder-bob: "npm:^0.40.18"
-    typescript: "npm:^5.9.3"
-  peerDependencies:
-    react: "*"
-    react-native: ">=0.87.0"
-  languageName: unknown
-  linkType: soft
 
 "math-intrinsics@npm:^1.1.0":
   version: 1.1.0

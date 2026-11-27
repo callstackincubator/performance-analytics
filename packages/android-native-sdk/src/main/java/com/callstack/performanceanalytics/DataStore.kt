@@ -1,4 +1,4 @@
-package com.margelo.analytics.nativecore
+package com.callstack.performanceanalytics
 
 import org.json.JSONArray
 import org.json.JSONObject

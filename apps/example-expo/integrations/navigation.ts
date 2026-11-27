@@ -1,4 +1,4 @@
-import { reactNavigationIntegration } from 'margelo-analytics-sdk';
+import { reactNavigationIntegration } from '@callstack/performance-analytics';
 
 export const navigationIntegration = reactNavigationIntegration({
   logger(message, context) {

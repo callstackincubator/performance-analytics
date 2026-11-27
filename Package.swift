@@ -2,20 +2,20 @@
 import PackageDescription
 
 let package = Package(
-  name: "MargeloAnalyticsNative",
+  name: "CallstackPerformanceAnalytics",
   platforms: [
     .iOS(.v13)
   ],
   products: [
     .library(
-      name: "MargeloAnalyticsNative",
-      targets: ["MargeloAnalyticsNative"]
+      name: "CallstackPerformanceAnalytics",
+      targets: ["CallstackPerformanceAnalytics"]
     )
   ],
   targets: [
     .target(
-      name: "MargeloAnalyticsNative",
-      path: "packages/ios-native-sdk/Sources/MargeloAnalyticsNative",
+      name: "CallstackPerformanceAnalytics",
+      path: "packages/ios-native-sdk/Sources/CallstackPerformanceAnalytics",
       linkerSettings: [
         .linkedLibrary("z")
       ]

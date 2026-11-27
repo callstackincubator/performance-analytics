@@ -29,7 +29,7 @@ apply plugin: "com.android.library"
 apply plugin: "maven-publish"
 apply plugin: "signing"
 
-group = "com.margelo.analytics"
+group = "com.callstack"
 version = (project.findProperty("MARGELO_ANALYTICS_VERSION") ?: "0.1.0").toString()
 
 def nativeArchitectures() {
@@ -38,7 +38,7 @@ def nativeArchitectures() {
 }
 
 android {
-  namespace "com.margelo.analytics.corecpp"
+  namespace "com.callstack.performanceanalytics.corecpp"
 
   compileSdkVersion getExtOrDefault("compileSdkVersion")
 
@@ -66,7 +66,7 @@ android {
   }
 
   prefab {
-    margeloanalyticscore {
+    callstackperformanceanalyticscore {
       headers "logging"
     }
   }
@@ -93,13 +93,13 @@ afterEvaluate {
     publications {
       release(MavenPublication) {
         from components.release
-        groupId = "com.margelo.analytics"
-        artifactId = "analytics-sdk-core-cpp"
+        groupId = "com.callstack"
+        artifactId = "performance-analytics-core-cpp"
         version = project.version
 
         pom {
-          name = "Margelo Analytics Core C++"
-          description = "Shared C++ core (Prefab) for Margelo Analytics SDK packages"
+          name = "Callstack Performance Analytics Core C++"
+          description = "Shared C++ core (Prefab) for Callstack Performance Analytics SDK packages"
           url = "https://github.com/margelo/perfkit-sdk"
 
           licenses {

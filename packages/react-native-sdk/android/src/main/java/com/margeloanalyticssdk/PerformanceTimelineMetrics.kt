@@ -2,8 +2,8 @@ package com.margeloanalyticssdk
 
 import androidx.annotation.Keep
 import com.facebook.proguard.annotations.DoNotStrip
-import com.margelo.analytics.nativecore.AnalyticsLogger
-import com.margelo.analytics.nativecore.MetricSample
+import com.callstack.performanceanalytics.AnalyticsLogger
+import com.callstack.performanceanalytics.MetricSample
 
 @DoNotStrip
 @Keep

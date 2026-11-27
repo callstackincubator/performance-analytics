@@ -1,5 +1,8 @@
+// WorkManager persists AnalyticsUploadWorker by its fully qualified class name.
 package com.margelo.analytics.nativecore
 
+import com.callstack.performanceanalytics.AnalyticsLogger
+import com.callstack.performanceanalytics.DataStore
 import android.content.Context
 import androidx.work.Constraints
 import androidx.work.BackoffPolicy

@@ -2,8 +2,8 @@
 
 #include <exception>
 
-#if __has_include(<MargeloAnalyticsNative/MargeloAnalyticsNativeObjC.h>)
-#import <MargeloAnalyticsNative/MargeloAnalyticsNativeObjC.h>
+#if __has_include(<CallstackPerformanceAnalytics/CallstackPerformanceAnalyticsObjC.h>)
+#import <CallstackPerformanceAnalytics/CallstackPerformanceAnalyticsObjC.h>
 #import "RNRuntimeMetricsProvider.h"
 #define HAS_ANALYTICS_NATIVE 1
 #else
@@ -245,7 +245,7 @@ NSDictionary<NSString *, NSNumber *> *MargeloAnalyticsGetStartupTiming(void) {
                                     [module handleReactNativeStartupSignal];
                                     if (module && module->_autoInjectFCP) {
                                       UIView *root = notification.object;
-                                      [[MargeloAnalyticsNativeObjC shared] observeFirstContentfulPaintInView:root
+                                      [[CallstackPerformanceAnalyticsObjC shared] observeFirstContentfulPaintInView:root
                                                                                                      source:@"auto-rn"];
                                     }
                                   }];
@@ -268,7 +268,7 @@ NSDictionary<NSString *, NSNumber *> *MargeloAnalyticsGetStartupTiming(void) {
 - (void)handleReactNativeStartupSignal
 {
 #if HAS_ANALYTICS_NATIVE
-  [[MargeloAnalyticsNativeObjC shared] attemptRecordStartupTimingIfNeeded];
+  [[CallstackPerformanceAnalyticsObjC shared] attemptRecordStartupTimingIfNeeded];
 #endif
 }
 
@@ -295,7 +295,7 @@ enableTouchTracking:(BOOL)enableTouchTracking
   } else {
     dispatch_async(dispatch_get_main_queue(), configureObserver);
   }
-  MargeloAnalyticsNativeObjC* nativeSdk = [MargeloAnalyticsNativeObjC shared];
+  CallstackPerformanceAnalyticsObjC* nativeSdk = [CallstackPerformanceAnalyticsObjC shared];
   RNRuntimeMetricsProvider* metricsProvider = [RNRuntimeMetricsProvider shared];
   NSURL* hostUrl = [NSURL URLWithString:host];
   [nativeSdk setRuntimeMetricsProvider:metricsProvider];
@@ -312,7 +312,7 @@ enableTouchTracking:(BOOL)enableTouchTracking
 - (NSDictionary *)getStartupMarks
 {
 #if HAS_ANALYTICS_NATIVE
-  return [MargeloAnalyticsNativeObjC shared].startupMarks;
+  return [CallstackPerformanceAnalyticsObjC shared].startupMarks;
 #else
   return @{};
 #endif
@@ -321,21 +321,21 @@ enableTouchTracking:(BOOL)enableTouchTracking
 - (void)markFrameScope:(NSString *)screen phase:(NSString *)phase from:(NSString *)from transition:(NSString *)transition
 {
 #if HAS_ANALYTICS_NATIVE
-  [[MargeloAnalyticsNativeObjC shared] markFrameScope:screen phase:phase from:from transition:transition];
+  [[CallstackPerformanceAnalyticsObjC shared] markFrameScope:screen phase:phase from:from transition:transition];
 #endif
 }
 
 - (void)finishFrameTransition:(NSString *)transition outcome:(NSString *)outcome
 {
 #if HAS_ANALYTICS_NATIVE
-  [[MargeloAnalyticsNativeObjC shared] finishFrameTransition:transition outcome:outcome];
+  [[CallstackPerformanceAnalyticsObjC shared] finishFrameTransition:transition outcome:outcome];
 #endif
 }
 
 - (void)flushNow
 {
 #if HAS_ANALYTICS_NATIVE
-  [[MargeloAnalyticsNativeObjC shared] flushNow];
+  [[CallstackPerformanceAnalyticsObjC shared] flushNow];
 #endif
 }
 
@@ -344,7 +344,7 @@ enableTouchTracking:(BOOL)enableTouchTracking
 {
   (void)reject;
 #if HAS_ANALYTICS_NATIVE
-  [[MargeloAnalyticsNativeObjC shared]
+  [[CallstackPerformanceAnalyticsObjC shared]
       readStoredPayloadFilesForDebugWithCompletion:^(NSDictionary<NSString *, NSArray<NSDictionary<NSString *, NSString *> *> *> *files) {
         resolve(files);
       }];

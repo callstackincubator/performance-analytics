@@ -1,1 +1,2 @@
--keep class com.margelo.analytics.nativecore.** { *; }
+-keep class com.callstack.performanceanalytics.** { *; }
+-keep class com.margelo.analytics.nativecore.AnalyticsUploadWorker { *; }

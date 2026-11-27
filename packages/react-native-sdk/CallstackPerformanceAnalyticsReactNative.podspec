@@ -9,11 +9,11 @@ analytics_sdk_config = react_native_pods_available ? margelo_analytics_find_conf
 version_flags = "-DMARGELO_ANALYTICS_SDK_REACT_NATIVE_MINOR_VERSION=#{analytics_sdk_config[:react_native_minor_version]}"
 
 Pod::Spec.new do |s|
-  s.name         = "MargeloAnalyticsSdk"
+  s.name         = "CallstackPerformanceAnalyticsReactNative"
   s.version      = package["version"]
   s.summary      = package["description"]
   s.homepage     = package["homepage"]
-  s.license      = { :type => package["license"], :file => "../../LICENSE" }
+  s.license      = { :type => package["license"], :file => "LICENSE" }
   s.authors      = package["author"]
 
   s.platforms    = { :ios => ios_min_version }
@@ -49,6 +49,6 @@ Pod::Spec.new do |s|
     "OTHER_CFLAGS" => "$(inherited) #{version_flags}"
   }
 
-  s.dependency "MargeloAnalyticsNative", s.version.to_s
+  s.dependency "CallstackPerformanceAnalytics", s.version.to_s
   install_modules_dependencies(s) if react_native_pods_available
 end

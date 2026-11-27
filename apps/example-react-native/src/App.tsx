@@ -14,7 +14,7 @@ import {
   MeasurementView,
   type DebugStoredPayloadFiles,
   type FirstDrawnFinishedEvent,
-} from 'margelo-analytics-sdk';
+} from '@callstack/performance-analytics';
 
 type RootStackParamList = {
   Home: undefined;
@@ -157,7 +157,7 @@ function HomeScreen({ navigation }: HomeScreenProps) {
         console.log('[HannoDebug] onLayout root!');
       }}
     >
-      <Text style={styles.title}>Margelo Analytics SDK</Text>
+      <Text style={styles.title}>Callstack Performance Analytics SDK</Text>
       <MeasurementView onFirstDrawnFinished={recordHomeLCP} />
       <Text style={styles.body}>Navigation Playground</Text>
       <Button

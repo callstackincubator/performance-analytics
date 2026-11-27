@@ -1,4 +1,4 @@
-import { PerformanceAnalytics } from 'margelo-analytics-sdk';
+import { PerformanceAnalytics } from '@callstack/performance-analytics';
 import { enableScreens } from 'react-native-screens';
 import Config from 'react-native-superconfig';
 

@@ -6,7 +6,7 @@ import com.facebook.react.uimanager.SimpleViewManager
 import com.facebook.react.uimanager.ThemedReactContext
 import com.facebook.react.uimanager.UIManagerHelper
 import com.facebook.react.uimanager.events.Event
-import com.margelo.analytics.nativecore.MeasurementView
+import com.callstack.performanceanalytics.MeasurementView
 
 @ReactModule(name = MeasurementViewManager.NAME)
 class MeasurementViewManager : SimpleViewManager<MeasurementView>() {

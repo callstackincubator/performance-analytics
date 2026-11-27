@@ -1,10 +1,10 @@
 {
-  "name": "@margelo/analytics-sdk-ios-native",
+  "name": "@callstack/performance-analytics-ios-native",
   "version": "0.1.0",
   "private": true,
-  "description": "Native iOS SDK package sources for Margelo Analytics",
+  "description": "Native iOS SDK package sources for Callstack Performance Analytics",
   "scripts": {
-    "build:spm": "cd ../.. && xcodebuild -scheme MargeloAnalyticsNative -destination 'generic/platform=iOS Simulator' build",
-    "lint:pod": "pod lib lint MargeloAnalyticsNative.podspec --allow-warnings"
+    "build:spm": "cd ../.. && xcodebuild -scheme CallstackPerformanceAnalytics -destination 'generic/platform=iOS Simulator' build",
+    "lint:pod": "pod lib lint CallstackPerformanceAnalytics.podspec --allow-warnings"
   }
 }

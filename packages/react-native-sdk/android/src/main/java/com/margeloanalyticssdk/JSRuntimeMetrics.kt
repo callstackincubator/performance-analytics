@@ -2,7 +2,7 @@ package com.margeloanalyticssdk
 
 import androidx.annotation.Keep
 import com.facebook.proguard.annotations.DoNotStrip
-import com.margelo.analytics.nativecore.AnalyticsLogger
+import com.callstack.performanceanalytics.AnalyticsLogger
 import java.util.concurrent.Executor
 
 @DoNotStrip

@@ -5,9 +5,9 @@ package = JSON.parse(
 )
 
 Pod::Spec.new do |s|
-  s.name         = "MargeloAnalyticsNative"
+  s.name         = "CallstackPerformanceAnalytics"
   s.version      = package["version"]
-  s.summary      = "Native iOS SDK for Margelo mobile performance analytics"
+  s.summary      = "Native iOS SDK for Callstack Performance Analytics"
   s.homepage     = package["homepage"]
   s.license      = { :type => package["license"], :file => "../../LICENSE" }
   s.authors      = package["author"]
@@ -20,12 +20,12 @@ Pod::Spec.new do |s|
   }
 
   s.source_files = [
-    "Sources/MargeloAnalyticsNative/**/*.swift",
+    "Sources/CallstackPerformanceAnalytics/**/*.swift",
     "ObjC/**/*.{h,m,mm}"
   ]
 
   s.public_header_files = [
-    "ObjC/MargeloAnalyticsNativeObjC.h",
+    "ObjC/CallstackPerformanceAnalyticsObjC.h",
     "ObjC/MargeloMeasurementViewObjC.h"
   ]
 
