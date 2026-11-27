@@ -324,3 +324,30 @@ export function renderBuild(r: ResolvedBuild, platform: Platform): string {
   for (const [k, v] of Object.entries(r.added)) lines.push(`    ${k}=${v}`);
   return lines.join('\n');
 }
+
+/** `expo run:ios` on a phone builds and installs, then stays attached to stream the device's logs until it is stopped. */
+export const EXPO_ATTACHED = /Logs for your project will appear below/;
+export const isExpoRunIos = (argv: readonly string[]): boolean => argv.includes('expo') && argv.includes('run:ios');
+
+/**
+ * Runs the build command; for `expo run:ios` it ends the process once the build is done and the app installed (the log-streaming
+ * line appears), as success. Everything else runs as before. Resolves with the exit status.
+ */
+export async function runBuildCommand(argv: readonly string[], opts: { cwd: string; env: NodeJS.ProcessEnv }): Promise<{ status: number | null; error?: Error }> {
+  const { spawn } = await import('node:child_process');
+  const watch = isExpoRunIos(argv);
+  return new Promise((resolve) => {
+    const child = spawn(argv[0], argv.slice(1), { cwd: opts.cwd, env: opts.env, stdio: ['inherit', watch ? 'pipe' : 'inherit', 'inherit'] });
+    let attached = false;
+    child.stdout?.on('data', (b: Buffer) => {
+      process.stdout.write(b);
+      if (!attached && EXPO_ATTACHED.test(b.toString())) {
+        attached = true;
+        console.log('\nperfkit-cli build: the app is built and installed; stopping expo run:ios (it would only stream device logs).');
+        child.kill('SIGINT');
+      }
+    });
+    child.on('error', (error) => resolve({ status: null, error }));
+    child.on('exit', (code) => resolve({ status: attached ? 0 : code }));
+  });
+}

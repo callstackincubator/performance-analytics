@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { parseBuildArgs, parseMocksArgs } from './args.ts';
 import { adbSerials, androidTargetAbi } from './target.ts';
 import { agentDeviceStateDir, projectRoot, useOwnAgentDeviceState } from './project.ts';
-import { androidTargetProblem, loadPerfConfig, renderBuild, resetMetroCache, resolveBuild, snapshotPodfileLock } from './build.ts';
+import { androidTargetProblem, loadPerfConfig, runBuildCommand, renderBuild, resetMetroCache, resolveBuild, snapshotPodfileLock } from './build.ts';
 
 const [cmd, ...rest] = process.argv.slice(2);
 // perfkit-cli runs get their own agent-device daemon/sessions instead of the shared ~/.agent-device
@@ -469,7 +469,7 @@ if (cmd === 'build') {
   }
   const r = resolved.shell
     ? spawnSync(resolved.shell, { stdio: 'inherit', env: resolved.env, cwd: resolved.cwd, shell: true })
-    : spawnSync(resolved.argv[0], resolved.argv.slice(1), { stdio: 'inherit', env: resolved.env, cwd: resolved.cwd });
+    : await runBuildCommand(resolved.argv, { cwd: resolved.cwd, env: resolved.env });
   resetMetroCache();
   if (r.error) {
     console.error(`perfkit-cli build: could not run '${resolved.argv[0]}': ${r.error.message}`);
