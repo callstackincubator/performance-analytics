@@ -21,7 +21,12 @@ export const BUILD_ENV = {
  */
 export const metroCacheDir = (): string => join(tmpdir(), 'metro-cache');
 export function resetMetroCache(dir: string = metroCacheDir()): void {
-  rmSync(dir, { recursive: true, force: true });
+  // Metro may still be writing into it as the build ends (ENOTEMPTY): retry, and never fail a build over a disposable cache
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  } catch {
+    /* the next reset or build overwrites it */
+  }
 }
 
 export type Platform = 'ios' | 'android';
