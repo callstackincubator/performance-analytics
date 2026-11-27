@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { startMetrics, type Starters } from './session.ts';
+import { deviceStarters, startMetrics, type Starters } from './session.ts';
 import type { Monitor, MetricsTarget } from './types.ts';
 
 const MB = 1024 * 1024;
@@ -16,7 +16,8 @@ function fake(hooks: Hooks, overrides: Partial<Starters> = {}): Starters {
   };
 }
 const sim: MetricsTarget = { platform: 'ios', kind: 'simulator', id: 'U' };
-const phone: MetricsTarget = { platform: 'ios', kind: 'device', id: 'P' };
+const phone: MetricsTarget = { platform: 'android', kind: 'device', id: 'P' };
+const iphone: MetricsTarget = { platform: 'ios', kind: 'device', id: 'P' };
 
 test('mark is synchronous and window reduces samples that already arrived', async () => {
   const hooks: Hooks = { stops: 0 };
@@ -85,7 +86,7 @@ test('fps is only collected on a physical device and late revisions replace thei
   const hooks: Hooks = { stops: 0 };
   const s = await startMetrics({ target: phone, appId: 'a.b', starters: fake(hooks), lateMs: 50 });
   assert.equal(s.fpsAvailable, true);
-  assert.deepEqual(s.sources, ['proc', 'instruments']);
+  assert.deepEqual(s.sources, ['proc', 'perfetto']);
   const now = performance.now() / 1000;
   hooks.cpu!({ deviceUs: 0, cpuTimeUs: 0, memoryBytes: MB });
   hooks.fps!({ fps: 10, interval: 1, recordedAt: now + 1 });
@@ -95,10 +96,19 @@ test('fps is only collected on a physical device and late revisions replace thei
   await s.stop();
 });
 
+test('iOS has no fps collector, even on a physical iPhone (jank comes from the lab stream)', async () => {
+  const hooks: Hooks = { stops: 0 };
+  const s = await startMetrics({ target: iphone, appId: 'a.b', starters: fake(hooks), lateMs: 50 });
+  assert.equal(s.fpsAvailable, false);
+  assert.deepEqual(s.sources, ['proc']);
+  await s.stop();
+  await assert.rejects(deviceStarters.fps(iphone, new AbortController().signal, () => {}), /no FPS collector/);
+});
+
 test('a start failure stops what started and explains the fix', async () => {
   const hooks: Hooks = { stops: 0 };
   const starters = fake(hooks, { fps: async () => { throw new Error('no helper'); } });
-  await assert.rejects(startMetrics({ target: phone, appId: 'a.b', starters }), /could not start the metrics collectors: no helper.*Instruments FPS/);
+  await assert.rejects(startMetrics({ target: phone, appId: 'a.b', starters }), /could not start the metrics collectors: no helper.*adb devices/);
   assert.equal(hooks.stops, 1);
 });
 

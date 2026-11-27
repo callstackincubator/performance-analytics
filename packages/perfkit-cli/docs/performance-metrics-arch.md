@@ -13,7 +13,7 @@ flowchart LR
   session --> acpu[Android CPU/RAM<br/>mobile-dev-cpu over adb]
   session --> icpu[iOS CPU/RAM<br/>perfkit lab sink]
   session --> afps[Android FPS<br/>mobile-dev-fps / Perfetto]
-  session --> ifps[iOS FPS<br/>mobile-dev-ios-fps / device counter service]
+  session --> ijank[iOS jank / hitch<br/>perfkit lab sink, app.frames events]
   session --> quiet[Frame-quiet wait<br/>dumpsys gfxinfo, Android]
   reduce --> agg[metrics.ts<br/>p50/p95 + budgets]
   agg --> report[report JSON / HTML]
@@ -106,14 +106,17 @@ flowchart LR
 - During a measured window the app holds its uploads (a control channel: the CLI says `open`/`close`), so no network I/O lands inside it.
 - There is no debugserver, no attach, and no SIGPROF/Hermes workaround; no debugger or `get-task-allow` build is needed.
 
-### FPS (physical devices only)
+### FPS (Android physical devices only)
 
 | Platform | Source | Bucket | Notes |
 |---|---|---|---|
 | Android 12+ | `mobile-dev-fps` helper streaming Perfetto `android.surfaceflinger.frametimeline` | 1 s | Counts presented **DisplayFrames** (present types 1–3), not per-layer SurfaceFrames. A bucket is published about 2 s late (the measure loop reads windows after the last iteration, so this costs no test time) so that delayed present fences can still revise it (same key replaces). |
-| iPhone | `mobile-dev-ios-fps fps <udid>`: the `CoreAnimationFramesPerSecond` counter from the iPhone's Instruments service (`com.apple.instruments.server.services.graphics.opengl`, over DTX; the Instruments app is not launched) | One per reading | A reading more than 2.5 s after the previous one gives `null` for that gap. Values must be between 0 and 1000. |
 
-FPS is **device-wide**, not per app, and the report says so. On simulators and emulators the FPS collector is never started.
+FPS is **device-wide**, not per app, and the report says so. On simulators, emulators and iOS the FPS collector is never started; iOS reports jank instead (below).
+
+### iOS jank and hitch: `lab/frames.ts`
+
+The SDK (iOS 18+, `UIUpdateLink` commit deadlines, `PresentationHitchEstimator`) sums the frames committed in each lab sample tick into one `app.frames` event (`detail`: `frames`, `late`, `hitchMs`, `overrunMs`, `worstOverrunMs`; `start`/`dur` span the tick). `computeFrames` weights each bucket by its overlap with the iteration's `t0..t1` (the same window as CPU/RAM). `jank` = late / frames × 100 (%); `hitch` = lost presentation ms per second of window. Null when the app never sent `app.frames` (iOS < 18, an older SDK); an idle window has `jank` null and `hitch` 0. Budgets: `perf.budget('jank', …)`, `perf.budget('hitch', …)`; both are ceilings.
 
 ### Frame-quiet detection: `quiet.ts`, Android only
 
@@ -137,7 +140,6 @@ FPS is **device-wide**, not per app, and the report says so. On simulators and e
 | Android device | `adb shell -T <fps helper>` | Long-lived Perfetto stream (a device-wide trace) |
 | iOS simulator | `xcrun simctl spawn <id> launchctl list` | Resolve the pid |
 | iPhone | `xcrun devicectl device info apps` + `… processes` | Resolve the pid |
-| iPhone | `mobile-dev-ios-fps fps <udid>` | FPS stream |
 | All | Teardown: `stop\n` to the Android helper, close the lab sink | Stop the collectors |
 
 ### Continuously, for the whole test
@@ -183,7 +185,7 @@ Total: about **1 percentage point** of a ~17% window (≈9 ms of CPU in ≈0.95 
 | 6 s / 15 s | `collectorProcess`, `spawn.ts` | FPS stream watchdog / first-sample timeout |
 | 10 s / 5 s | iOS `vAttach` / first profile | Attach timeout / time until the first sample |
 | 1 s, published ~2 s late | `frame-timeline.ts` | Android FPS bucket and readback delay; hidden by the deferred `window()` read |
-| 2.5 s | `fps/ios.ts` | Maximum gap between iPhone FPS readings that still counts |
+| 100 ms | SDK `LabSink` | Frame bucket (`app.frames`) width = the lab sample interval |
 | SDK ≥ 31 | `fps/android.ts` | Android FPS requires Android 12+ |
 | 1 + 5 | `perf.ts` | Default warmup + measured iterations |
 | 1024² | `reduce.ts` | Bytes per MB |

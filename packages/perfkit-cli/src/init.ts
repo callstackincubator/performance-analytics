@@ -305,7 +305,9 @@ perf.budget('fullDisplay', { p50: 500, p95: 800 }); // ms, from perf.display (iO
 // perf.budget('initialDisplay', { p50: 200, p95: 350 }); // ms, from perf.display (iOS)
 // perf.budget('cpu', { p50: 30, p95: 50 }); // % of one core, measured (100 = one full core)
 // perf.budget('memory', { p50: 250, p95: 300 }); // peak MB, measured
-// perf.budget('fps', { p50: 55 }); // mean display FPS; physical device only (skipped with a warning on simulators)
+// perf.budget('jank', { p50: 2, p95: 10 }); // % of frames that missed their deadline (iOS 18+, from perfkit-sdk lab mode)
+// perf.budget('hitch', { p95: 5 }); // ms of lost presentation time per second (iOS 18+)
+// perf.budget('fps', { p50: 55 }); // mean display FPS; Android physical device only (skipped with a warning elsewhere)
 
 /**
  * Mock the API response for the users list screen.

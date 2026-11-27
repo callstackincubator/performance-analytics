@@ -34,6 +34,7 @@ final class LabSink {
   private var bestClock: [String: Double]?
   private var seq = 0
   private var lastFlushMs = 0.0
+  private var lastFramesMs = 0.0
   private var sampleTimer: DispatchSourceTimer?
   private var holdDeadlineMs: Double?
   private var windowApiUsed = false
@@ -66,6 +67,9 @@ final class LabSink {
     return URLSession(configuration: c)
   }()
 
+  /// Event of the frames committed in one sample interval (`detail`: frames, late, hitchMs, overrunMs, worstOverrunMs).
+  static let framesEvent = "app.frames"
+
   static func nowMs() -> Double { Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) / 1e6 }
 
   var isActive: Bool { q.sync { config != nil } }
@@ -75,6 +79,8 @@ final class LabSink {
       guard self.config == nil else { return }
       self.config = config
       self.lastFlushMs = LabSink.nowMs()
+      self.lastFramesMs = self.lastFlushMs
+      if #available(iOS 18.0, *) { FrameCollector.shared.setLab(enabled: true) }
       let t = DispatchSource.makeTimerSource(queue: self.q)
       t.schedule(deadline: .now(), repeating: .nanoseconds(Int(config.sampleIntervalMs * 1_000_000)), leeway: .milliseconds(1))
       t.setEventHandler { [weak self] in self?.tick() }
@@ -125,6 +131,7 @@ final class LabSink {
     seq += 1
     if samples.count >= maxBufferedSamples { samples.removeFirst(samples.count - maxBufferedSamples + 1) }
     samples.append(sample)
+    recordFrames(now)
 
     if let deadline = holdDeadlineMs {
       if now >= deadline { release() }
@@ -134,6 +141,15 @@ final class LabSink {
       flush(now)
       if !windowApiUsed { sendPing() } // continuous mode: one ping per flush
     }
+  }
+
+  /// Frames committed since the previous tick, as one `app.frames` event spanning that interval (`start`..`tm`, `dur`). iOS 18+ (UIUpdateLink).
+  private func recordFrames(_ now: Double) {
+    let start = lastFramesMs
+    lastFramesMs = now
+    guard #available(iOS 18.0, *), let detail = FrameCollector.shared.drainLab() else { return }
+    if events.count >= maxBufferedEvents { events.removeFirst(events.count - maxBufferedEvents + 1) }
+    events.append(["name": LabSink.framesEvent, "kind": "native", "tm": now, "start": start, "dur": now - start, "detail": detail])
   }
 
   private func release() {

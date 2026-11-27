@@ -43,7 +43,7 @@ export function renderCliSummary(r: PerfReport, opts: SummaryOptions = {}): stri
   }
   for (const m of r.measures) {
     const measured = m.iterations.filter((i) => i.phase === 'measured').length;
-    lines.push('', `  ${bold(yellow(m.name))} ${dim(`${m.iterations.length} iterations, ${measured} measured${r.metricSources?.length ? ` · real: ${r.metricSources.join(', ')}` : ''}${r.fpsAvailable === false ? ' · fps n/a (physical device only)' : ''}`)}`, '');
+    lines.push('', `  ${bold(yellow(m.name))} ${dim(`${m.iterations.length} iterations, ${measured} measured${r.metricSources?.length ? ` · real: ${r.metricSources.join(', ')}` : ''}${r.fpsAvailable === false ? ' · fps n/a (Android physical device only)' : ''}`)}`, '');
     const cm = r.crossRun?.find((c) => c.name === m.name);
     if (cm) {
       const cell = (a: typeof cm.pooled, k: MetricKey, s: 'p50' | 'p95') => (k === 'fps' ? fpsCell(r, a[k][s]) : fmt(a[k][s]));

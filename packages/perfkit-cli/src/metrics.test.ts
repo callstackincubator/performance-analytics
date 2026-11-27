@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { aggregate, breachOp, checkBudgets, percentile, type Metrics } from './metrics.ts';
 
-const m = (o: Partial<Metrics>): Metrics => ({ initialDisplay: 1, fullDisplay: 2, cpu: null, memory: null, fps: null, ...o });
+const m = (o: Partial<Metrics>): Metrics => ({ initialDisplay: 1, fullDisplay: 2, cpu: null, memory: null, fps: null, jank: null, hitch: null, ...o });
 
 test('percentile is nearest rank', () => {
   assert.equal(percentile([1, 2, 3, 4, 5], 50), 3);

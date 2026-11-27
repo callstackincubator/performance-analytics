@@ -8,7 +8,7 @@ import { crossRunFailures, latestPerTitle, mergeRun, renderMarkdown, REPORT_DIR,
 import { renderHtml } from './html.ts';
 import { Scopes } from './scope.ts';
 
-const m = (fullDisplay: number): Metrics => ({ initialDisplay: 1, fullDisplay, cpu: null, memory: null, fps: null });
+const m = (fullDisplay: number): Metrics => ({ initialDisplay: 1, fullDisplay, cpu: null, memory: null, fps: null, jank: null, hitch: null });
 
 /** A one-run report whose measured iterations have these fullDisplay values (plus one warmup that must be ignored). */
 function report(values: number[], startedAt = '2026-01-01T00:00:00.000Z', limit = 100): PerfReport {

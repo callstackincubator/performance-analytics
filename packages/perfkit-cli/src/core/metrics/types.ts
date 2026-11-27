@@ -1,6 +1,7 @@
 import type { Display } from './lab/display.ts';
+import type { Frames } from './lab/frames.ts';
 
-/** Where the metrics come from. FPS is physical-device only. */
+/** Where the metrics come from. FPS (Perfetto) is Android-physical-device only; iOS reports jank instead. */
 export type MetricsTarget = { platform: 'ios' | 'android'; kind: 'simulator' | 'emulator' | 'device'; id: string };
 
 /** A running collector. `closed` resolves with the reason once it ends by itself or after `stop()`. */
@@ -33,6 +34,8 @@ export type Reduced = {
 export type IterationMetrics = Reduced & {
   /** initialDisplay / fullDisplay from the app's events (iOS lab only); absent when none was asked for. */
   display?: Display;
+  /** jank / hitch from the app's `app.frames` events (iOS lab only), same window as cpu/memory. */
+  frames?: Frames;
   /** Why part of the window is missing (collector gap, timeout), if it is. */
   gap?: string;
 };

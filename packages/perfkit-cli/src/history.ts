@@ -14,8 +14,9 @@ export const DEFAULT_HISTORY_KEEP = 10;
  * History schema. Bump it when what an entry's numbers mean changes, so runs recorded before are never compared with new ones.
  * 2: iOS CPU/RAM come from the perfkit-sdk lab sink (phys_footprint, in-process sampling) instead of debugserver (entries without `schema` are 1).
  * 3: initialDisplay/fullDisplay are measured from app events (they were generated before), null where unreported.
+ * 4: new metrics `jank` / `hitch` (iOS, from the lab stream) and no iOS `fps` (Instruments collector removed); aggregates gain two keys.
  */
-export const HISTORY_SCHEMA = 3;
+export const HISTORY_SCHEMA = 4;
 
 export type HistoryEntry = {
   /** HISTORY_SCHEMA at write time; absent on entries from before schema 2. */

@@ -1,11 +1,11 @@
 import { startAndroidCpuMonitor } from './cpu/android.ts';
 import { startAndroidFps } from './fps/android.ts';
-import { startIosFps } from './fps/ios.ts';
 import type { FrameReading } from './fps/frame-timeline.ts';
 import { resolvePid } from './process.ts';
 import { androidFrameCounter, waitForQuiet, type FrameCounter, type QuietOptions } from './quiet.ts';
 import { reduce } from './reduce.ts';
 import type { LabSink } from './lab/sink.ts';
+import { computeFrames } from './lab/frames.ts';
 import { computeDisplay, DISPLAY_GRACE_MS, EMPTY_DISPLAY, type DisplaySpec } from './lab/display.ts';
 import { errorMessage } from './types.ts';
 import type { CpuSample, FpsSample, IterationMetrics, MetricsTarget, Monitor } from './types.ts';
@@ -19,14 +19,15 @@ export type Starters = {
   frames?(target: MetricsTarget, appId: string): FrameCounter | undefined;
 };
 
-/** The real platform collectors. CPU/RAM: Android /proc helper over adb (iOS has none here: it streams from the app's perfkit-sdk lab mode into a LabSink). FPS: Perfetto FrameTimeline / Instruments. */
+/** The real platform collectors. CPU/RAM: Android /proc helper over adb (iOS has none here: it streams from the app's perfkit-sdk lab mode into a LabSink). FPS: Android Perfetto FrameTimeline (iOS jank comes from the lab stream). */
 export const deviceStarters: Starters = {
   cpu(target, pid, signal, onSample) {
     if (target.platform === 'android') return startAndroidCpuMonitor({ deviceId: target.id, pid, signal, onSample });
     return Promise.reject(new Error('iOS CPU/RAM come from the perfkit-sdk lab sink; this run has none (pass `lab` to startMetrics).'));
   },
   fps(target, signal, onSample) {
-    return target.platform === 'android' ? startAndroidFps({ deviceId: target.id, signal, onSample }) : startIosFps({ deviceId: target.id, signal, onSample });
+    if (target.platform === 'android') return startAndroidFps({ deviceId: target.id, signal, onSample });
+    return Promise.reject(new Error('iOS has no FPS collector: frames/jank come from the perfkit-sdk lab sink.'));
   },
   pid: (target, appId, signal) => resolvePid(target, appId, signal),
   frames: (target, appId) => (target.platform === 'android' ? androidFrameCounter(target.id, appId) : undefined),
@@ -56,7 +57,7 @@ export type MetricsSession = {
   /** Lab sink only: right after t1, with the measured phase's duration; sizes the next hold. */
   endWindow?(runMs: number): Promise<void> | void;
   stop(): Promise<void>;
-  /** FPS needs a physical device; false on simulators/emulators (fps is then always null). */
+  /** FPS (Android Perfetto) needs a physical device; false on simulators/emulators and on iOS (fps is then always null). */
   fpsAvailable: boolean;
   platform: MetricsTarget['platform'];
   /** Where each real metric comes from, for the report. */
@@ -131,7 +132,7 @@ export async function startMetrics(options: StartOptions): Promise<MetricsSessio
     notify();
   };
   // PERF_NO_FPS=1: A/B switch to measure Perfetto's cost on a phone.
-  const fpsAvailable = target.kind === 'device' && !process.env.PERF_NO_FPS;
+  const fpsAvailable = target.platform === 'android' && target.kind === 'device' && !process.env.PERF_NO_FPS;
   const startFps = async (): Promise<Monitor> => {
     const m = await starters.fps(target, abort.signal, (r) => {
       const key = r.frameTimeline?.intervalEndNs ?? String(r.recordedAt);
@@ -164,7 +165,7 @@ export async function startMetrics(options: StartOptions): Promise<MetricsSessio
 
   const sources = [
     lab ? 'perfkit-lab' : 'proc',
-    ...(fpsAvailable ? [target.platform === 'android' ? 'perfetto' : 'instruments'] : []),
+    ...(fpsAvailable ? ['perfetto'] : []),
   ];
 
   const frames = starters.frames?.(target, appId);
@@ -215,10 +216,11 @@ export async function startMetrics(options: StartOptions): Promise<MetricsSessio
       const reduced = reduce(lab ? lab.ingest.cpuSamples() : cpu, [...fpsByKey.values()], t0, t1);
       const leak = lab?.ioDuring(t0, t1) ? 'the app uploaded lab samples during the window (it ran longer than the hold); CPU/RAM may include network cost' : undefined;
       const why = late ?? gap ?? leak;
+      const framed = lab ? computeFrames(lab.ingest.events(), t0, t1) : undefined;
       const shown = display ? (lab ? computeDisplay(lab.ingest.events(), t0, t1, display) : EMPTY_DISPLAY) : undefined;
       // the SDK predates lab events: say so instead of blaming the app's measure name
       if (shown && lab && lab.ingest.eventCount === 0) shown.note = 'the app sent no lab events: rebuild it with `perfkit-cli build ios` against a perfkit-sdk that streams them (lab protocol v2)';
-      return { ...reduced, ...(shown ? { display: shown } : {}), ...(why ? { gap: why } : {}) };
+      return { ...reduced, ...(shown ? { display: shown } : {}), ...(framed ? { frames: framed } : {}), ...(why ? { gap: why } : {}) };
     },
     async stop() {
       stopping = true;
@@ -232,5 +234,5 @@ export async function startMetrics(options: StartOptions): Promise<MetricsSessio
 
 function startHint(target: MetricsTarget): string {
   if (target.platform === 'android') return 'Check `adb devices`, that the app is running, and that adb shell can read its /proc counters.';
-  return 'Check the Instruments FPS collector: the iPhone must be connected over USB with Developer Mode on (PERF_NO_FPS=1 skips FPS).';
+  return 'Check that the app launched with the lab host and can reach this Mac.';
 }

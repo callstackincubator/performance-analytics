@@ -232,6 +232,8 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
           rec.metrics.cpu = real.cpu == null ? null : round(real.cpu, 1);
           rec.metrics.memory = real.memory == null ? null : round(real.memory, 1);
           rec.metrics.fps = real.fps == null ? null : round(real.fps, 1);
+          rec.metrics.jank = real.frames?.jank == null ? null : round(real.frames.jank, 2);
+          rec.metrics.hitch = real.frames?.hitch == null ? null : round(real.frames.hitch, 2);
           rec.windowMs = Math.round(real.windowMs);
           rec.sampleCount = real.sampleCount;
           if (real.display) {
@@ -271,6 +273,8 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
             cpu: null,
             memory: null,
             fps: null,
+            jank: null,
+            hitch: null,
           };
           const isWarm = n < it.warmup;
           const rec: IterationRecord = {
@@ -440,7 +444,7 @@ type Perf = {
   runs(runs: number): void;
   /** The app's own `performance.measure` (or mark) names whose end is the screen's initial / full display: `perf.display({ full: 'posts.lcp' })`. fullDisplay = the time from the start (cold launch: `app.launchStart`; in-app navigation: the SDK's route-change mark at the interaction) to the end of that measure; initialDisplay = the same to `initial`, which defaults to `app.fcp` on a cold launch. A missing event gives n/a. iOS only for now (Android reports n/a). The inner scope merges over the outer, per key. */
   display(spec: DisplaySpec): void;
-  /** p50/p95 limit for one metric (ms for displays, % of one core for cpu, peak MB for memory, mean display FPS for fps (a floor: actual must be >= limit, and p95 is the slowest-5% tail; physical device only, skipped with a warning elsewhere)). Per metric, an inner scope replaces an outer one. */
+  /** p50/p95 limit for one metric (ms for displays, % of one core for cpu, peak MB for memory, % of frames that missed their deadline for jank (iOS 18+), ms of lost presentation time per second for hitch (iOS 18+), mean display FPS for fps (a floor: actual must be >= limit, and p95 is the slowest-5% tail; Android physical device only, skipped with a warning elsewhere)). Per metric, an inner scope replaces an outer one. */
   budget(metric: MetricKey, limits: BudgetLimits): void;
   /** Test timeout in ms (default 20 min). */
   timeout(ms: number): void;
