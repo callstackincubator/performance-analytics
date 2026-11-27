@@ -4,8 +4,7 @@ import { mock, perf } from 'perfkit-cli';
 // Display times follow the data: the same screen with 10 and with 1000 mocked posts. fullDisplay (the posts are drawn) grows with the
 // count; initialDisplay (the first frame, a spinner) does not. `perf.display` names the app's own measures (see PostsScreen).
 perf.iterations({ warmup: 1, measured: 5 });
-const install = (process.env.PERFKIT_INSTALL ?? 'clear-data') as 'keep' | 'clear-data' | 'fresh';
-perf.environment({ network: 'online', screen: 'awake', install });
+perf.environment({ network: 'online', screen: 'awake', install: { ios: 'keep', android: 'clear-data' } });
 perf.display({ initial: 'posts.fcp', full: 'posts.lcp' });
 
 for (const items of [10, 1000]) {

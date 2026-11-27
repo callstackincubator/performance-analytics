@@ -193,7 +193,8 @@ export async function runByDevice(groups: readonly DeviceGroup[], deps: SwitchDe
       continue;
     }
     const hit = resolveGroupDevice(list, g.device);
-    const text = overrideDevice(baseText, hit.platform, g.device);
+    // e2e's engine finds a phone by name only, so a UDID/id given to perf.device becomes the phone's name; simulators and emulators keep it (a UDID tells same-named simulators apart)
+    const text = overrideDevice(baseText, hit.platform, hit.kind === 'device' ? hit.value : g.device);
     if (text === undefined) throw new Error(`perf.device('${g.device}') is a ${hit.platform} device, but ${deps.configPath} has no mobile({ platform: '${hit.platform}' }) target to run it on.`);
     const targets = targetsOf(baseText, hit.platform).filter((t) => !userTargets.length || userTargets.includes(t));
     if (!targets.length && userTargets.length) throw new Error(`perf.device('${g.device}') is a ${hit.platform} device, but none of --target ${userTargets.join(',')} drives ${hit.platform}.`);

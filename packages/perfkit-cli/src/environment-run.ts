@@ -33,13 +33,16 @@ export async function runInEnvironment<T>(cfg: EnvironmentConfig | undefined, ta
     }
     const items = iosChecklist(cfg);
     if (items.length) d.log(`perfkit-cli environment: perfkit-cli cannot set these on iOS, confirm each by hand before measuring:\n${items.map((i) => `  [ ] ${i}`).join('\n')}`);
-    const wantsInstall = (cfg.install ?? 'clear-data') !== 'keep';
+    // a phone defaults to 'keep': clear-data is uninstall + reinstall, which resets the developer-profile trust on the phone every run
+    const install = cfg.install ?? 'keep';
+    if (cfg.install === undefined) d.log("perfkit-cli environment: iOS device: install defaults to 'keep' (the installed build and its app data stay between runs; clear-data would uninstall the app and reset the developer-profile trust). Set install: 'clear-data' to reinstall every run.");
+    const wantsInstall = install !== 'keep';
     if (!target.id || (!cfg.otherApps && !wantsInstall)) {
       d.onEnvironment?.({ cfg, enforce, results: [], note: target.id ? 'no iOS option to apply (hand checklist only)' : 'no iOS device id known for this run' });
       return fn();
     }
     const app = wantsInstall ? await d.resolveIosApp({ app: cfg.app, root: outRoot, appId: target.appId }) : undefined;
-    const results = await d.applyIos({ udid: target.id, wanted: toIosWanted(cfg, target.appId, app) });
+    const results = await d.applyIos({ udid: target.id, wanted: toIosWanted({ ...cfg, install }, target.appId, app) });
     d.onEnvironment?.({ cfg, enforce, results });
     const { problems, applied } = assess(results);
     if (applied.length) d.log(`perfkit-cli environment: ${applied.join('; ')}`);

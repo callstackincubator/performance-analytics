@@ -195,3 +195,46 @@ test('perf.display: merges per key through the scopes, validates names, throws i
   assert.throws(() => s.display({ full: 'x' }, file), /while a perf test is running/);
   s.end();
 });
+
+test('perf.platform: budgets and environment resolve per platform, inner scope wins', () => {
+  perf.budget('cpu', { p50: 50 });
+  perf.platform('ios', () => {
+    perf.budget('fullDisplay', { p50: 1200 });
+    perf.budget('cpu', { p50: 30 });
+  });
+  perf.environment({ network: 'online', install: { ios: 'keep', android: 'clear-data' } });
+  perf.describe('inner', () => {
+    perf.budget('cpu', { p50: 60 }); // inner generic beats outer platform-specific
+    perf('t', body);
+  });
+  perf('outer', body);
+  const r = scopes.resolve(callerFile(), 'outer');
+  assert.deepEqual(r.byPlatform.ios.budgets, { cpu: { p50: 30 }, fullDisplay: { p50: 1200 } });
+  assert.deepEqual(r.byPlatform.android.budgets, { cpu: { p50: 50 } });
+  assert.deepEqual(r.byPlatform.ios.environment, { network: 'online', install: 'keep' });
+  assert.deepEqual(r.byPlatform.android.environment, { network: 'online', install: 'clear-data' });
+  assert.deepEqual(r.budgets, { cpu: { p50: 50 } }, 'the platform-independent view is unchanged');
+});
+
+test('perf.platform: inner scope generic call overrides outer platform call', () => {
+  const s = new Scopes();
+  s.platform('ios', () => s.budget('cpu', { p50: 30 }, 'f'), 'f');
+  s.describe('d', () => s.budget('cpu', { p50: 60 }, 'f'), 'f');
+  // resolve is called while the describe is still on the stack in registration; emulate with a nested scope
+  let eff: unknown;
+  s.describe('e', () => {
+    s.budget('cpu', { p50: 60 }, 'f');
+    eff = s.resolve('f', 't').byPlatform.ios.budgets;
+  }, 'f');
+  assert.deepEqual(eff, { cpu: { p50: 60 } });
+});
+
+test('perf.platform: rejects other calls, nesting, bad platforms and async bodies', () => {
+  const s = new Scopes();
+  assert.throws(() => s.platform('ios', () => s.iterations({ warmup: 0, measured: 1 }, 'f'), 'f'), /only perf.budget and perf.environment/);
+  assert.throws(() => s.platform('ios', () => s.platform('android', () => {}, 'f'), 'f'), /nested/);
+  assert.throws(() => s.platform('web' as never, () => {}, 'f'), /'ios' or 'android'/);
+  assert.throws(() => s.platform('ios', (async () => {}) as never, 'f'), /synchronous/);
+  assert.throws(() => s.platform('ios', () => s.environment({ install: { android: 'keep' } }, 'f'), 'f'), /inside perf.platform\('ios'/);
+  assert.throws(() => s.environment({ install: { ios: 'bogus' } } as never, 'f'), /install must be/);
+});

@@ -125,3 +125,22 @@ test('render and args', () => {
   assert.equal(parseDoctorArgs(['--platform', 'web']), '--platform must be ios or android');
   assert.match(String(parseDoctorArgs(['x'])), /unexpected/);
 });
+
+test('lab checks: flag, sdk and sink problems are reported separately', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { labFlagProblem, sinkProblem, labChecks } = await import('./doctor-lab.ts');
+  const root = mkdtempSync(join(tmpdir(), 'doctor-lab-'));
+  assert.match(labFlagProblem(root)!, /ios\/Pods not found/);
+  const tsf = join(root, 'ios/Pods/Target Support Files/MargeloAnalyticsNative');
+  mkdirSync(tsf, { recursive: true });
+  writeFileSync(join(tsf, 'a.release.xcconfig'), 'SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited)\n');
+  assert.match(labFlagProblem(root)!, /without|not built with the lab flag/);
+  writeFileSync(join(tsf, 'a.release.xcconfig'), 'OTHER_SWIFT_FLAGS = -DPERFKIT_LAB\nSWIFT_ACTIVE_COMPILATION_CONDITIONS = PERFKIT_LAB\n');
+  assert.equal(labFlagProblem(root), undefined);
+  assert.match((await sinkProblem(undefined))!, /no network address/);
+  assert.equal(await sinkProblem('127.0.0.1'), undefined);
+  const checks = await labChecks(root, 'ios-simulator');
+  assert.deepEqual(checks.map((c) => c.ok), [false, true, true]); // sdk not installed in the temp dir
+});

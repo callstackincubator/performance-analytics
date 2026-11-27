@@ -15,7 +15,7 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.anonymous.exampleexpo"
+      "bundleIdentifier": "com.callstack.perfkit.exampleexpo"
     },
     "android": {
       "adaptiveIcon": {

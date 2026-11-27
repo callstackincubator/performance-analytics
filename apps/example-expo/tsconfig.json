@@ -16,5 +16,11 @@
     "**/*.tsx",
     ".expo/types/**/*.ts",
     "expo-env.d.ts"
+  ],
+  "exclude": [
+    "e2e.config.ts",
+    "perf.config.ts",
+    "performance",
+    "node_modules"
   ]
 }

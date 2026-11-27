@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { parseBuildArgs, parseMocksArgs } from './args.ts';
 import { adbSerials, androidTargetAbi } from './target.ts';
 import { agentDeviceStateDir, projectRoot, useOwnAgentDeviceState } from './project.ts';
-import { androidTargetProblem, loadPerfConfig, renderBuild, resetMetroCache, resolveBuild, snapshotPodfileLock } from './build.ts';
+import { androidTargetProblem, loadPerfConfig, runBuildCommand, renderBuild, resetMetroCache, resolveBuild, snapshotPodfileLock } from './build.ts';
 
 const [cmd, ...rest] = process.argv.slice(2);
 // perfkit-cli runs get their own agent-device daemon/sessions instead of the shared ~/.agent-device
@@ -137,7 +137,12 @@ if (cmd === 'doctor') {
     process.exit(0);
   }
   const reports = await Promise.all(picked.map((d) => doctorDevice(d)));
-  console.log(args.json ? JSON.stringify({ devices: reports }, null, 2) : reports.map(renderReport).join('\n\n'));
+  // iOS: the lab-mode checks (the project is the cwd's project root)
+  const { labChecks, renderLabChecks } = await import('./doctor-lab.ts');
+  const root = projectRoot();
+  const labs = await Promise.all(reports.map((r) => (r.kind === 'android' ? undefined : labChecks(root, r.kind))));
+  reports.forEach((r, i) => labs[i] && (r.lab = labs[i]));
+  console.log(args.json ? JSON.stringify({ devices: reports }, null, 2) : reports.map((r) => renderReport(r) + (r.lab ? renderLabChecks(r.lab) : '')).join('\n\n'));
   process.exit(0);
 }
 if (cmd === 'history') {
@@ -226,8 +231,27 @@ if (cmd === 'run') {
   // A real iPhone needs agent-device's UI runner signed with the user's team (see runner-signing.ts).
   const { planRunnerSigning, probeRunnerSigning, runIncludesIos } = await import('./runner-signing.ts');
   const { readConfiguredDevices } = await import('./e2e-config.ts');
-  const signing = planRunnerSigning(probeRunnerSigning(root, runIncludesIos(args) ? readConfiguredDevices(root).ios : undefined));
+  // the config's iOS device, and every device a perf.device() names (a phone there needs the runner signed too, whatever the config's device is)
+  const candidates = [...new Set([...selectedForRun.flatMap((t) => (t.device ? [t.device] : [])), ...(runIncludesIos(args) ? [readConfiguredDevices(root).ios] : [])])].filter((d): d is string => !!d);
+  let iosDevice: string | undefined = candidates[0];
+  let signing = planRunnerSigning(probeRunnerSigning(root, iosDevice));
+  for (const c of candidates.slice(1)) {
+    if (Object.keys(signing.env).length || signing.problem) break;
+    iosDevice = c;
+    signing = planRunnerSigning(probeRunnerSigning(root, c));
+  }
+  // A daemon left over from an earlier run with other signing keeps it for every run. When it is this project's own daemon (perfkit-cli
+  // gives each project its own state dir), restart it; one the user runs elsewhere (their own state dir) is only reported.
+  if (signing.staleDaemon && (process.env.AGENT_DEVICE_STATE_DIR ?? agentDeviceStateDir(root)) === agentDeviceStateDir(root)) {
+    const { stopAgentDevice } = await import('./project.ts');
+    console.log('perfkit-cli run: restarting the stale agent-device daemon (it was started with other runner signing).');
+    stopAgentDevice(agentDeviceStateDir(root));
+    signing = planRunnerSigning(probeRunnerSigning(root, iosDevice));
+  }
   signing.notes.forEach((n) => console.log(n));
+  // Every agent-device call from here on (device listing below starts the daemon, which keeps the env it started with) must see the signing,
+  // not only the final e2e spawn: otherwise the runner is built with agent-device's default team.
+  Object.assign(process.env, signing.env);
   if (signing.problem) {
     console.error(signing.problem);
     process.exit(1);
@@ -263,7 +287,26 @@ if (cmd === 'run') {
     }
   }
   const startedAt = Date.now();
-  const runEnvFull = { ...process.env, ...runEnv, ...signing.env };
+  const runEnvFull: NodeJS.ProcessEnv = { ...process.env, ...runEnv, ...signing.env };
+  // e2e's engine finds a phone by name only: a UDID in the config's device env var (e.g. PERFKIT_IOS_DEVICE=<UDID>) is passed on as the phone's name
+  {
+    const { deviceEnvVars, e2eConfigName: cfgName } = await import('./e2e-config.ts');
+    const { listDevices } = await import('./device.ts');
+    const { findDevice } = await import('./device-switch.ts');
+    const { readFileSync } = await import('node:fs');
+    const cfg = cfgName(root);
+    const vars = cfg ? deviceEnvVars(readFileSync(join(root, cfg), 'utf8')) : [];
+    if (vars.length) {
+      const list = await listDevices(root, true).catch(() => []);
+      for (const v of vars) {
+        const hit = findDevice(list, v.value);
+        if (hit?.kind === 'device' && hit.value !== v.value) {
+          console.log(`perfkit-cli run: ${v.name}=${v.value} is a phone's UDID; e2e finds a phone by name, so it gets '${hit.value}'.`);
+          runEnvFull[v.name] = hit.value;
+        }
+      }
+    }
+  }
   let r: ReturnType<typeof spawnSync>;
   // perf.device: every device its own `e2e run` against a config with that device (see device-switch.ts)
   if (selectedForRun.some((t) => t.device)) {
@@ -426,7 +469,7 @@ if (cmd === 'build') {
   }
   const r = resolved.shell
     ? spawnSync(resolved.shell, { stdio: 'inherit', env: resolved.env, cwd: resolved.cwd, shell: true })
-    : spawnSync(resolved.argv[0], resolved.argv.slice(1), { stdio: 'inherit', env: resolved.env, cwd: resolved.cwd });
+    : await runBuildCommand(resolved.argv, { cwd: resolved.cwd, env: resolved.env });
   resetMetroCache();
   if (r.error) {
     console.error(`perfkit-cli build: could not run '${resolved.argv[0]}': ${r.error.message}`);

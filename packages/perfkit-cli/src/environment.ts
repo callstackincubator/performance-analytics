@@ -53,6 +53,35 @@ export function validateEnvironment(cfg: unknown, fn = 'perf.environment'): Envi
   return out as EnvironmentConfig;
 }
 
+export type EnvPlatform = 'ios' | 'android';
+/** The `perf.environment()` argument: every option may be given per platform, `{ install: { ios: 'keep', android: 'clear-data' } }`. */
+export type EnvironmentInput = { [K in keyof EnvironmentConfig]: EnvironmentConfig[K] | Partial<Record<EnvPlatform, EnvironmentConfig[K]>> };
+const PLATFORMS: readonly EnvPlatform[] = ['ios', 'android'];
+const isPerPlatform = (v: unknown): v is Partial<Record<EnvPlatform, unknown>> =>
+  !!v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length > 0 && Object.keys(v).every((k) => (PLATFORMS as readonly string[]).includes(k));
+
+/**
+ * `perf.environment({ install: { ios: 'keep', android: 'clear-data' }, network: 'online' })`: any option may be a per-platform
+ * object. Returns the platform-independent options and each platform's own; all are validated.
+ */
+export function splitEnvironment(cfg: unknown, fn = 'perf.environment'): { base: EnvironmentConfig; platforms: Partial<Record<EnvPlatform, EnvironmentConfig>> } {
+  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return { base: validateEnvironment(cfg, fn), platforms: {} };
+  const base: Record<string, unknown> = {};
+  const per: Record<EnvPlatform, Record<string, unknown>> = { ios: {}, android: {} };
+  const used = new Set<EnvPlatform>();
+  for (const [k, v] of Object.entries(cfg)) {
+    if (isPerPlatform(v)) {
+      for (const [pl, pv] of Object.entries(v)) {
+        per[pl as EnvPlatform][k] = pv;
+        used.add(pl as EnvPlatform);
+      }
+    } else base[k] = v;
+  }
+  const platforms: Partial<Record<EnvPlatform, EnvironmentConfig>> = {};
+  for (const pl of used) platforms[pl] = validateEnvironment(per[pl], `${fn} (${pl})`);
+  return { base: validateEnvironment(base, fn), platforms };
+}
+
 /** Later layers win per key; undefined layers are skipped. Returns undefined when no layer declared anything. */
 export function mergeEnvironment(...layers: (EnvironmentConfig | undefined)[]): EnvironmentConfig | undefined {
   const present = layers.filter((l): l is EnvironmentConfig => !!l);

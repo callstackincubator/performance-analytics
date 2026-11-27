@@ -85,6 +85,19 @@ export function findMobileCalls(text: string): MobileCall[] {
   return calls;
 }
 
+/** The env vars (`device: process.env.VAR ?? '…'`) that name a device in the config, with their current values when set. */
+export function deviceEnvVars(text: string): { name: string; value: string }[] {
+  const out: { name: string; value: string }[] = [];
+  for (const m of text.matchAll(/\bmobile\s*\(\s*\{/g)) {
+    const open = m.index + m[0].length - 1;
+    const close = matching(text, open);
+    const v = close === -1 ? undefined : /\bdevice\s*:\s*process\.env\.(\w+)/.exec(text.slice(open + 1, close))?.[1];
+    const value = v ? process.env[v]?.trim() : undefined;
+    if (v && value && !out.some((o) => o.name === v)) out.push({ name: v, value });
+  }
+  return out;
+}
+
 /** Literal device per platform from the config text (the first `mobile({...})` of each platform). */
 export function configuredDevices(text: string): Partial<Record<'ios' | 'android', string>> {
   const out: Partial<Record<'ios' | 'android', string>> = {};

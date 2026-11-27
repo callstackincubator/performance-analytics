@@ -33,7 +33,8 @@ export type SigningInput = {
   daemon?: DaemonInfo;
 };
 
-export type SigningPlan = { env: Record<string, string>; notes: string[]; problem?: string };
+/** `staleDaemon`: the problem is a running agent-device daemon started with other signing; stopping it fixes it. */
+export type SigningPlan = { env: Record<string, string>; notes: string[]; problem?: string; staleDaemon?: boolean };
 
 const lower = (s: string) => s.trim().toLowerCase();
 export const defaultRunnerBundleId = (team: string) => `com.perfkit.runner.${team.toLowerCase()}`;
@@ -105,6 +106,7 @@ agent-device installs a runner app on the iPhone, and iOS only installs apps sig
       return {
         env,
         notes,
+        staleDaemon: true,
         problem: `perfkit-cli run: an agent-device daemon (pid ${i.daemon.pid}) is running with other runner signing (team ${dTeam || 'none'}, ${dBundle}) and keeps it for every run, so the runner would not sign for team ${team}.
 Stop it (this ends its open agent-device sessions), then rerun:
   ${stop}`,

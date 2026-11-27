@@ -236,3 +236,24 @@ test('Expo android: single-ABI Gradle flag only when the cli passes an ABI', () 
   assert.deepEqual(one.argv, ['./gradlew', 'installRelease', '--init-script', perfInitScript(), '-PreactNativeArchitectures=x86_64', '--info']);
   assert.ok(!resolveBuild({ platform: 'android', root: project({ 'package.json': BARE }), androidAbi: 'x86_64' }).argv.some((a) => a.startsWith('-Preact')));
 });
+
+test('bare React Native iOS: --udid for a simulator, --device for a physical phone (RN CLI matches --udid against simulators only)', () => {
+  const root = project({ 'package.json': BARE });
+  const argv = (kind: 'simulator' | 'device') => resolveBuild({ platform: 'ios', root, target: { platform: 'ios', kind, id: 'U-1', name: 'x' }, baseEnv: base }).argv;
+  assert.deepEqual(argv('simulator').slice(-2), ['--udid', 'U-1']);
+  assert.deepEqual(argv('device').slice(-2), ['--device', 'U-1']);
+  assert.ok(!argv('device').includes('--udid'));
+});
+
+test('runBuildCommand: expo run:ios ends as success once it only streams device logs; other commands pass their status through', async () => {
+  const { runBuildCommand, isExpoRunIos } = await import('./build.ts');
+  assert.ok(isExpoRunIos(['npx', 'expo', 'run:ios', '--device', 'U']));
+  assert.ok(!isExpoRunIos(['npx', 'react-native', 'run-ios']));
+  const fake = `console.log('Build Succeeded'); console.log('Logs for your project will appear below.'); setInterval(() => {}, 1000)`;
+  const t0 = Date.now();
+  // not an expo argv, so the watcher is off for this one: the process exits by itself with its own status
+  assert.equal((await runBuildCommand([process.execPath, '-e', 'process.exit(3)'], { cwd: process.cwd(), env: process.env })).status, 3);
+  const r = await runBuildCommand([process.execPath, '-e', fake, 'expo', 'run:ios'], { cwd: process.cwd(), env: process.env });
+  assert.equal(r.status, 0);
+  assert.ok(Date.now() - t0 < 10_000);
+});

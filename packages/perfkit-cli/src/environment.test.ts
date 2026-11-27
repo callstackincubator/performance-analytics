@@ -111,7 +111,7 @@ const iosDeps = (results: EnvResult[], seen: any[] = []) => ({
 test('runInEnvironment: iOS prints the checklist for the rest and applies otherApps/install over devicectl', async () => {
   const logs: string[] = [];
   const seen: any[] = [];
-  const v = await runInEnvironment({ lowPower: 'off', doNotDisturb: true, otherApps: 'closed' }, iosDevice, '/x', async () => 'ran', { ...iosDeps([res({ option: 'otherApps' })], seen), withEnvironment: (() => assert.fail('no adb on iOS')) as any, log: (m) => logs.push(m), env: {} });
+  const v = await runInEnvironment({ lowPower: 'off', doNotDisturb: true, otherApps: 'closed', install: 'clear-data' }, iosDevice, '/x', async () => 'ran', { ...iosDeps([res({ option: 'otherApps' })], seen), withEnvironment: (() => assert.fail('no adb on iOS')) as any, log: (m) => logs.push(m), env: {} });
   assert.equal(v, 'ran');
   assert.match(logs[0], /\[ \] Turn Low Power Mode off/);
   assert.match(logs[0], /\[ \] Enable Do Not Disturb/);
@@ -124,10 +124,10 @@ test('runInEnvironment: iOS failed/skipped options warn, or stop before fn under
   const bad = [res({ option: 'install', status: 'skipped', error: 'app not found' })];
   const logs: string[] = [];
   let ran = 0;
-  await runInEnvironment({ enforce: 'warn' }, iosDevice, '/x', async () => ran++, { ...iosDeps(bad), log: (m) => logs.push(m), env: {} });
+  await runInEnvironment({ enforce: 'warn', install: 'clear-data' }, iosDevice, '/x', async () => ran++, { ...iosDeps(bad), log: (m) => logs.push(m), env: {} });
   assert.equal(ran, 1);
   assert.match(logs.join('\n'), /warning, measuring anyway[\s\S]*install: could not be applied: app not found/);
-  await assert.rejects(runInEnvironment({ enforce: 'auto' }, iosDevice, '/x', async () => ran++, { ...iosDeps(bad), log: () => {}, env: { CI: '1' } }), /enforce: 'fail'[\s\S]*install: could not be applied/);
+  await assert.rejects(runInEnvironment({ enforce: 'auto', install: 'clear-data' }, iosDevice, '/x', async () => ran++, { ...iosDeps(bad), log: () => {}, env: { CI: '1' } }), /enforce: 'fail'[\s\S]*install: could not be applied/);
   assert.equal(ran, 1);
   assert.equal(await runInEnvironment({ lowPower: 'off', install: 'keep', enforce: 'fail' }, iosDevice, '/x', async () => 'ok', { applyIos: (() => assert.fail('nothing to apply')) as any, log: () => {}, env: {} }), 'ok');
 });
@@ -178,4 +178,16 @@ test('runInEnvironment: onEnvironment gets the resolved enforce and results, or 
   assert.deepEqual(seen[1].results, []);
   await runInEnvironment({ otherApps: 'closed' }, iosDevice, '/x', async () => 0, { ...iosDeps(results), log: () => {}, env: {}, onEnvironment: (o) => seen.push(o) });
   assert.deepEqual(seen[2].results, results); // iOS results flow to the report like Android's
+});
+
+test('runInEnvironment: a phone defaults to install keep (no uninstall, no trust reset) and says so; an explicit install is honoured', async () => {
+  const logs: string[] = [];
+  await runInEnvironment({ network: 'online' }, iosDevice, '/x', async () => 'ok', { applyIos: (() => assert.fail('keep: nothing to apply')) as any, log: (m) => logs.push(m), env: {} });
+  assert.match(logs.join('\n'), /install defaults to 'keep'[\s\S]*developer-profile trust/);
+  const seen: any[] = [];
+  await runInEnvironment({ otherApps: 'closed' }, iosDevice, '/x', async () => 'ok', { ...iosDeps([res({ option: 'otherApps' })], seen), log: () => {}, env: {} });
+  assert.equal(seen[0].wanted.install, 'keep');
+  const seen2: any[] = [];
+  await runInEnvironment({ install: 'fresh' }, iosDevice, '/x', async () => 'ok', { ...iosDeps([res({ option: 'install' })], seen2), log: () => {}, env: {} });
+  assert.equal(seen2[0].wanted.install, 'fresh');
 });

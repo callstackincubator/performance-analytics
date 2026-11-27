@@ -21,6 +21,7 @@ test('iOS build with a Podfile: pod install in lab mode first, lab env on the bu
   assert.deepEqual(r.before, { argv: ['pod', 'install'], cwd: join(root, 'ios') });
   assert.equal(r.env.PERFKIT_LAB, '1');
   assert.equal(r.env.LANG, 'en_US.UTF-8');
+  assert.equal(r.env.LC_ALL, 'en_US.UTF-8'); // LC_ALL=C in the shell would otherwise win over LANG
   assert.equal(r.podfileLock, join(root, 'ios', 'Podfile.lock'));
 });
 

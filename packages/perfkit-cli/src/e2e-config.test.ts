@@ -52,3 +52,15 @@ test('permissionsFor reads the literal app.permissions of the target whose engin
   assert.deepEqual(permissionsFor(text, 'android'), { 'media-library': 'deny', location: 'grant', notifications: 'reset' });
   assert.deepEqual(permissionsFor(config, 'android'), {});
 });
+
+test('deviceEnvVars lists the env vars naming a device, with their values when set', async () => {
+  const { deviceEnvVars } = await import('./e2e-config.ts');
+  const text = `mobile({ platform: 'ios', device: process.env.PERFKIT_TEST_IOS ?? 'iPhone 17 Pro' }), mobile({ platform: 'android', device: 'Pixel' })`;
+  assert.deepEqual(deviceEnvVars(text), []);
+  process.env.PERFKIT_TEST_IOS = ' 0000-AAAA ';
+  try {
+    assert.deepEqual(deviceEnvVars(text), [{ name: 'PERFKIT_TEST_IOS', value: '0000-AAAA' }]);
+  } finally {
+    delete process.env.PERFKIT_TEST_IOS;
+  }
+});
