@@ -15,7 +15,7 @@ Pod::Spec.new do |s|
   s.platforms    = { :ios => "13.0" }
   s.swift_versions = ["5.9"]
   s.source       = {
-    :git => "https://github.com/margelo/perfkit-sdk.git",
+    :git => "https://github.com/callstackincubator/performance-analytics.git",
     :tag => "v#{s.version}"
   }
 

@@ -1,0 +1,46 @@
+# Callstack Performance Analytics for React Nitro
+
+Add `@callstack/performance-analytics-react-nitro` as a direct app dependency.
+From this monorepo, use `workspace:*`. React Nitro CLI and renderer
+`0.0.1-alpha.17` resolve and register the Swift and Kotlin implementations
+when you run `react-nitro prepare` and rebuild your app.
+
+```ts
+import { PerformanceAnalytics } from '@callstack/performance-analytics-react-nitro';
+
+PerformanceAnalytics.init({
+  host: 'https://perf.example.com',
+  apiKey: 'ps_your_project_ingest_key',
+});
+
+PerformanceAnalytics.flushNow();
+```
+
+Call `init` before mounting your root to include startup in the recording.
+The default sampling interval is 10 seconds. Use `sampleIntervalMs`,
+`enableBackgroundSampling` (default false), `autoInjectFCP` (default true)
+and `enableTouchTracking` (default true) to configure native collection.
+`flushNow` persists current samples and requests upload of completed sessions.
+
+## iOS
+
+The module links the native SDK through Swift Package Manager. Import
+`CallstackPerformanceAnalytics` in your app delegate. In
+`application(_:didFinishLaunchingWithOptions:)`, register background uploads
+and subscribe to lifecycle events before the first activation.
+
+```swift
+CallstackPerformanceAnalytics.preRegisterBackgroundTaskIfNeeded()
+CallstackPerformanceAnalytics.shared.startAutomaticLifecycleTracking()
+```
+
+In Info.plist, add
+`com.margeloanalyticssdk.upload` to `BGTaskSchedulerPermittedIdentifiers`
+and `fetch` to `UIBackgroundModes`.
+
+## Android
+
+Add the SDK's GitHub Packages Maven repository to the app's dependency
+repositories. The adapter brings in `com.callstack:performance-analytics-android:0.1.0`
+and its C++ dependency. The SDK's manifest provider installs process lifecycle
+tracking. See the [Gradle setup](https://github.com/callstackincubator/performance-analytics#android-with-gradle).

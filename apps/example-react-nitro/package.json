@@ -1,0 +1,22 @@
+{
+  "name": "@callstack/performance-analytics-example-react-nitro",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun ./node_modules/.bin/react-nitro start",
+    "ios": "bun ./node_modules/.bin/react-nitro ios",
+    "android": "bun ./node_modules/.bin/react-nitro android",
+    "typecheck": "bun ./node_modules/.bin/react-nitro prepare && tsc --noEmit",
+    "prepare:nitro": "bun ./node_modules/.bin/react-nitro prepare"
+  },
+  "dependencies": {
+    "@callstack/performance-analytics-react-nitro": "workspace:*",
+    "react": "19.3.0",
+    "react-nitro-cli": "0.0.1-alpha.17",
+    "react-nitro-renderer": "0.0.1-alpha.17"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "typescript": "^6.0.3"
+  }
+}

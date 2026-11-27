@@ -3,7 +3,7 @@
   "compilerOptions": {
     "strict": true,
     "paths": {
-      "@callstack/performance-analytics": [
+      "@callstack/performance-analytics-react-native": [
         "../../packages/react-native-sdk/src/index"
       ],
       "@/*": [

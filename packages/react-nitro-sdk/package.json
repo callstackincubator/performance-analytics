@@ -1,0 +1,31 @@
+{
+  "name": "@callstack/performance-analytics-react-nitro",
+  "version": "0.1.0",
+  "description": "Callstack Performance Analytics SDK for React Nitro",
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "imports": {
+    "#nitro/*": "./nitrogen/generated/shared/javascript/*.cjs"
+  },
+  "files": [
+    "src",
+    "ios",
+    "android",
+    "nitro.json",
+    "Package.swift"
+  ],
+  "dependencies": {
+    "nitro-core": "1.0.0-alpha.nightly.137.gd4793c40b8b8"
+  },
+  "reactNitro": {
+    "android": {
+      "activityInitializer": "com.margelo.nitro.callstack.analytics.HybridPerfKit"
+    }
+  }
+}

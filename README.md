@@ -1,24 +1,42 @@
 # Callstack Performance Analytics SDK
 
-Performance analytics SDK suite for React Native, native Android, and native iOS apps.
+Performance analytics SDK suite for React Native, React Nitro, native Android, and native iOS apps.
 
 ## Monorepo Layout
 
-- `packages/react-native-sdk`: React Native adapter package (`@callstack/performance-analytics`)
+- `packages/react-native-sdk`: React Native adapter package (`@callstack/performance-analytics-react-native`)
 - `packages/android-native-sdk`: Native Android SDK sources (Maven artifact: `com.callstack:performance-analytics-android`)
 - `packages/react-native-sdk/apple`: Native iOS SDK sources (CocoaPod/SPM product: `CallstackPerformanceAnalytics`, podspec at `packages/react-native-sdk/apple/CallstackPerformanceAnalytics.podspec`)
 - `packages/core-cpp`: Shared C++ components (Android Prefab provider: `com.callstack:performance-analytics-core-cpp`)
 - `apps/example-react-native`: Example React Native app
 - `apps/example-expo`: Example Expo development app
+- `packages/react-nitro-sdk`: React Nitro adapter (`@callstack/performance-analytics-react-nitro`)
+- `apps/example-react-nitro`: React Nitro example for iOS and Android
+
+## React Nitro example
+
+With Bun and the iOS or Android toolchain installed, run the following from the repository root.
+
+```sh
+corepack yarn install
+cd apps/example-react-nitro
+bun run prepare:nitro
+bun run start
+```
+
+Press `i` or `a` in the dev server to open the example on iOS or Android.
+Enter an instance URL and project ingest key, then tap **Start recording**.
+**Flush samples** persists the active session and asks the SDK to upload completed sessions.
+See the [React Nitro package guide](packages/react-nitro-sdk/README.md) to integrate another app.
 
 ## React Native Usage
 
 ```sh
-npm install @callstack/performance-analytics
+npm install @callstack/performance-analytics-react-native
 ```
 
 ```ts
-import { PerformanceAnalytics } from '@callstack/performance-analytics';
+import { PerformanceAnalytics } from '@callstack/performance-analytics-react-native';
 
 PerformanceAnalytics.init({
   host: 'https://perf.example.com',
@@ -81,7 +99,7 @@ import {
   MeasurementView,
   PerformanceAnalytics,
   type FirstDrawnFinishedEvent,
-} from '@callstack/performance-analytics';
+} from '@callstack/performance-analytics-react-native';
 
 PerformanceAnalytics.init({ host, apiKey, autoInjectFCP: true });
 
@@ -150,7 +168,7 @@ For a custom navigator, call the public markers from its transition callbacks. U
 names such as `ProductDetails` across visits. Keep the handle for the individual transition.
 
 ```ts
-import { screenNavigation } from '@callstack/performance-analytics';
+import { screenNavigation } from '@callstack/performance-analytics-react-native';
 
 screenNavigation.screen('Feed'); // Feed is visible and settled.
 const opening = screenNavigation.beginTransition('Feed', 'ProductDetails');
@@ -185,7 +203,48 @@ In a CocoaPods app, add the bundled native pod inside your app target before run
 `pod install` (the path below assumes a Podfile under `ios/`):
 
 ```ruby
-pod 'CallstackPerformanceAnalytics', :path => '../node_modules/@callstack/performance-analytics/apple'
+pod 'CallstackPerformanceAnalytics', :path => '../node_modules/@callstack/performance-analytics-react-native/apple'
+```
+
+## Native SDK installation
+
+### iOS with Swift Package Manager
+
+In Xcode, add `https://github.com/callstackincubator/performance-analytics.git` as a
+package dependency, select version `0.1.0`, and link the `CallstackPerformanceAnalytics`
+product to the app target. Xcode and CI need read access to the private repository.
+
+### Android with Gradle
+
+For native Android, React Native, and React Nitro apps, add the GitHub Packages
+repository to the app's Gradle dependency repositories. In `settings.gradle.kts`:
+
+```kotlin
+dependencyResolutionManagement {
+  repositories {
+    google()
+    mavenCentral()
+    maven {
+      name = "GitHubPackages"
+      url = uri("https://maven.pkg.github.com/callstackincubator/performance-analytics")
+      credentials(org.gradle.api.credentials.PasswordCredentials::class.java)
+      content { includeGroup("com.callstack") }
+    }
+  }
+}
+```
+
+Set `GitHubPackagesUsername` and `GitHubPackagesPassword` in your user-level
+`~/.gradle/gradle.properties`. Use a GitHub username and a classic personal
+access token with `read:packages` and access to the SDK packages.
+
+In a native Android app, add the dependency below. The React adapters declare
+it for you. Gradle also resolves the SDK's C++ dependency.
+
+```kotlin
+dependencies {
+  implementation("com.callstack:performance-analytics-android:0.1.0")
+}
 ```
 
 ## Native APIs (v1)

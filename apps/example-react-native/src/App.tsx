@@ -14,7 +14,7 @@ import {
   MeasurementView,
   type DebugStoredPayloadFiles,
   type FirstDrawnFinishedEvent,
-} from '@callstack/performance-analytics';
+} from '@callstack/performance-analytics-react-native';
 
 type RootStackParamList = {
   Home: undefined;

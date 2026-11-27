@@ -1,5 +1,5 @@
 {
-  "name": "@callstack/performance-analytics",
+  "name": "@callstack/performance-analytics-react-native",
   "version": "0.1.0",
   "description": "Callstack Performance Analytics SDK for React Native",
   "source": "./src/index.tsx",
@@ -47,14 +47,14 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/margelo/perfkit-sdk.git"
+    "url": "git+https://github.com/callstackincubator/performance-analytics.git"
   },
   "author": "Hanno J. Gödecke <hanno@margelo.com> (https://github.com/hannojg)",
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/margelo/perfkit-sdk/issues"
+    "url": "https://github.com/callstackincubator/performance-analytics/issues"
   },
-  "homepage": "https://github.com/margelo/perfkit-sdk#readme",
+  "homepage": "https://github.com/callstackincubator/performance-analytics#readme",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

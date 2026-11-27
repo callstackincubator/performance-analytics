@@ -100,7 +100,7 @@ afterEvaluate {
         pom {
           name = "Callstack Performance Analytics Core C++"
           description = "Shared C++ core (Prefab) for Callstack Performance Analytics SDK packages"
-          url = "https://github.com/margelo/perfkit-sdk"
+          url = "https://github.com/callstackincubator/performance-analytics"
 
           licenses {
             license {
@@ -118,15 +118,20 @@ afterEvaluate {
           }
 
           scm {
-            connection = "scm:git:https://github.com/margelo/perfkit-sdk.git"
-            developerConnection = "scm:git:ssh://git@github.com/margelo/perfkit-sdk.git"
-            url = "https://github.com/margelo/perfkit-sdk"
+            connection = "scm:git:https://github.com/callstackincubator/performance-analytics.git"
+            developerConnection = "scm:git:ssh://git@github.com/callstackincubator/performance-analytics.git"
+            url = "https://github.com/callstackincubator/performance-analytics"
           }
         }
       }
     }
 
     repositories {
+      maven {
+        name = "GitHubPackages"
+        url = uri("https://maven.pkg.github.com/callstackincubator/performance-analytics")
+        credentials(PasswordCredentials)
+      }
       maven {
         name = "localBuild"
         url = uri("${buildDir}/repo")

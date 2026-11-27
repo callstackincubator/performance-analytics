@@ -7,9 +7,9 @@
     "example": "yarn workspace @callstack/performance-analytics-example",
     "open:codex": "npx --yes dotenv-cli -e .env -- open -a \"Codex\"",
     "clean": "del-cli packages/react-native-sdk/android/build apps/example-react-native/android/build apps/example-react-native/android/app/build apps/example-react-native/ios/build packages/react-native-sdk/lib",
-    "prepare": "yarn workspace @callstack/performance-analytics prepare",
-    "typecheck": "yarn workspace @callstack/performance-analytics typecheck",
-    "lint": "yarn workspace @callstack/performance-analytics lint",
+    "prepare": "yarn workspace @callstack/performance-analytics-react-native prepare",
+    "typecheck": "yarn workspace @callstack/performance-analytics-react-native typecheck",
+    "lint": "yarn workspace @callstack/performance-analytics-react-native lint",
     "release": "release-it --only-version",
     "build:android": "yarn turbo run build:android",
     "build:ios": "yarn turbo run build:ios",
@@ -21,14 +21,14 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/margelo/perfkit-sdk.git"
+    "url": "git+https://github.com/callstackincubator/performance-analytics.git"
   },
   "author": "Hanno J. Gödecke <hanno@margelo.com> (https://github.com/hannojg)",
   "license": "MIT",
   "bugs": {
-    "url": "https://github.com/margelo/perfkit-sdk/issues"
+    "url": "https://github.com/callstackincubator/performance-analytics/issues"
   },
-  "homepage": "https://github.com/margelo/perfkit-sdk#readme",
+  "homepage": "https://github.com/callstackincubator/performance-analytics#readme",
   "devDependencies": {
     "@eslint/compat": "^1.3.2",
     "@eslint/eslintrc": "^3.3.1",

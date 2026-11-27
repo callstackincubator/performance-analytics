@@ -1,4 +1,4 @@
-import { PerformanceAnalytics } from '@callstack/performance-analytics';
+import { PerformanceAnalytics } from '@callstack/performance-analytics-react-native';
 import { enableScreens } from 'react-native-screens';
 import { PERFKIT_HOST, PERFKIT_API_KEY } from '@env';
 
