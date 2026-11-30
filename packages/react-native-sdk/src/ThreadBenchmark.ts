@@ -1,4 +1,6 @@
-import Native, { type ThreadBenchmarkResult } from './NativeMargeloAnalyticsSdk';
+import Native, {
+  type ThreadBenchmarkResult,
+} from './NativeMargeloAnalyticsSdk';
 
 export type { ThreadBenchmarkResult };
 
