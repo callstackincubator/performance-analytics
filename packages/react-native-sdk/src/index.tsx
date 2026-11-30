@@ -25,3 +25,4 @@ export type {
   MeasurementViewProps,
   FirstDrawnFinishedEvent,
 } from './MeasurementView';
+export { ThreadBenchmark, type ThreadBenchmarkResult } from './ThreadBenchmark';

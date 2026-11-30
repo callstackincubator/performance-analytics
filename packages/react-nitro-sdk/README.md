@@ -45,7 +45,11 @@ repositories. The adapter brings in `com.callstack:performance-analytics-android
 and its C++ dependency. The SDK's manifest provider installs process lifecycle
 tracking. See the [Gradle setup](https://github.com/callstackincubator/performance-analytics#android-with-gradle).
 
-### Android thread benchmarks
+The adapter targets native SDK version `0.2.0`. To build this draft before
+that tag is published, add a local package override named `performance-analytics`
+pointing to this checkout in the example's Xcode workspace.
+
+## Thread benchmarks on Android and iOS
 
 Construct a window on the Hermes thread immediately before the work. End it
 on the same thread and pass the returned object to your CI harness.
@@ -65,6 +69,9 @@ try {
 The constructor and `end()` are synchronous. A window spanning an `await`
 also counts other work that runs on that thread before it resumes. JavaScript
 represents counts and nanoseconds exactly up to `Number.MAX_SAFE_INTEGER`.
+On iOS, the window returns both clocks and the thread ID with
+`countersAvailable: false`. The example’s **Run thread benchmark** action
+displays the result on either platform.
 
-[Android measurement fields and scope](../../README.md#android-thread-benchmarks) ·
+[Measurement fields and platform support](../../README.md#thread-benchmarks) ·
 [Runnable Release harness](../../apps/example-react-nitro/benchmarks/README.md)

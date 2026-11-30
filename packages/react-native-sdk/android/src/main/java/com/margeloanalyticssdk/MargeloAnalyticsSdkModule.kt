@@ -14,6 +14,7 @@ import com.facebook.react.common.annotations.FrameworkAPI
 import com.facebook.react.common.annotations.UnstableReactNativeAPI
 import com.facebook.react.turbomodule.core.CallInvokerHolderImpl
 import com.facebook.react.uimanager.UIManagerHelper
+import com.callstack.performanceanalytics.ThreadBenchmark
 import com.callstack.performanceanalytics.AnalyticsNativeConfig
 import com.callstack.performanceanalytics.AnalyticsLogger
 import com.callstack.performanceanalytics.AnalyticsNativeSdk
@@ -88,7 +89,40 @@ class MargeloAnalyticsSdkModule(reactContext: ReactApplicationContext) :
     }
   }
 
+  private val benchmarkWindows = mutableMapOf<Double, ThreadBenchmark>()
+  private var nextBenchmarkHandle = 0.0
+
+  @Synchronized
+  override fun beginThreadBenchmark(name: String): Double {
+    val handle = ++nextBenchmarkHandle
+    benchmarkWindows[handle] = ThreadBenchmark(name)
+    return handle
+  }
+
+  @Synchronized
+  override fun endThreadBenchmark(handle: Double): WritableMap {
+    val window = checkNotNull(benchmarkWindows[handle]) { "Unknown benchmark window." }
+    val result = window.end()
+    benchmarkWindows.remove(handle)
+    val map = Arguments.createMap()
+    map.putString("name", result.name)
+    val tid = result.threadId.toDouble()
+    map.putDouble("threadId", tid)
+    map.putDouble("elapsedMs", result.elapsedMs)
+    map.putDouble("threadCpuMs", result.threadCpuMs)
+    map.putBoolean("countersAvailable", result.countersAvailable)
+    result.instructions?.toDouble()?.let { map.putDouble("instructions", it) }
+    result.cycles?.toDouble()?.let { map.putDouble("cycles", it) }
+    result.timeEnabledNs?.toDouble()?.let { map.putDouble("timeEnabledNs", it) }
+    result.timeRunningNs?.toDouble()?.let { map.putDouble("timeRunningNs", it) }
+    result.counterErrno?.toDouble()?.let { map.putDouble("counterErrno", it) }
+    return map
+  }
+
+  @Synchronized
   override fun invalidate() {
+    for (window in benchmarkWindows.values) window.close()
+    benchmarkWindows.clear()
     ReactMarker.removeListener(contentAppearedListener)
     super.invalidate()
   }

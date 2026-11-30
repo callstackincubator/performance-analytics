@@ -1,4 +1,4 @@
-import { Android, type HybridObject } from 'nitro-core';
+import { Android, iOS, type HybridObject } from 'nitro-core';
 
 export * from '#nitro/ThreadBenchmark';
 
@@ -15,6 +15,7 @@ export interface ThreadBenchmarkResult {
   counterErrno?: number;
 }
 
+@iOS({ language: 'swift', implementation: { className: 'HybridThreadBenchmark' } })
 @Android({
   language: 'kotlin',
   implementation: { className: 'HybridThreadBenchmark' },

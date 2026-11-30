@@ -1,3 +1,4 @@
+import { runChecksumBenchmark } from './runChecksumBenchmark';
 import { useCallback, useRef, useState } from 'react';
 import { PerformanceAnalytics } from '@callstack/performance-analytics-react-nitro';
 import {
@@ -23,6 +24,16 @@ export function App() {
   const keyInput = useRef<TextInputRef>(null);
   const [recording, setRecording] = useState(false);
   const [status, setStatus] = useState('');
+
+  const benchmarkGesture = useCallback(() => {
+    const tap = new TapGestureRecognizer();
+    tap.onTap = () => {
+      const result = runChecksumBenchmark();
+      const report = JSON.stringify(result);
+      setStatus(report);
+    };
+    return [tap];
+  }, []);
 
   const gestures = useCallback(() => {
     const tap = new TapGestureRecognizer();
@@ -80,6 +91,9 @@ export function App() {
         gestureRecognizers={gestures}
       >
         {recording ? 'Flush samples' : 'Start recording'}
+      </Text>
+      <Text color={textColor} layout={{ height: 44 }} gestureRecognizers={benchmarkGesture}>
+        Run thread benchmark
       </Text>
       <Text color={textColor}>{status}</Text>
     </View>

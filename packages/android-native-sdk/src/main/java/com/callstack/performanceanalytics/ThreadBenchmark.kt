@@ -6,7 +6,7 @@ import com.facebook.soloader.nativeloader.NativeLoader
 import com.facebook.soloader.nativeloader.SystemDelegate
 
 /** An explicit measurement of the OS thread that constructs this window. */
-class ThreadBenchmark(val name: String) {
+class ThreadBenchmark(val name: String) : AutoCloseable {
   private val owner = Thread.currentThread()
   private val threadId = Process.myTid()
   private val mHybridData: HybridData
@@ -16,6 +16,7 @@ class ThreadBenchmark(val name: String) {
     mHybridData = initHybrid()
   }
 
+  @Synchronized
   fun end(): Result {
     val caller = Thread.currentThread()
     check(caller === owner) { "End the benchmark on the thread that started it." }
@@ -38,6 +39,12 @@ class ThreadBenchmark(val name: String) {
       timeRunningNs = if (hasReading) reading.runningNs else null,
       counterErrno = if (hasReading) null else reading.error
     )
+  }
+
+  /** Release an unfinished window without taking a reading. */
+  @Synchronized
+  override fun close() {
+    mHybridData.resetNative()
   }
 
   data class Result(

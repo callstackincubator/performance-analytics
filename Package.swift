@@ -19,6 +19,10 @@ let package = Package(
       linkerSettings: [
         .linkedLibrary("z")
       ]
+    ),
+    .testTarget(
+      name: "CallstackPerformanceAnalyticsTests",
+      dependencies: ["CallstackPerformanceAnalytics"]
     )
   ]
 )

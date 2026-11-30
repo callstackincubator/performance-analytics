@@ -267,9 +267,12 @@ but uploads only completed sessions from previous app processes. Restart the
 app and flush to send a completed session. The server commits sessions before
 acknowledging them and deduplicates retries by project and session ID.
 
-### Android thread benchmarks
+### Thread benchmarks
 
-Use `com.callstack.performanceanalytics.ThreadBenchmark` on any app thread.
+React Native and React Nitro export `ThreadBenchmark` on Android and iOS.
+Import it from the adapter your app uses. Swift apps can construct
+`try ThreadBenchmark(name:)` from `CallstackPerformanceAnalytics`. Kotlin apps
+use `com.callstack.performanceanalytics.ThreadBenchmark` on any app thread.
 Each instance starts a named window and returns its result once, on the thread
 that created it. Opening a window opts into the hardware counters. The API
 can run independently of analytics setup, sampling and upload.
@@ -286,19 +289,26 @@ try {
 
 | Field | Meaning |
 | --- | --- |
-| `name`, `threadId` | Window name and Linux TID of the calling thread. |
+| `name`, `threadId` | Window name and OS thread ID of the caller. |
 | `elapsedMs` | Monotonic wall time including waits within this window. |
 | `threadCpuMs` | CPU time consumed by this thread, from `CLOCK_THREAD_CPUTIME_ID`. The telemetry field `cpuTotalTimeMs` covers the whole process. |
 | `instructions`, `cycles` | Raw retired instructions and CPU cycles for user-space execution on this thread. Both events share one Linux perf group. |
 | `countersAvailable` | True when the group supplied counts with positive running time. |
-| `timeEnabledNs`, `timeRunningNs` | Kernel-reported enabled and scheduled time. Equal positive values mean full coverage. A smaller running time means partial coverage. Counts are unscaled. |
-| `counterErrno` | Linux error number when opening, controlling or reading the group fails. The clocks remain available. |
+| `timeEnabledNs`, `timeRunningNs` | Android kernel-reported enabled and scheduled time. Equal positive values mean full coverage. A smaller running time means partial coverage. Counts are unscaled. |
+| `counterErrno` | Platform error number when the counters are unavailable. The clocks remain available. |
 
 Unavailable hardware values are nullable on Android and optional in JavaScript.
 A group scheduled for zero time reports its coverage and omits both counts.
 Each participating thread needs its own window. Use a separate monotonic timer
 from dispatch to completion for the duration of a multi-thread action.
-[Release harness and CI invocation](apps/example-react-nitro/benchmarks/README.md)
+On iOS, both adapters return the Darwin thread ID and the two clocks.
+`countersAvailable` is false and `counterErrno` is `ENOTSUP`. The in-app
+result omits instructions, cycles and counter coverage. XCTest can separately
+collect CPU metrics for a performance-test block on its calling thread.
+[Apple’s XCTCPUMetric](https://developer.apple.com/documentation/xctest/xctcpumetric)
+
+[React Native Release example](apps/example-react-native/benchmarks) ·
+[Android instrumentation and CI invocation](apps/example-react-nitro/benchmarks/README.md)
 
 ## Development
 

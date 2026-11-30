@@ -165,6 +165,8 @@ NSDictionary<NSString *, NSNumber *> *MargeloAnalyticsGetStartupTiming(void) {
   id _Nullable _contentDidAppearObserver;
   bool _didInstallStartupTimingObservers;
   bool _autoInjectFCP;
+  NSMutableDictionary<NSNumber *, PKThreadBenchmark *> *_benchmarkWindows;
+  uint64_t _nextBenchmarkHandle;
 #ifdef RCT_NEW_ARCH_ENABLED
   bool _didInstallCppBindings;
   NSString* _Nullable _installErrorMessage;
@@ -307,6 +309,33 @@ enableTouchTracking:(BOOL)enableTouchTracking
              autoInjectFCP:NO
        enableTouchTracking:enableTouchTracking];
 #endif
+}
+
+- (NSNumber *)beginThreadBenchmark:(NSString *)name
+{
+  @synchronized (self) {
+    NSError *error = nil;
+    PKThreadBenchmark *window = [CallstackPerformanceAnalyticsObjC beginThreadBenchmark:name error:&error];
+    if (window == nil) [NSException raise:NSInvalidArgumentException format:@"%@", error.localizedDescription];
+    if (_benchmarkWindows == nil) _benchmarkWindows = [NSMutableDictionary new];
+    NSNumber *handle = @(++_nextBenchmarkHandle);
+    _benchmarkWindows[handle] = window;
+    return handle;
+  }
+}
+
+- (NSDictionary *)endThreadBenchmark:(double)handle
+{
+  @synchronized (self) {
+    NSNumber *key = @(handle);
+    PKThreadBenchmark *window = _benchmarkWindows[key];
+    if (window == nil) [NSException raise:NSInvalidArgumentException format:@"Unknown benchmark window."];
+    NSError *error = nil;
+    NSDictionary *result = [CallstackPerformanceAnalyticsObjC endThreadBenchmark:window error:&error];
+    if (result == nil) [NSException raise:NSInvalidArgumentException format:@"%@", error.localizedDescription];
+    [_benchmarkWindows removeObjectForKey:key];
+    return result;
+  }
 }
 
 - (NSDictionary *)getStartupMarks
