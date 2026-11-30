@@ -36,13 +36,13 @@ test('replayed fixtures: a window gives the hand-computed CPU and memory', () =>
   assert.equal(cpu.length, 35);
   assert.deepEqual(cpu[0], { at: 5_000_000, deviceUs: 1_000_000_000, cpuTimeUs: 0, memoryBytes: 50 * MiB, epoch: 1 });
   // window A: brackets tm 1_001_000 (k=10, cpu 500) and 1_002_000 (k=20, cpu 1100): 600 ms cpu over 1000 ms = 60 %; peak of k=11..19 is k=15
-  const a = reduce(cpu, [], 5_001_050, 5_001_950);
+  const a = reduce(cpu, 5_001_050, 5_001_950);
   assert.equal(a.cpu, 60);
   assert.equal(a.memory, 60);
   assert.equal(a.windowMs, 1000);
   assert.equal(a.sampleCount, 11);
   // window C, second launch (epoch 2): k=30..37, 40 ms cpu per 100 ms step: 280 ms over 700 ms = 40 %
-  const c = reduce(cpu, [], 5_003_050, 5_003_650);
+  const c = reduce(cpu, 5_003_050, 5_003_650);
   assert.equal(c.cpu, 40);
   assert.equal(c.memory, 40);
   assert.equal(c.windowMs, 700);
@@ -50,17 +50,17 @@ test('replayed fixtures: a window gives the hand-computed CPU and memory', () =>
 
 test('replayed fixtures keep the null semantics', () => {
   const cpu = replay().cpuSamples();
-  assert.equal(reduce(cpu, [], 5_002_350, 5_003_250).cpu, null, 'epoch change: the window brackets the relaunch');
-  assert.equal(reduce(cpu, [], 5_003_500, 5_004_500).cpu, null, 'no sample at or after t1');
-  assert.equal(reduce(cpu, [], 4_990_000, 5_000_500).cpu, null, 'no sample at or before t0');
-  assert.equal(reduce(cpu, [], 5_002_350, 5_003_250).memory, 50, 'memory still reads the samples inside');
+  assert.equal(reduce(cpu, 5_002_350, 5_003_250).cpu, null, 'epoch change: the window brackets the relaunch');
+  assert.equal(reduce(cpu, 5_003_500, 5_004_500).cpu, null, 'no sample at or after t1');
+  assert.equal(reduce(cpu, 4_990_000, 5_000_500).cpu, null, 'no sample at or before t0');
+  assert.equal(reduce(cpu, 5_002_350, 5_003_250).memory, 50, 'memory still reads the samples inside');
   assert.equal(new Set(cpu.map((s) => s.epoch)).size, 2);
 });
 
 test('a counter regression inside one launch gives null CPU', () => {
   const ing = new LabIngest(0);
   ing.push({ v: 1, pings: [{ t0: 0, t1: 10, th: 1005 }], samples: [{ seq: 1, tm: 0, cpuMs: 900, memBytes: MiB }, { seq: 2, tm: 100, cpuMs: 10, memBytes: MiB }] }, 0);
-  assert.equal(reduce(ing.cpuSamples(), [], 50, 60).cpu, null);
+  assert.equal(reduce(ing.cpuSamples(), 50, 60).cpu, null);
 });
 
 test('samples without cpuMs or memBytes are dropped; a new seq run or backwards tm starts a new epoch', () => {

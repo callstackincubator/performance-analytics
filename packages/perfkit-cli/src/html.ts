@@ -2,7 +2,7 @@ import { observerLine } from './core/metrics/lab/observer.ts';
 import { THERMAL_NAMES } from './core/metrics/lab/state.ts';
 import { budgetOp, type Aggregate, type BudgetCheck, type MetricKey } from './metrics.ts';
 import { compareWarnings, deviceLine, freqLabel, reportWarnings, runDeviceNotes, valueOf, type DeviceMeta, type DeviceState, type Reading } from './device-meta.ts';
-import { fmt, fpsCell, runsOf, type MeasureRecord, type PerfReport, type PhaseRecord, type StepRecord } from './report.ts';
+import { fmt, runsOf, type MeasureRecord, type PerfReport, type PhaseRecord, type StepRecord } from './report.ts';
 
 const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -93,10 +93,10 @@ function renderCard(r: PerfReport): string {
       const rows = m.iterations
         .map(
           (it) =>
-            `<tr class="iter ${it.phase}" data-phase="${it.phase}"><td class="n">${it.n}</td><td>${it.phase}</td><td>${phaseCell(it.run)}</td><td>${phaseCell(it.reset)}</td><td>${phaseCell(it.ready)}</td><td>${[cacheOf(it.run) && `run:${cacheOf(it.run)}`, cacheOf(it.reset) && `reset:${cacheOf(it.reset)}`].filter(Boolean).join(' ') || '–'}</td><td class="n" title="${esc(it.displayNote ?? (it.displayStart ? `from ${it.displayStart}` : ''))}">${fmt(it.metrics.initialDisplay)}</td><td class="n" title="${esc(it.displayNote ?? '')}">${fmt(it.metrics.fullDisplay)}</td><td class="n">${fmt(it.metrics.cpu)}</td><td class="n">${fmt(it.metrics.memory)}</td><td class="n">${fmt(it.metrics.jank)}</td><td class="n">${fmt(it.metrics.hitch)}</td><td class="n">${esc(fpsCell(r, it.metrics.fps))}</td><td class="n" title="${esc(it.metricsGap ?? '')}">${fmt(it.windowMs)}${it.metricsGap ? ' <b>gap</b>' : ''}</td><td class="n">${fmt(it.sampleCount)}</td></tr>`,
+            `<tr class="iter ${it.phase}" data-phase="${it.phase}"><td class="n">${it.n}</td><td>${it.phase}</td><td>${phaseCell(it.run)}</td><td>${phaseCell(it.reset)}</td><td>${phaseCell(it.ready)}</td><td>${[cacheOf(it.run) && `run:${cacheOf(it.run)}`, cacheOf(it.reset) && `reset:${cacheOf(it.reset)}`].filter(Boolean).join(' ') || '–'}</td><td class="n" title="${esc(it.displayNote ?? (it.displayStart ? `from ${it.displayStart}` : ''))}">${fmt(it.metrics.initialDisplay)}</td><td class="n" title="${esc(it.displayNote ?? '')}">${fmt(it.metrics.fullDisplay)}</td><td class="n">${fmt(it.metrics.cpu)}</td><td class="n">${fmt(it.metrics.memory)}</td><td class="n">${fmt(it.metrics.jank)}</td><td class="n">${fmt(it.metrics.hitch)}</td><td class="n" title="${esc(it.metricsGap ?? '')}">${fmt(it.windowMs)}${it.metricsGap ? ' <b>gap</b>' : ''}</td><td class="n">${fmt(it.sampleCount)}</td></tr>`,
         )
         .join('');
-      const agg = m.aggregate ? Object.entries(m.aggregate).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${esc(k === 'fps' ? fpsCell(r, v.p50) : fmt(v.p50))}</td><td class="n">${esc(k === 'fps' ? fpsCell(r, v.p95) : fmt(v.p95))}</td></tr>`).join('') : '';
+      const agg = m.aggregate ? Object.entries(m.aggregate).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${esc(fmt(v.p50))}</td><td class="n">${esc(fmt(v.p95))}</td></tr>`).join('') : '';
       const budgets = m.budgets.length
         ? `<table class="small"><thead><tr><th></th><th>budget</th><th>limit</th><th>actual</th></tr></thead><tbody>${m.budgets
             .map((b) => `<tr><td>${b.skipped ? `<span class="badge skip" title="${esc(b.skipped)}">skipped</span>` : badge(b.pass, b.pass ? '✓' : '✗')}</td><td>${esc(b.metric)}.${esc(b.stat)}</td><td class="n">${budgetOp(b.metric) === ">=" ? "≥" : "≤"} ${b.limit}</td><td class="n ${b.skipped ? 'mut' : b.pass ? 'ok' : 'bad'}">${fmt(b.actual)}</td></tr>`)
@@ -105,7 +105,7 @@ function renderCard(r: PerfReport): string {
       return `<div class="measure"><h4>measure <code>${esc(m.name)}</code></h4>
 <div class="cols"><div><h5>Aggregate <span class="mut">(measured only)</span></h5><table class="small"><thead><tr><th>metric</th><th>p50</th><th>p95</th></tr></thead><tbody>${agg}</tbody></table></div>
 <div><h5>Budgets</h5>${budgets}</div></div>
-<details class="iters" open><summary>Iterations (<span class="shown">${m.iterations.length}</span>/${m.iterations.length})</summary><div class="scroll"><table><thead><tr><th>#</th><th>phase</th><th>run</th><th>reset</th><th>ready</th><th>cache</th><th>initialDisplay ms</th><th>fullDisplay ms</th><th title="% of one core over the samples bracketing the run">cpu %</th><th title="peak, MB">mem MB</th><th title="% of frames that missed their deadline (iOS 18+)">jank %</th><th title="presentation time lost to missed frames, ms per second (iOS 18+)">hitch ms/s</th><th title="device-wide display FPS, Android physical device only">fps</th><th title="wall time the cpu figure covers">window ms</th><th>samples</th></tr></thead><tbody>${rows}</tbody></table></div></details></div>`;
+<details class="iters" open><summary>Iterations (<span class="shown">${m.iterations.length}</span>/${m.iterations.length})</summary><div class="scroll"><table><thead><tr><th>#</th><th>phase</th><th>run</th><th>reset</th><th>ready</th><th>cache</th><th>initialDisplay ms</th><th>fullDisplay ms</th><th title="% of one core over the samples bracketing the run">cpu %</th><th title="peak, MB">mem MB</th><th title="% of frames that missed their deadline">jank %</th><th title="time lost to missed frames, ms per second">hitch ms/s</th><th title="wall time the cpu figure covers">window ms</th><th>samples</th></tr></thead><tbody>${rows}</tbody></table></div></details></div>`;
   };
   const allRuns = runsOf(r);
   const multi = allRuns.length > 1;
@@ -118,7 +118,7 @@ function renderCard(r: PerfReport): string {
     })
     .join('');
   const aggTable = (a: Aggregate) =>
-    `<table class="small"><thead><tr><th>metric</th><th>p50</th><th>p95</th></tr></thead><tbody>${(Object.entries(a) as [MetricKey, { p50: number | null; p95: number | null }][]).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${esc(k === 'fps' ? fpsCell(r, v.p50) : fmt(v.p50))}</td><td class="n">${esc(k === 'fps' ? fpsCell(r, v.p95) : fmt(v.p95))}</td></tr>`).join('')}</tbody></table>`;
+    `<table class="small"><thead><tr><th>metric</th><th>p50</th><th>p95</th></tr></thead><tbody>${(Object.entries(a) as [MetricKey, { p50: number | null; p95: number | null }][]).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${esc(fmt(v.p50))}</td><td class="n">${esc(fmt(v.p95))}</td></tr>`).join('')}</tbody></table>`;
   const budgetTable = (bs: BudgetCheck[]) =>
     bs.length
       ? `<table class="small"><thead><tr><th></th><th>budget</th><th>limit</th><th>actual</th></tr></thead><tbody>${bs.map((b) => `<tr><td>${b.skipped ? `<span class="badge skip" title="${esc(b.skipped)}">skipped</span>` : badge(b.pass, b.pass ? '✓' : '✗')}</td><td>${esc(b.metric)}.${esc(b.stat)}</td><td class="n">${budgetOp(b.metric) === ">=" ? "≥" : "≤"} ${b.limit}</td><td class="n ${b.skipped ? 'mut' : b.pass ? 'ok' : 'bad'}">${fmt(b.actual)}</td></tr>`).join('')}</tbody></table>`
@@ -136,7 +136,7 @@ function renderCard(r: PerfReport): string {
     : '';
   return `<section class="card" data-title="${esc(r.title)}" data-status="${r.status}">
 <header><h2>${esc(r.title)}</h2>${badge(passed, r.status.toUpperCase())}</header>
-<p class="meta">device <b>${esc(r.device)}</b> · build ${esc(r.build)} · ${r.iterations.warmup} warmup + ${r.iterations.measured} measured · ${(r.durationMs / 1000).toFixed(1)}s · ${esc(r.startedAt)}${r.metricSources?.length ? ` · real: ${esc(r.metricSources.join(', '))}` : ''}${r.fpsAvailable === false ? ' · fps n/a (Android physical device only)' : ' · fps is device-wide'}${budgetsTotal ? ` · budgets ${budgetsTotal - budgetsFailed}/${budgetsTotal} pass` : ''}</p>
+<p class="meta">device <b>${esc(r.device)}</b> · build ${esc(r.build)} · ${r.iterations.warmup} warmup + ${r.iterations.measured} measured · ${(r.durationMs / 1000).toFixed(1)}s · ${esc(r.startedAt)}${r.metricSources?.length ? ` · real: ${esc(r.metricSources.join(', '))}` : ''}${budgetsTotal ? ` · budgets ${budgetsTotal - budgetsFailed}/${budgetsTotal} pass` : ''}</p>
 ${r.labObserver ? `<p class="meta observer">observer: ${esc(observerLine(r.labObserver))}</p>` : ''}${renderDevice(r.deviceMeta, r.previousRun?.warnings, runsOf(r).length < 2)}${r.error ? `<p class="err">error: ${esc(r.error)}</p>` : ''}
 <details class="mocks" open><summary>Mocks (${r.mocks.length})</summary><div class="scroll"><table><thead><tr><th>route</th><th>kind</th><th>input</th><th>fixture</th><th>hash</th><th>status</th><th>items</th></tr></thead><tbody>${mocks}</tbody></table></div></details>
 ${crossBlock}${runsHtml}</section>`;
@@ -182,7 +182,7 @@ $('.f-agg').forEach(function(sel){sel.addEventListener('change',function(){
 export function renderHtml(reports: PerfReport[]): string {
   const failed = reports.filter((r) => r.status === 'failed').length;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Perf report</title><style>${CSS}</style></head><body>
-<h1>Perf report</h1><p class="banner">${reports.length} test${reports.length === 1 ? '' : 's'}, ${failed ? `<span class="bad">${failed} failed</span>` : '<span class="ok">all passed</span>'}. CPU, memory and FPS are measured on the device; initialDisplay and fullDisplay (iOS) come from the app's own paint events. Machinery columns (cache, mocks, reset/ready) are real. Warmup rows are dimmed and excluded from p50/p95.</p>
+<h1>Perf report</h1><p class="banner">${reports.length} test${reports.length === 1 ? '' : 's'}, ${failed ? `<span class="bad">${failed} failed</span>` : '<span class="ok">all passed</span>'}. CPU, memory, jank and hitch are measured on the device; initialDisplay and fullDisplay come from the app's own paint events. Machinery columns (cache, mocks, reset/ready) are real. Warmup rows are dimmed and excluded from p50/p95.</p>
 ${compareWarnings(reports).map((w) => `<p class="warn">⚠ ${esc(w)}</p>`).join('')}
 <div class="filters"><label>Test <select id="f-test"><option value="">all</option></select></label>
 <label>Status <select id="f-status"><option value="">all</option><option value="passed">passed</option><option value="failed">failed</option></select></label>

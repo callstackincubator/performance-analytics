@@ -4,7 +4,7 @@ import type { PerfReport } from './report.ts';
 import { renderCliSummary, supportsColor } from './summary.ts';
 
 const report = {
-  title: 't', startedAt: '', durationMs: 1500, status: 'failed', error: 'budgets: x', device: 'iPhone 17', build: 'release', metricSources: ['proc'], fpsScope: 'device', fpsAvailable: false,
+  title: 't', startedAt: '', durationMs: 1500, status: 'failed', error: 'budgets: x', device: 'iPhone 17', build: 'release', metricSources: ['proc'],
   iterations: { warmup: 1, measured: 2 }, setup: { steps: [] },
   mocks: [{ route: 'GET /users', kind: 'generate', input: 'User', file: 'f', hash: 'abcdef123456', status: 'reused', generateMs: 0, items: 900 }],
   measures: [{

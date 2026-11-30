@@ -299,15 +299,14 @@ import { perf } from 'perfkit-cli'; // add mock here to use mock.generate / mock
  * Configure the performance test.
  */
 perf.iterations({ warmup: 1, measured: 5 });
-// iOS: the app's own performance.measure names that end the screen (an event that never fires gives n/a)
+// the app's own performance.measure names that end the screen (an event that never fires gives n/a)
 // perf.display({ initial: 'example.fcp', full: 'example.lcp' });
-perf.budget('fullDisplay', { p50: 500, p95: 800 }); // ms, from perf.display (iOS)
-// perf.budget('initialDisplay', { p50: 200, p95: 350 }); // ms, from perf.display (iOS)
+perf.budget('fullDisplay', { p50: 500, p95: 800 }); // ms, from perf.display
+// perf.budget('initialDisplay', { p50: 200, p95: 350 }); // ms, from perf.display
 // perf.budget('cpu', { p50: 30, p95: 50 }); // % of one core, measured (100 = one full core)
 // perf.budget('memory', { p50: 250, p95: 300 }); // peak MB, measured
-// perf.budget('jank', { p50: 2, p95: 10 }); // % of frames that missed their deadline (iOS 18+, from perfkit-sdk lab mode)
-// perf.budget('hitch', { p95: 5 }); // ms of lost presentation time per second (iOS 18+)
-// perf.budget('fps', { p50: 55 }); // mean display FPS; Android physical device only (skipped with a warning elsewhere)
+// perf.budget('jank', { p50: 2, p95: 10 }); // % of frames that missed their deadline (from perfkit-sdk lab mode; iOS 18+)
+// perf.budget('hitch', { p95: 5 }); // ms lost to missed frames per second
 
 /**
  * Mock the API response for the users list screen.

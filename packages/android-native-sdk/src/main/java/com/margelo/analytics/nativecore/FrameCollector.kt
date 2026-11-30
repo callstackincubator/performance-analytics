@@ -22,6 +22,9 @@ internal object FrameCollector {
   private var handler: Handler? = null
   private var enabled = false
 
+  /** Frames since the last lab tick; drained by `LabSink` into an `app.frames` event. */
+  internal val labStats = LabFrameStats()
+
   private class Scope(
     val since: Long,
     val screen: String,
@@ -113,6 +116,7 @@ internal object FrameCollector {
     val scope = scopes[index]
     scope.lostReports += dropped
     if (firstDraw || duration < 0 || deadline <= 0) return
+    labStats.record(duration, deadline)
     scope.total++
     scope.duration += duration
     if (duration > deadline) {

@@ -1,11 +1,11 @@
 /**
- * `cpu` (% of one core), `memory` (peak MB), `jank` / `hitch` (iOS) and `fps` (Android Perfetto, device-wide, physical devices only) are measured;
- * `jank` = % of frames in the window that missed their deadline, `hitch` = presentation time lost to them (ms per second), both from the
- * perfkit-sdk lab stream (iOS 18+; null on Android and when the app reported no frames). `fps` is null where unavailable (iOS, simulator/emulator, or no sample in the window). `initialDisplay`/`fullDisplay` (ms) come from the
- * app's paint events (iOS, `perf.display`) and are null when the app reported none, and on Android.
+ * `cpu` (% of one core), `memory` (peak MB), `jank` and `hitch` are measured, all from the perfkit-sdk lab stream (both platforms).
+ * `jank` = % of frames in the window that missed their deadline, `hitch` = time lost to them (ms per second); null when the app reported
+ * no frames (iOS < 18, an SDK without them). There is no `fps`: it was dropped in the 0.1 decision, budget on jank. `initialDisplay`/`fullDisplay` (ms)
+ * come from the app's paint events (`perf.display`) and are null when the app reported none.
  */
-export type Metrics = { initialDisplay: number | null; fullDisplay: number | null; cpu: number | null; memory: number | null; fps: number | null; jank: number | null; hitch: number | null };
-export const METRIC_KEYS = ['initialDisplay', 'fullDisplay', 'cpu', 'memory', 'fps', 'jank', 'hitch'] as const;
+export type Metrics = { initialDisplay: number | null; fullDisplay: number | null; cpu: number | null; memory: number | null; jank: number | null; hitch: number | null };
+export const METRIC_KEYS = ['initialDisplay', 'fullDisplay', 'cpu', 'memory', 'jank', 'hitch'] as const;
 export type MetricKey = (typeof METRIC_KEYS)[number];
 
 export const round = (n: number, d = 0) => Math.round(n * 10 ** d) / 10 ** d;
@@ -21,8 +21,8 @@ export type Budgets = Partial<Record<MetricKey, { p50?: number; p95?: number }>>
 
 export type Aggregate = Record<MetricKey, { p50: number | null; p95: number | null }>;
 
-/** Metrics where higher is better: a budget is a floor, and `p95` is the worst-5% tail (the 5th percentile). */
-export const HIGHER_IS_BETTER: readonly MetricKey[] = ['fps'];
+/** Metrics where higher is better: a budget is a floor, and `p95` is the worst-5% tail (the 5th percentile). None today (fps was dropped). */
+export const HIGHER_IS_BETTER: readonly MetricKey[] = [];
 
 /** p50/p95 over the non-null values (nearest rank, no trimming); a metric with no values gets nulls. For HIGHER_IS_BETTER metrics `p95` is the 5th percentile, so p95 is always the bad tail. */
 export function aggregate(samples: Metrics[]): Aggregate {
@@ -50,7 +50,7 @@ export function crossRunAggregates(perRun: Aggregate[], samples: Metrics[]): { p
   return { pooled: aggregate(samples), median };
 }
 
-/** `skipped` = the metric has no value (e.g. an FPS budget on a simulator): warned about, never failed. */
+/** `skipped` = the metric has no value (e.g. a jank budget when the app reported no frames): warned about, never failed. */
 export type BudgetCheck = { metric: MetricKey; stat: 'p50' | 'p95'; limit: number; actual: number | null; pass: boolean; skipped?: string };
 
 export function checkBudgets(agg: Aggregate, budgets: Budgets = {}): BudgetCheck[] {
@@ -62,8 +62,7 @@ export function checkBudgets(agg: Aggregate, budgets: Budgets = {}): BudgetCheck
       const actual = agg[metric]?.[stat] ?? null;
       if (actual === null) {
         const why =
-          metric === 'fps' ? 'FPS is only measured on an Android physical device (n/a on iOS, simulators and emulators; use jank on iOS)'
-          : metric === 'jank' || metric === 'hitch' ? `no frames reported in the measured windows (${metric} needs iOS 18+ with a lab-mode perfkit-sdk build; n/a on Android)`
+          metric === 'jank' || metric === 'hitch' ? `no frames reported in the measured windows (${metric} needs a lab-mode perfkit-sdk build, and iOS 18+ on iOS)`
           : `no ${metric} samples in the measured windows`;
         out.push({ metric, stat, limit, actual: null, pass: true, skipped: why });
       } else out.push({ metric, stat, limit, actual, pass: HIGHER_IS_BETTER.includes(metric) ? actual >= limit : actual <= limit });

@@ -138,8 +138,8 @@ test('readDeviceStart/End: android reads, partial failure, other platforms', asy
 
 const phase = { pass: true, ms: 5, steps: [] };
 const base = (title: string, deviceMeta?: DeviceMeta) =>
-  ({ title, startedAt: 'now', durationMs: 1000, status: 'passed', device: 'd', build: 'release', metricSources: [], fpsScope: 'device', fpsAvailable: false, iterations: { warmup: 0, measured: 1 }, setup: { steps: [] }, mocks: [], ...(deviceMeta ? { deviceMeta } : {}),
-    measures: [{ name: 'm', iterations: [{ n: 0, phase: 'measured', run: phase, reset: phase, ready: null, mockRequests: 0, mockItemsServed: 0, metrics: { initialDisplay: 1, fullDisplay: 2, cpu: 3, memory: 4, fps: null } }], aggregate: {}, budgets: [] }] }) as unknown as PerfReport;
+  ({ title, startedAt: 'now', durationMs: 1000, status: 'passed', device: 'd', build: 'release', metricSources: [], iterations: { warmup: 0, measured: 1 }, setup: { steps: [] }, mocks: [], ...(deviceMeta ? { deviceMeta } : {}),
+    measures: [{ name: 'm', iterations: [{ n: 0, phase: 'measured', run: phase, reset: phase, ready: null, mockRequests: 0, mockItemsServed: 0, metrics: { initialDisplay: 1, fullDisplay: 2, cpu: 3, memory: 4 } }], aggregate: {}, budgets: [] }] }) as unknown as PerfReport;
 
 test('CLI, markdown and HTML show the device line and warnings; old reports still render', () => {
   const m = { ...meta(probes({ lowPower: '1\n' }), probes({ status: 1, skin: 38.4 })), environment: environmentRecord({ lowPower: 'off' }, 'warn', [{ option: 'lowPower', status: 'failed', before: 'on', error: 'did not take' }]) };
@@ -213,7 +213,7 @@ test('iOS: runDeviceNotes lists state before/after, cooldown, thermal changes an
   assert.match(runDeviceNotes(iosBase)[0], /state not recorded: x/);
 });
 
-const iosReport = (dm: DeviceMeta, over: object = {}): PerfReport => ({ title: 'ios list', startedAt: '2026-11-30T00:00:00.000Z', durationMs: 1000, status: 'passed', device: 'iPhone', build: 'release', metricSources: ['perfkit-lab'], fpsScope: 'device', fpsAvailable: false, platform: 'ios', deviceMeta: dm, iterations: { warmup: 0, measured: 0 }, setup: { steps: [] }, mocks: [], measures: [], ...over }) as PerfReport;
+const iosReport = (dm: DeviceMeta, over: object = {}): PerfReport => ({ title: 'ios list', startedAt: '2026-11-30T00:00:00.000Z', durationMs: 1000, status: 'passed', device: 'iPhone', build: 'release', metricSources: ['perfkit-lab'], platform: 'ios', deviceMeta: dm, iterations: { warmup: 0, measured: 0 }, setup: { steps: [] }, mocks: [], measures: [], ...over }) as PerfReport;
 
 test('iOS state, cooldown, thermal changes and environment outcomes reach report.md, index.html and the history entry', () => {
   const dm: DeviceMeta = { ...withLabState(iosBase, lw(), lw({ tag: 'after', thermal: 1 })), cooldown: { timeoutMs: 120000, outcome: 'cooled', startState: 'fair', endState: 'nominal', waitedMs: 41200 }, thermal: { worst: 'fair', changes: [{ from: 'nominal', to: 'fair', measure: 'm', iteration: 2, phase: 'measured', during: 'iteration' }] }, environment: { requested: { screen: 'awake', cooldown: { timeoutMs: 120000 } }, enforce: 'warn', options: [{ option: 'screen', status: 'applied', before: 'auto-lock', after: 'idle timer disabled' }] } };

@@ -1,4 +1,4 @@
-import type { CpuSample, FpsSample, Reduced } from './types.ts';
+import type { CpuSample, Reduced } from './types.ts';
 
 const MB = 1024 * 1024;
 
@@ -9,9 +9,8 @@ const MB = 1024 * 1024;
  *    null without both brackets, across a collector restart (epoch change), or on a counter/clock regression.
  *  - memory: peak MB of the samples inside the window; when none falls inside (a run shorter than the sampling
  *    interval), the peak of the two bracketing samples; null when neither exists.
- *  - fps: mean of the non-null buckets overlapping the window; null when none.
  */
-export function reduce(cpu: CpuSample[], fps: FpsSample[], t0: number, t1: number): Reduced {
+export function reduce(cpu: CpuSample[], t0: number, t1: number): Reduced {
   const sorted = [...cpu].sort((a, b) => a.at - b.at);
   let lo = -1;
   let hi = -1;
@@ -33,8 +32,5 @@ export function reduce(cpu: CpuSample[], fps: FpsSample[], t0: number, t1: numbe
   const inside = within.length ? within : lo >= 0 && hi > lo ? [sorted[lo], sorted[hi]] : [];
   const memory = inside.length ? Math.max(...inside.map((s) => s.memoryBytes)) / MB : null;
 
-  const overlapping = fps.filter((b) => b.fps !== null && b.at > t0 && b.at - b.intervalMs < t1);
-  const fpsMean = overlapping.length ? overlapping.reduce((sum, b) => sum + (b.fps as number), 0) / overlapping.length : null;
-
-  return { cpu: cpuPercent, memory, fps: fpsMean, windowMs, sampleCount };
+  return { cpu: cpuPercent, memory, windowMs, sampleCount };
 }

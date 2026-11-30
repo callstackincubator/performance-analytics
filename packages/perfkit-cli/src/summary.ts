@@ -1,5 +1,5 @@
 import { compareWarnings, deviceLine, reportWarnings } from './device-meta.ts';
-import { fmt, fpsCell, type PerfReport } from './report.ts';
+import { fmt, type PerfReport } from './report.ts';
 import { budgetOp, type MetricKey } from './metrics.ts';
 
 export type SummaryOptions = { color?: boolean };
@@ -43,10 +43,10 @@ export function renderCliSummary(r: PerfReport, opts: SummaryOptions = {}): stri
   }
   for (const m of r.measures) {
     const measured = m.iterations.filter((i) => i.phase === 'measured').length;
-    lines.push('', `  ${bold(yellow(m.name))} ${dim(`${m.iterations.length} iterations, ${measured} measured${r.metricSources?.length ? ` · real: ${r.metricSources.join(', ')}` : ''}${r.fpsAvailable === false ? ' · fps n/a (Android physical device only)' : ''}`)}`, '');
+    lines.push('', `  ${bold(yellow(m.name))} ${dim(`${m.iterations.length} iterations, ${measured} measured${r.metricSources?.length ? ` · real: ${r.metricSources.join(', ')}` : ''}`)}`, '');
     const cm = r.crossRun?.find((c) => c.name === m.name);
     if (cm) {
-      const cell = (a: typeof cm.pooled, k: MetricKey, s: 'p50' | 'p95') => (k === 'fps' ? fpsCell(r, a[k][s]) : fmt(a[k][s]));
+      const cell = (a: typeof cm.pooled, k: MetricKey, s: 'p50' | 'p95') => fmt(a[k][s]);
       const rows = (Object.keys(cm.pooled) as MetricKey[]).map((k) => [k, cell(cm.pooled, k, 'p50'), cell(cm.pooled, k, 'p95'), cell(cm.median, k, 'p50'), cell(cm.median, k, 'p95')]);
       const w = [0, 1, 2, 3, 4].map((i) => Math.max([6, 3, 3, 3, 3][i], ...rows.map((x) => x[i].length)));
       lines.push(dim(`    across ${cm.runs} runs        pooled                median of runs`));
@@ -63,7 +63,7 @@ export function renderCliSummary(r: PerfReport, opts: SummaryOptions = {}): stri
         }
       }
     } else if (m.aggregate) {
-      const rows = Object.entries(m.aggregate).map(([k, v]) => [k, k === 'fps' ? fpsCell(r, v.p50) : fmt(v.p50), k === 'fps' ? fpsCell(r, v.p95) : fmt(v.p95)]);
+      const rows = Object.entries(m.aggregate).map(([k, v]) => [k, fmt(v.p50), fmt(v.p95)]);
       const w0 = Math.max(6, ...rows.map((x) => x[0].length));
       const w1 = Math.max(3, ...rows.map((x) => x[1].length));
       const w2 = Math.max(3, ...rows.map((x) => x[2].length));

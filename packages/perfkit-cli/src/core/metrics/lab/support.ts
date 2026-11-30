@@ -14,8 +14,8 @@ export function lanAddress(ifaces: ReturnType<typeof networkInterfaces> = networ
 
 export const labHostUrl = (address: string, port: number): string => `http://${address}:${port}`;
 
-/** Lab mode landed in the SDK with this source file (`ios-native-sdk` ships it into the pod). */
-const LAB_MARKER = 'LabMode.swift';
+/** Lab mode landed in the SDK with this source file (`ios-native-sdk` ships it into the pod, the Android AAR build compiles `LabMode.kt`). */
+const LAB_MARKERS = { ios: 'LabMode.swift', android: 'LabMode.kt' } as const;
 
 function findUp(from: string, rel: string): string | undefined {
   for (let d = from; ; d = dirname(d)) {
@@ -37,7 +37,8 @@ const hasFile = (dir: string, name: string): boolean => {
  * Checks the app's installed `margelo-analytics-sdk` can stream in lab mode: the JS side exposes `PerformanceAnalytics.lab`
  * (`lab` in its config types) and the iOS sources carry `LabMode.swift`. Returns a message to fail with, or undefined when it does.
  */
-export function labSupportProblem(root: string): string | undefined {
+export function labSupportProblem(root: string, platform: 'ios' | 'android' = 'ios'): string | undefined {
+  const LAB_MARKER = LAB_MARKERS[platform];
   const pkgJson = findUp(root, join('margelo-analytics-sdk', 'package.json'));
   if (!pkgJson) return 'perfkit lab metrics need the app to depend on margelo-analytics-sdk (perfkit-sdk), which is not installed in this project.';
   const dir = dirname(pkgJson);
@@ -47,13 +48,13 @@ export function labSupportProblem(root: string): string | undefined {
   } catch {
     // keep unknown
   }
-  const native = hasFile(join(dir, 'ios'), LAB_MARKER);
+  const native = hasFile(join(dir, platform), LAB_MARKER);
   const js = ['src', 'lib', 'dist'].some((d) => {
     const base = join(dir, d);
     return existsSync(base) && hasLabApi(base);
   });
   if (js || native) return undefined;
-  return `margelo-analytics-sdk ${version} in this project has no lab mode (PerformanceAnalytics.lab / ${LAB_MARKER} not found). Upgrade it to a perfkit-sdk release with lab mode, then rebuild with perfkit-cli build ios.`;
+  return `margelo-analytics-sdk ${version} in this project has no lab mode (PerformanceAnalytics.lab / ${LAB_MARKER} not found). Upgrade it to a perfkit-sdk release with lab mode, then rebuild with perfkit-cli build ${platform}.`;
 }
 
 function hasLabApi(base: string): boolean {

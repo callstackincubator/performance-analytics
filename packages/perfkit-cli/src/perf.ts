@@ -168,7 +168,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
         if (serials.length === 1) target.id = serials[0];
         else target.id = adbSerialForName(target.sessionDevice);
       }
-      // The session reports no kind for Android; an emulator's adb serial is `emulator-NNNN`, anything else is a phone (FPS only exists there).
+      // The session reports no kind for Android; an emulator's adb serial is `emulator-NNNN`, anything else is a phone.
       if (target?.platform === 'android' && target.id) target.kind = target.id.startsWith('emulator-') ? 'emulator' : 'device';
       const appId = pinnedAppOf(device) ?? pinnedAppOf(app) ?? configuredBundleId(root, (target?.platform ?? platform) as 'ios' | 'android');
       // CPU/RAM stream from the app's perfkit-sdk (lab mode) to a sink started here, before the launch. iOS: the launch tells the app the Mac's address.
@@ -210,7 +210,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
       });
 
       const instrumented = instrument(agent, () => current);
-      // real CPU/RAM (and FPS on a physical device); started once after app.open() so a marker never waits on a collector
+      // real CPU/RAM/frames from the lab stream; started once after app.open() so a marker never waits on a collector
       let metricsSession: MetricsSession | undefined;
       // the e2e runner's `transition` budget (see remainingMs); read from e2e.config.ts once the target is known
       let transitionMs = DEFAULT_TRANSITION_MS;
@@ -234,7 +234,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
         if (typeof spec.reset !== 'function') throw new Error(`measure('${name}'): reset is required (no hidden auto-reset)`);
         const it = spec.iterations ?? iterations;
         await prepareMeasuring();
-        // what the display times are read from; only the iOS lab stream carries events
+        // what the display times are read from; both platforms' lab streams carry events
         const displaySpec: DisplaySpec = { ...r.display, ...spec.display };
         const records: IterationRecord[] = [];
         const phase = async (fn: (() => unknown) | null): Promise<PhaseRecord | null> => {
@@ -255,14 +255,13 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
         const measureRec: MeasureRecord = { name, iterations: records, aggregate: undefined as any, budgets: [] };
         measures.push(measureRec);
         const samples: Metrics[] = [];
-        // CPU/RAM/FPS windows are read after the loop: FPS buckets arrive ~2 s late and the buffers keep every sample,
-        // so the wait overlaps the following iterations instead of idling inside each one.
+        // CPU/RAM/frames windows are read after the loop: the buffers keep every sample and event, so the wait for the last
+        // upload overlaps the following iterations instead of idling inside each one.
         type Real = Awaited<ReturnType<MetricsSession['window']>>;
         const pending: { rec: IterationRecord; promise: Promise<Real>; real?: Real }[] = [];
         const applyReal = (rec: IterationRecord, real: Real) => {
           rec.metrics.cpu = real.cpu == null ? null : round(real.cpu, 1);
           rec.metrics.memory = real.memory == null ? null : round(real.memory, 1);
-          rec.metrics.fps = real.fps == null ? null : round(real.fps, 1);
           rec.metrics.jank = real.frames?.jank == null ? null : round(real.frames.jank, 2);
           rec.metrics.hitch = real.frames?.hitch == null ? null : round(real.frames.hitch, 2);
           rec.windowMs = Math.round(real.windowMs);
@@ -304,7 +303,6 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
             fullDisplay: null,
             cpu: null,
             memory: null,
-            fps: null,
             jank: null,
             hitch: null,
           };
@@ -385,7 +383,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
                 throw e;
               }
             } else if (!target) {
-              console.warn('perf: no e2e agent-device session found; CPU, memory and FPS are not measured (reported as n/a).');
+              console.warn('perf: no e2e agent-device session found; CPU, memory and jank are not measured (reported as n/a).');
             }
             // device profile + state before the measured runs (environment applied, app open); never fails the test
             if (!process.env.PERF_COLLECT_ONLY) deviceMeta = await readDeviceStart(target, actualDevice === 'default target' ? undefined : actualDevice);
@@ -434,8 +432,6 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
           device: actualDevice,
           build,
           metricSources: metricsSession?.sources ?? [],
-          fpsScope: 'device',
-          fpsAvailable: metricsSession?.fpsAvailable ?? false,
           ...(metricsSession ? { platform: metricsSession.platform } : {}),
           ...(deviceMeta ? { deviceMeta } : {}),
           ...(labSink ? { labObserver: observerMeta(labIntervalMs ?? LAB_DEFAULT_INTERVAL_MS, measures, labPlatform === 'android' ? { readUs: labSink.ingest.lastReadUs } : undefined) } : {}),
@@ -486,9 +482,9 @@ type Perf = {
   iterations(iterations: Iterations): void;
   /** How many times each test in this scope runs end to end (default 1): every run is a fresh app launch with its own warmup + measured iterations. The report shows each run as its own table plus p50/p95 across runs (pooled and median-of-runs); budgets gate the pooled aggregate. `perfkit-cli run --runs n` overrides it. */
   runs(runs: number): void;
-  /** The app's own `performance.measure` (or mark) names whose end is the screen's initial / full display: `perf.display({ full: 'posts.lcp' })`. fullDisplay = the time from the start (cold launch: `app.launchStart`; in-app navigation: the SDK's route-change mark at the interaction) to the end of that measure; initialDisplay = the same to `initial`, which defaults to `app.fcp` on a cold launch. A missing event gives n/a. iOS only for now (Android reports n/a). The inner scope merges over the outer, per key. */
+  /** The app's own `performance.measure` (or mark) names whose end is the screen's initial / full display: `perf.display({ full: 'posts.lcp' })`. fullDisplay = the time from the start (cold launch: `app.launchStart`; in-app navigation: the SDK's route-change mark at the interaction) to the end of that measure; initialDisplay = the same to `initial`, which defaults to `app.fcp` on a cold launch. A missing event gives n/a. The inner scope merges over the outer, per key. */
   display(spec: DisplaySpec): void;
-  /** p50/p95 limit for one metric (ms for displays, % of one core for cpu, peak MB for memory, % of frames that missed their deadline for jank (iOS 18+), ms of lost presentation time per second for hitch (iOS 18+), mean display FPS for fps (a floor: actual must be >= limit, and p95 is the slowest-5% tail; Android physical device only, skipped with a warning elsewhere)). Per metric, an inner scope replaces an outer one. */
+  /** p50/p95 limit for one metric (ms for displays, % of one core for cpu, peak MB for memory, % of frames that missed their deadline for jank (iOS 18+ on iOS), ms lost to those frames per second for hitch (skipped with a warning where the app reported no frames)). Per metric, an inner scope replaces an outer one. */
   budget(metric: MetricKey, limits: BudgetLimits): void;
   /** Test timeout in ms (default 20 min). */
   timeout(ms: number): void;
@@ -496,7 +492,7 @@ type Perf = {
   device(name: string): void;
   /** Device environment for the tests in this scope: applied before each test's runs, restored after. Overrides `perfReporter({ environment })` key by key. */
   environment(config: EnvironmentInput): void;
-  /** Applies the `perf.budget` / `perf.environment` calls in `body` to one platform's runs only, e.g. `perf.platform('ios', () => perf.budget('fullDisplay', { p50: 1200 }))` (Android reports n/a for display metrics). They win over the same scope's platform-independent calls. In `perf.environment` any option can also be per platform: `{ install: { ios: 'keep', android: 'clear-data' } }`. The body must be synchronous. */
+  /** Applies the `perf.budget` / `perf.environment` calls in `body` to one platform's runs only, e.g. `perf.platform('ios', () => perf.budget('fullDisplay', { p50: 1200 }))` (display values differ per platform). They win over the same scope's platform-independent calls. In `perf.environment` any option can also be per platform: `{ install: { ios: 'keep', android: 'clear-data' } }`. The body must be synchronous. */
   platform(platform: 'ios' | 'android', body: () => void): void;
 };
 

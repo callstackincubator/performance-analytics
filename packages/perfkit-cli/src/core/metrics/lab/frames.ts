@@ -1,12 +1,11 @@
 import type { LabEvent } from './ingest.ts';
 
-/** The SDK's per-tick frame summary (perfkit-sdk iOS lab mode, iOS 18+): frames committed in one sample interval. */
+/** The SDK's per-tick frame summary (perfkit-sdk lab mode; iOS 18+ and Android): frames committed in one sample interval. */
 export const FRAMES_EVENT = 'app.frames';
 
 /**
  * Jank of one iteration. `jank` = % of the frames committed in the window that missed their deadline. `hitch` = presentation time
- * lost to those misses, in ms per second of window. Both null when the app never reported frames (iOS < 18, an SDK without them,
- * Android). `frames` is the (weighted) frame count behind them; an idle window has none, and then `jank` is null and `hitch` 0.
+ * lost to those misses, in ms per second of window. Both null when the app never reported frames (iOS < 18, an SDK without them). `frames` is the (weighted) frame count behind them; an idle window has none, and then `jank` is null and `hitch` 0.
  */
 export type Frames = { jank: number | null; hitch: number | null; frames: number; note?: string };
 
@@ -25,7 +24,7 @@ const num = (v: string | undefined): number => {
 export function computeFrames(events: LabEvent[], t0: number, t1: number): Frames {
   const buckets = events.filter((e) => e.name === FRAMES_EVENT && e.dur !== undefined && e.dur > 0);
   if (!buckets.length) {
-    return { ...EMPTY_FRAMES, note: 'the app reported no frames (needs iOS 18+ and a perfkit-sdk that streams `app.frames`: rebuild with `perfkit-cli build ios`)' };
+    return { ...EMPTY_FRAMES, note: 'the app reported no frames (needs a perfkit-sdk that streams `app.frames`, and iOS 18+ on iOS: rebuild with `perfkit-cli build`)' };
   }
   let frames = 0;
   let late = 0;

@@ -21,7 +21,7 @@ export type DoctorReport = {
   kind: DeviceKind;
   profile: { label: string; value: string; error?: string }[];
   rows: Row[];
-  /** iOS only: lab-mode checks, filled by the CLI (see doctor-lab.ts). */
+  /** Lab-mode checks, filled by the CLI (see doctor-lab.ts). */
   lab?: { label: string; ok: boolean; detail: string }[];
 };
 

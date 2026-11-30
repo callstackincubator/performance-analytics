@@ -1,6 +1,6 @@
 # Performance metrics architecture
 
-How perfkit-cli measures **CPU**, **memory**, **FPS**, **initialDisplay** and **fullDisplay**: what runs, when, which extra calls it makes, the constants involved, and the known limits.
+How perfkit-cli measures **CPU**, **memory**, **jank**, **hitch**, **initialDisplay** and **fullDisplay**: what runs, when, which extra calls it makes, the constants involved, and the known limits.
 
 Code lives in `packages/perfkit-cli/src/core/metrics/`, unless a path says otherwise. The prebuilt helpers live in `packages/perfkit-cli/native/`.
 
@@ -10,9 +10,7 @@ Code lives in `packages/perfkit-cli/src/core/metrics/`, unless a path says other
 flowchart LR
   perf[perf.ts measure loop] --> session[MetricsSession<br/>session.ts]
   session --> reduce[reduce.ts<br/>one value per window]
-  session --> icpu[Android + iOS CPU/RAM<br/>perfkit lab sink]
-  session --> afps[Android FPS<br/>mobile-dev-fps / Perfetto]
-  session --> ijank[iOS jank / hitch<br/>perfkit lab sink, app.frames events]
+  session --> lab[Android + iOS CPU/RAM, jank / hitch, display<br/>perfkit lab sink: samples + app.frames / app.fcp events]
   session --> quiet[Frame-quiet wait<br/>dumpsys gfxinfo, Android]
   reduce --> agg[metrics.ts<br/>p50/p95 + budgets]
   agg --> report[report JSON / HTML]
@@ -21,7 +19,7 @@ flowchart LR
 - Collectors start **once per test**, after `app.open()` and the device check. They stream until the test ends.
 - Every sample is timestamped on the **host** when it arrives (`performance.now()`), so device and host clocks never need aligning.
 - An iteration's metrics are the samples that fall around the host markers `t0` and `t1Metrics`.
-- Setting `PERF_COLLECT_ONLY` skips the collectors. With no agent-device session, CPU, memory and FPS are reported as `n/a`.
+- Setting `PERF_COLLECT_ONLY` skips the collectors. With no agent-device session, CPU, memory and jank are reported as `n/a`.
 
 ## The measure loop
 
@@ -42,7 +40,7 @@ sequenceDiagram
   L->>E: reset, then ready (toBeVisible)
   L->>S: window(t0, t1Metrics): started, NOT awaited
   L->>S: wait 2: settled(now) + transition floor since reset
-  Note over L,S: next iteration starts; the late FPS bucket arrives meanwhile
+  Note over L,S: next iteration starts; the last upload arrives meanwhile
   L->>S: after the last iteration: await every pending window
 ```
 
@@ -51,7 +49,7 @@ sequenceDiagram
 | `run` | Yes | `run.ms` is `t1 − t0`. |
 | Wait 1 (`settled(t1)`) | Yes | Android only. On a pushed screen the content is in the tree while it is still sliding in, so the window stays open until frames stop. On iOS it returns `t1` at once. |
 | `reset`, `ready` | No | |
-| `window()` | No | Started right after `ready` but read only after the last iteration, so the ~2 s FPS lag overlaps wait 2 and the following iterations instead of idling. It resolves once a CPU sample (and FPS bucket on a device) at or after `t1Metrics` has arrived, up to `lateMs` from the call. Sample buffers are never trimmed, so a late read gives the same result. If an iteration fails, windows already resolved are kept and the rest are not awaited. |
+| `window()` | No | Started right after `ready` but read only after the last iteration, so the wait for the last upload overlaps wait 2 and the following iterations instead of idling. It resolves once a CPU sample at or after `t1Metrics` has arrived, up to `lateMs` from the call. Sample buffers are never trimmed, so a late read gives the same result. If an iteration fails, windows already resolved are kept and the rest are not awaited. |
 | Wait 2 | No | Frames quiet (Android) **and** at least the e2e `transition` budget since `reset` ended (`remainingMs` in `src/core/wait.ts`). Without the floor, the runner's own sleep before the next `run`'s first tap would land inside `run`. |
 
 Warmup iterations are always excluded from the aggregates.
@@ -67,14 +65,14 @@ flowchart LR
   inside[samples inside window] -->|max| mem[memory MB]
   lo -. no sample inside .-> mem
   hi -. no sample inside .-> mem
-  buckets[FPS buckets overlapping window] -->|mean of non-null| fps[fps]
+  events[app.frames events overlapping window] -->|late ÷ frames, weighted by overlap| jank[jank, hitch]
 ```
 
 | Metric | Formula | `null` when |
 |---|---|---|
 | **cpu** | (cumulative CPU time at `hi` − at `lo`) ÷ (device time at `hi` − at `lo`) × 100. 100 = one full core. The window snaps out to the bracketing samples, and `windowMs`/`sampleCount` record how wide it became. | A bracket is missing, the two samples come from different processes (epoch change), or a counter or clock went backwards |
 | **memory** | Peak of the samples inside the window, in MB (1024²). Falls back to the peak of the two bracketing samples when none lands inside. | No samples at all |
-| **fps** | Mean of the non-null FPS buckets that overlap the window | Simulator or emulator, or no bucket overlaps |
+| **jank / hitch** | `late ÷ frames × 100` and `hitchMs ÷ window seconds` over the `app.frames` events overlapping the window (see below) | The app reported no frames |
 
 Aggregation (`src/metrics.ts`): p50/p95 are **nearest-rank** over the valid measured iterations, ignoring nulls, rounded to 1 decimal place. With 5 measured iterations, p95 is the max. A budget on a metric that has no values is `skipped` with a warning, never failed.
 
@@ -95,17 +93,9 @@ Same path as iOS (`lab/ingest.ts`, `lab/sink.ts`, the window logic in `session.t
 - During a measured window the app holds its uploads (a control channel: the CLI says `open`/`close`), so no network I/O lands inside it.
 - There is no debugserver, no attach, and no SIGPROF/Hermes workaround; no debugger or `get-task-allow` build is needed.
 
-### FPS (Android physical devices only)
+### Jank and hitch: `lab/frames.ts`
 
-| Platform | Source | Bucket | Notes |
-|---|---|---|---|
-| Android 12+ | `mobile-dev-fps` helper streaming Perfetto `android.surfaceflinger.frametimeline` | 1 s | Counts presented **DisplayFrames** (present types 1–3), not per-layer SurfaceFrames. A bucket is published about 2 s late (the measure loop reads windows after the last iteration, so this costs no test time) so that delayed present fences can still revise it (same key replaces). |
-
-FPS is **device-wide**, not per app, and the report says so. On simulators, emulators and iOS the FPS collector is never started; iOS reports jank instead (below).
-
-### iOS jank and hitch: `lab/frames.ts`
-
-The SDK (iOS 18+, `UIUpdateLink` commit deadlines, `PresentationHitchEstimator`) sums the frames committed in each lab sample tick into one `app.frames` event (`detail`: `frames`, `late`, `hitchMs`, `overrunMs`, `worstOverrunMs`; `start`/`dur` span the tick). `computeFrames` weights each bucket by its overlap with the iteration's `t0..t1` (the same window as CPU/RAM). `jank` = late / frames × 100 (%); `hitch` = lost presentation ms per second of window. Null when the app never sent `app.frames` (iOS < 18, an older SDK); an idle window has `jank` null and `hitch` 0. Budgets: `perf.budget('jank', …)`, `perf.budget('hitch', …)`; both are ceilings.
+FPS is gone (the 0.1 decision). On Android the SDK feeds the same event from `FrameMetrics` (`LabFrameStats.kt`): a frame is late when `TOTAL_DURATION` exceeds `DEADLINE` (API 31+; the refresh-rate budget before), `hitchMs` is the summed overrun of the late frames (no presentation time exists there), and first-draw frames are skipped. On iOS (18+, `UIUpdateLink` commit deadlines, `PresentationHitchEstimator`) the SDK sums the frames committed in each lab sample tick into one `app.frames` event (`detail`: `frames`, `late`, `hitchMs`, `overrunMs`, `worstOverrunMs`; `start`/`dur` span the tick). `computeFrames` weights each bucket by its overlap with the iteration's `t0..t1` (the same window as CPU/RAM). `jank` = late / frames × 100 (%); `hitch` = lost presentation ms per second of window. Null when the app never sent `app.frames` (iOS < 18, an older SDK); an idle window has `jank` null and `hitch` 0. Budgets: `perf.budget('jank', …)`, `perf.budget('hitch', …)`; both are ceilings.
 
 ### Frame-quiet detection: `quiet.ts`, Android only
 
@@ -122,9 +112,6 @@ The SDK (iOS 18+, `UIUpdateLink` commit deadlines, `PresentationHitchEstimator`)
 | Platform | Call | Purpose |
 |---|---|---|
 | Android | `adb reverse tcp:38917 tcp:<port>` | Lets the app's lab sampler reach the sink; removed in teardown |
-| Android device | `adb getprop ro.product.cpu.abi`, `adb push` + `adb shell "chmod 700 … && mv …"` | Deploy `mobile-dev-fps` (device only) |
-| Android device | `getprop ro.build.version.sdk`, `perfetto --query` | Check Android 12+ and that the FrameTimeline source exists |
-| Android device | `adb shell -T <fps helper>` | Long-lived Perfetto stream (a device-wide trace) |
 | iOS simulator | `xcrun simctl spawn <id> launchctl list` | Resolve the pid |
 | iPhone | `xcrun devicectl device info apps` + `… processes` | Resolve the pid |
 | All | Teardown: close the lab sink, remove the `adb reverse` | Stop the collectors |
@@ -134,7 +121,6 @@ The SDK (iOS 18+, `UIUpdateLink` commit deadlines, `PresentationHitchEstimator`)
 | Platform | Who does the work | Load on the app |
 |---|---|---|
 | Android, iOS | The app samples itself every 100 ms (the SDK's lab mode) and buffers; uploads happen between windows | A small in-process sampler (a timer and a few kernel calls per sample); no network I/O inside a window |
-| Android device | Perfetto FrameTimeline trace | Device-wide tracing in SurfaceFlinger, not in the app |
 | iPhone | The iPhone's Instruments counter service (no Instruments app) | Device-side |
 | All | Mock interceptor: answers mocked requests from the in-app bundle, in memory | No network or host traffic for a mocked request |
 
@@ -168,11 +154,8 @@ Total: about **1 percentage point** of a ~17% window (≈9 ms of CPU in ≈0.95 
 | 20 × 500 ms | `PID_ATTEMPTS`, `session.ts` | pid lookup at start |
 | 3 × 1000 ms | `restart()`, `session.ts` | Collector restart attempts after it stops |
 | 10 s | Android CPU watchdog | No sample for this long means the collector is declared dead |
-| 6 s / 15 s | `collectorProcess`, `spawn.ts` | FPS stream watchdog / first-sample timeout |
 | 10 s / 5 s | iOS `vAttach` / first profile | Attach timeout / time until the first sample |
-| 1 s, published ~2 s late | `frame-timeline.ts` | Android FPS bucket and readback delay; hidden by the deferred `window()` read |
 | 100 ms | SDK `LabSink` | Frame bucket (`app.frames`) width = the lab sample interval |
-| SDK ≥ 31 | `fps/android.ts` | Android FPS requires Android 12+ |
 | 1 + 5 | `perf.ts` | Default warmup + measured iterations |
 | 1024² | `reduce.ts` | Bytes per MB |
 
@@ -189,14 +172,13 @@ There are no outlier thresholds and no trimming.
 
 - **iOS sampling is 100 ms** (in-process, lab mode), so a window snaps to the bracketing samples within about 0.2 s.
 - **Memory differs by platform.** Android reports anonymous RSS and iOS reports `phys_footprint`, so the two are not comparable. Budget each platform separately.
-- **FPS** is reported on physical devices only, and it is device-wide.
-- **Display metrics are iOS only.** Android has no lab events yet and reports `n/a`. The route-change start needs the SDK's React Navigation integration; a custom navigator without it falls back to each measure's own duration.
+- **Android jank/hitch** use the app's own `FrameMetrics`: hitch is overrun, not presentation time, so it is alike but not identical to iOS.
+- **Display metrics need the app to report the events** on both platforms. The route-change start needs the SDK's React Navigation integration; a custom navigator without it falls back to each measure's own duration.
 - **Frame-quiet is Android only.** A screen that keeps animating closes the window at the 3 s cap. The returned time can overshoot the real last frame by up to one poll.
 - **Observer cost** (above) is included in the numbers: about 1 pp of CPU and 2–3 MB of peak memory on an Android emulator, but about 48 ms of CPU per snapshot on an iPhone (12.8% vs 0.7% idle at 2.5 snapshots/s). The effect on frame timing is not measured.
 - **App restart inside a test:** the collector restarts with a new pid and epoch. A window that spans the restart gets CPU `null`, and its memory may come from the old process (not yet handled).
-- **Physical devices:** Android (Samsung SM-S908E) and iPhone (17 Pro Max) were each run with real CPU, memory and FPS. The iPhone needs a lab-mode build (`perfkit-cli build ios --device <iPhone>`) and must reach this Mac over the network. The agent-device UI runner must also be signed with your team (`AGENT_DEVICE_IOS_TEAM_ID`, `AGENT_DEVICE_IOS_BUNDLE_ID`). Absolute numbers are per phone and per device state; compare only the same device.
+- **Physical devices:** Android (Samsung SM-S908E) and iPhone (17 Pro Max) were each run with real CPU, memory, jank and hitch. The iPhone needs a lab-mode build (`perfkit-cli build ios --device <iPhone>`) and must reach this Mac over the network. The agent-device UI runner must also be signed with your team (`AGENT_DEVICE_IOS_TEAM_ID`, `AGENT_DEVICE_IOS_BUNDLE_ID`). Absolute numbers are per phone and per device state; compare only the same device.
 - **iOS memory grows across iterations on the iPhone** (peak `phys_footprint` about 21 MB in the first warmup window, 60–85 MB later). It looks like real heap growth, so memory budgets on a phone need a baseline from more than a few iterations.
-- **FPS on the iPhone is device-wide** (36 p50, 52.7 p95 on the posts screen) and depends on the reading rate of the iPhone's Instruments counter service.
 - **`run` timing spread:** on the Android emulator a few iterations take about 25 ms longer (around 250 ms against a ~230 ms p50), and the cause is unexplained.
 - **Small samples:** with 5 measured iterations, p95 is the max.
 - The helpers are built from mobile-dev's sources. Their embedded Sentry client is always switched off (`MOBILE_DEV_TELEMETRY=off`, and no release/user/session is passed).

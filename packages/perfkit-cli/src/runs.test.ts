@@ -8,7 +8,7 @@ import { crossRunFailures, latestPerTitle, mergeRun, renderMarkdown, REPORT_DIR,
 import { renderHtml } from './html.ts';
 import { Scopes } from './scope.ts';
 
-const m = (fullDisplay: number): Metrics => ({ initialDisplay: 1, fullDisplay, cpu: null, memory: null, fps: null, jank: null, hitch: null });
+const m = (fullDisplay: number): Metrics => ({ initialDisplay: 1, fullDisplay, cpu: null, memory: null, jank: null, hitch: null });
 
 /** A one-run report whose measured iterations have these fullDisplay values (plus one warmup that must be ignored). */
 function report(values: number[], startedAt = '2026-01-01T00:00:00.000Z', limit = 100): PerfReport {
@@ -17,7 +17,7 @@ function report(values: number[], startedAt = '2026-01-01T00:00:00.000Z', limit 
   const iterations = [it(0, 'warmup', 9999), ...values.map((v, i) => it(i + 1, 'measured', v))];
   const agg = aggregate(values.map(m));
   return {
-    title: 'open list', startedAt, durationMs: 1000, status: 'passed', device: 'd', build: 'release', metricSources: [], fpsScope: 'device', fpsAvailable: false,
+    title: 'open list', startedAt, durationMs: 1000, status: 'passed', device: 'd', build: 'release', metricSources: [],
     iterations: { warmup: 1, measured: values.length }, setup: { steps: [] }, mocks: [],
     measures: [{ name: 'open', iterations, aggregate: agg, budgets: checkBudgets(agg, { fullDisplay: { p50: limit } }) }],
   };

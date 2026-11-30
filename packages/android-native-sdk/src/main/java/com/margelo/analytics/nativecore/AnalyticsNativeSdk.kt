@@ -90,6 +90,11 @@ object AnalyticsNativeSdk {
 
   fun labReleaseFlush() { labSink?.release() }
 
+  /** Lab mode only: the app's `performance.mark` / `performance.measure`, forwarded by the JS layer. `startMs` is on the `System.nanoTime()` clock. */
+  fun labEvent(name: String, kind: String, startMs: Double, durationMs: Double) {
+    labSink?.recordEvent(name, kind, tm = startMs + durationMs, startMs = startMs, durationMs = durationMs)
+  }
+
   /**
    * Returns the effective app start info, accounting for cold vs warm start.
    * Cold start: uses process start time (appStartNanos).
@@ -660,6 +665,10 @@ object AnalyticsNativeSdk {
         dimensions = dimensions
       )
       fcpCaptured = true
+      // lab mode: the same two points as events on the device clock (no-ops otherwise)
+      val startMs = start.startNanos / 1_000_000.0
+      labSink?.recordEvent("app.launchStart", "native", tm = startMs, detail = mapOf("startType" to startType))
+      labSink?.recordEvent("app.fcp", "native", tm = endNanos / 1_000_000.0, startMs = startMs, durationMs = durationMs, detail = mapOf("startType" to startType, "source" to source))
       ManualPerformanceEntries.record(entry)
     }
   }

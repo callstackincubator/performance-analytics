@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit
  * config. Samples on its own timer, buffers in memory, and speaks the shared `/lab` protocol to the host:
  *
  *   POST <host>/lab/samples  {"v":2,"samples":[{"seq","tm","cpuMs","memBytes"}],"pings":[{"t0","t1","th"}],
+ *                             "events":[{"name","kind","tm","start"?,"dur"?,"detail"?}]?,
  *                             "readUs", "clock":{...}?, "sendTm", "held", "drain"?}
  *   POST <host>/lab/ping     {} -> {"th": <host epoch ms>, "hold"?: <ms>}
  *   GET  <host>/lab/control[?ack=<id>]  long poll, re-armed after every reply ->
@@ -24,7 +25,8 @@ import java.util.concurrent.TimeUnit
  *
  * Per sample: `cpuMs` is the cumulative process CPU time (`Process.getElapsedCpuTime`, ms, no file read), `memBytes` is
  * RssAnon + VmSwap from `/proc/self/status` (a kept-open descriptor, not PSS). `readUs` is the mean cost of one sample's two reads
- * in the batch (the observer cost). Device state (`snapshot`) and frames are later tickets: a `snapshot` is only acknowledged.
+ * in the batch (the observer cost). Frames ride as one `app.frames` event per tick (see [LabFrameStats]); FCP and the app's marks/measures
+ * as events too. Device state (`snapshot`) is a later ticket: a `snapshot` is only acknowledged.
  *
  * Threads: `q` owns all state and sampling; `net` does blocking POSTs (so a slow host never delays a sample); `control` holds the
  * long poll. Replies are marshalled back onto `q`.
@@ -35,11 +37,13 @@ internal class LabSink(private val config: LabModeConfig) {
   private val control = Executors.newSingleThreadExecutor { Thread(it, "MargeloAnalyticsLabControl").apply { isDaemon = true } }
 
   private val samples = ArrayList<JSONObject>()
+  private val events = ArrayList<JSONObject>()
   private val pings = ArrayList<JSONObject>()
   private val group = ArrayList<DoubleArray>() // t0, t1, th
   private var bestClock: JSONObject? = null
   private var seq = 0
   private var lastFlushMs = 0.0
+  private var lastFramesMs = 0.0
   private var holdDeadlineMs: Double? = null
   private var burstRemaining = 0
   private var drainId: Int? = null
@@ -54,6 +58,7 @@ internal class LabSink(private val config: LabModeConfig) {
   fun start() {
     q.execute {
       lastFlushMs = nowMs()
+      lastFramesMs = lastFlushMs
       q.scheduleAtFixedRate({ guarded { tick() } }, 0L, config.sampleIntervalMs, TimeUnit.MILLISECONDS)
       armControl(null)
       AnalyticsLogger.i("Lab sink started intervalMs=${config.sampleIntervalMs} host=${config.host}")
@@ -64,6 +69,26 @@ internal class LabSink(private val config: LabModeConfig) {
   fun holdFlush(maxMs: Double) = q.execute { hold(maxMs) }
 
   fun release() = q.execute { releaseWindow() }
+
+  /**
+   * Buffers an event for the next batch; no I/O. `tm` is when it happened (a measure's end) in monotonic ms (`System.nanoTime() / 1e6`).
+   * `kind` is `native` (SDK-owned), `mark` or `measure` (the app's own `performance.mark` / `performance.measure`).
+   */
+  fun recordEvent(name: String, kind: String, tm: Double, startMs: Double? = null, durationMs: Double? = null, detail: Map<String, String>? = null) =
+    q.execute { guarded { addEvent(eventJson(name, kind, tm, startMs, durationMs, detail)) } }
+
+  private fun addEvent(event: JSONObject) {
+    if (events.size >= MAX_BUFFERED_EVENTS) events.subList(0, events.size - MAX_BUFFERED_EVENTS + 1).clear()
+    events.add(event)
+  }
+
+  /** Frames committed since the previous tick, as one `app.frames` event spanning that interval (`start`..`tm`, `dur`). */
+  private fun recordFrames(now: Double) {
+    val start = lastFramesMs
+    lastFramesMs = now
+    val detail = FrameCollector.labStats.takeDetail() ?: return
+    addEvent(eventJson(FRAMES_EVENT, "native", now, start, now - start, detail))
+  }
 
   // MARK: - Sampling (q)
 
@@ -80,6 +105,7 @@ internal class LabSink(private val config: LabModeConfig) {
     if (mem != null) sample.put("memBytes", mem)
     if (samples.size >= MAX_BUFFERED_SAMPLES) samples.subList(0, samples.size - MAX_BUFFERED_SAMPLES + 1).clear()
     samples.add(sample)
+    recordFrames(now)
 
     val deadline = holdDeadlineMs
     if (deadline != null) {
@@ -167,18 +193,20 @@ internal class LabSink(private val config: LabModeConfig) {
 
   private fun flush(now: Double) {
     lastFlushMs = now
-    if (samples.isEmpty() && pings.isEmpty() && bestClock == null) return
+    if (samples.isEmpty() && pings.isEmpty() && events.isEmpty() && bestClock == null) return
     val body = JSONObject()
       .put("v", 2)
       .put("samples", JSONArray(samples))
       .put("pings", JSONArray(pings))
       .put("sendTm", now)
       .put("held", holdDeadlineMs != null)
+    if (events.isNotEmpty()) body.put("events", JSONArray(events))
     if (readCount > 0) body.put("readUs", readNs / 1000.0 / readCount)
     bestClock?.let { body.put("clock", it) }
     val drain = drainId
     if (burstRemaining == 0 && drain != null) body.put("drain", drain)
     samples.clear()
+    events.clear()
     pings.clear()
     bestClock = null
     readNs = 0L
@@ -254,6 +282,18 @@ internal class LabSink(private val config: LabModeConfig) {
   companion object {
     private const val PINGS_PER_GROUP = 5
     private const val MAX_BUFFERED_SAMPLES = 20_000
+    private const val MAX_BUFFERED_EVENTS = 2_000
+
+    /** Event of the frames committed in one sample interval (`detail`: frames, late, hitchMs, overrunMs, worstOverrunMs). */
+    const val FRAMES_EVENT = "app.frames"
+
+    internal fun eventJson(name: String, kind: String, tm: Double, startMs: Double?, durationMs: Double?, detail: Map<String, String>?): JSONObject {
+      val e = JSONObject().put("name", name).put("kind", kind).put("tm", tm)
+      if (startMs != null) e.put("start", startMs)
+      if (durationMs != null) e.put("dur", durationMs)
+      if (!detail.isNullOrEmpty()) e.put("detail", JSONObject(detail))
+      return e
+    }
 
     fun nowMs(): Double = System.nanoTime() / 1e6
   }

@@ -21,7 +21,6 @@
   "files": [
     "android",
     "dist",
-    "native",
     "skills",
     "README.md"
   ],

@@ -12,14 +12,13 @@ perf.environment({ network: 'online', screen: 'awake', install: { ios: 'keep', a
 // Display times come from the app: PostsScreen reports performance.measure('posts.fcp') when its first frame (the spinner) is drawn and
 // performance.measure('posts.lcp') when the posts are. Each runs from the SDK's route-change mark at the tap (see perf.display in the README).
 perf.display({ initial: 'posts.fcp', full: 'posts.lcp' });
-// Display events exist on iOS only (Android reports n/a), so these budgets are iOS-only; perf.platform scopes budget/environment calls per platform
+// These display budgets are scoped to iOS (Android now reports display times too, from the same events, but has none budgeted yet); perf.platform scopes budget/environment calls per platform
 perf.platform('ios', () => {
   perf.budget('initialDisplay', { p50: 600, p95: 1000 }); // ms
   perf.budget('fullDisplay', { p50: 1200, p95: 2000 }); // ms
 });
 perf.budget('cpu', { p50: 50, p95: 70 }); // %
 perf.budget('memory', { p50: 90, p95: 100 }); // MB, ~baseline + 15% (Android anon RSS 79/87, iOS phys_footprint 65/74)
-perf.budget('fps', { p50: 35, p95: 25 }); // floor: median >= 35, slowest 5% >= 25 (iPhone 17 Pro Max: median swings ~38-60 between runs). Physical device only, skipped with a warning elsewhere
 
 // perf.device: run this file on another device than the e2e.config.ts target names, without editing the config (e.g. a CI job that
 // shares the e2e targets but measures on its own device). `perfkit-cli run` gives the file its own e2e run on that device; every test in a

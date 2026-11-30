@@ -1,22 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deviceStarters, startMetrics, type Starters } from './session.ts';
+import { startMetrics, type Starters } from './session.ts';
 import { LabSink } from './lab/sink.ts';
-import type { Monitor, MetricsTarget } from './types.ts';
+import type { MetricsTarget } from './types.ts';
 
 const MB = 1024 * 1024;
 /** Sample times far from the host's now, so the sink's own request times never land inside a test window (that reads as a network leak). */
 const FAR = 60_000;
-type Hooks = { fps?: (r: { fps: number | null; interval: number; recordedAt: number }) => void; stops: number };
 type Wire = { seq: number; tm: number; cpuMs?: number; cpuTicks?: number; memBytes: number };
 
-function fake(hooks: Hooks, overrides: Partial<Starters> = {}): Starters {
-  const monitor = (): Monitor => ({ closed: new Promise(() => {}), stop: async () => { hooks.stops++; } });
-  return {
-    fps: async (_t, _s, on) => { hooks.fps = on as Hooks['fps']; return monitor(); },
-    ...overrides,
-  };
-}
+const fake = (overrides: Partial<Starters> = {}): Starters => ({ ...overrides });
 /** A sink that already holds lab batches; the ping makes device `tm` equal host ms, so a window is plain numbers. */
 function sinkWith(samples: Wire[], extra: Record<string, unknown> = {}): LabSink {
   const sink = new LabSink({ origin: 0 });
@@ -32,7 +25,7 @@ const iphone: MetricsTarget = { platform: 'ios', kind: 'device', id: 'P' };
 test('window reduces the lab samples: cpu from the tick counter and clkTck, memory peak in the window', async () => {
   // 100 clock ticks per second: 5 ticks (50 ms of CPU) per 100 ms sample = 50 %
   const samples: Wire[] = Array.from({ length: 20 }, (_, i) => ({ seq: i + 1, tm: FAR + 100 * (i + 1), cpuTicks: 5 * (i + 1), memBytes: (10 + i) * MB }));
-  const s = await startMetrics({ target: emulator, appId: 'a.b', starters: fake({ stops: 0 }), lab: sinkWith(samples), lateMs: 50 });
+  const s = await startMetrics({ target: emulator, appId: 'a.b', starters: fake(), lab: sinkWith(samples), lateMs: 50 });
   try {
     const r = await s.window(FAR + 500, FAR + 1500);
     assert.equal(r.cpu, 50);
@@ -49,7 +42,7 @@ test('cpuTicks wins over cpuMs and uses the batch clkTck (Android: 250 Hz)', asy
     { seq: 2, tm: FAR + 600, cpuTicks: 50, cpuMs: 999_999, memBytes: MB }, // 50 ticks at 250 Hz = 200 ms over 500 ms = 40 %
     { seq: 3, tm: FAR + 700, cpuTicks: 55, cpuMs: 999_999, memBytes: MB },
   ];
-  const s = await startMetrics({ target: phone, appId: 'a.b', starters: fake({ stops: 0 }), lab: sinkWith(samples, { clkTck: 250 }), lateMs: 50 });
+  const s = await startMetrics({ target: phone, appId: 'a.b', starters: fake(), lab: sinkWith(samples, { clkTck: 250 }), lateMs: 50 });
   try {
     const r = await s.window(FAR + 100, FAR + 600);
     assert.equal(r.cpu, 40);
@@ -59,7 +52,7 @@ test('cpuTicks wins over cpuMs and uses the batch clkTck (Android: 250 Hz)', asy
 });
 
 test('a window past the newest sample waits, then gives up with a gap', async () => {
-  const s = await startMetrics({ target: phone, appId: 'a.b', starters: fake({ stops: 0 }), lab: sinkWith(ticks(5, MB)), lateMs: 60 });
+  const s = await startMetrics({ target: phone, appId: 'a.b', starters: fake(), lab: sinkWith(ticks(5, MB)), lateMs: 60 });
   try {
     const late = await s.window(60_000, 61_000);
     assert.match(late.gap ?? '', /timed out/);
@@ -68,65 +61,74 @@ test('a window past the newest sample waits, then gives up with a gap', async ()
   }
 });
 
-test('fps is only collected on a physical Android device and late revisions replace their bucket', async () => {
-  const hooks: Hooks = { stops: 0 };
-  const s = await startMetrics({ target: phone, appId: 'a.b', starters: fake(hooks), lab: sinkWith(ticks(30, MB)), lateMs: 50 });
+test('sources are the lab stream alone on both platforms (no Perfetto, no helper binary)', async () => {
+  for (const target of [phone, emulator, iphone, sim]) {
+    const s = await startMetrics({ target, appId: 'a.b', starters: fake(), lab: sinkWith(ticks(3, MB)) });
+    assert.deepEqual(s.sources, ['perfkit-lab']);
+    await s.stop();
+  }
+});
+
+/** `app.frames` events as the SDK sends them: one per 100 ms tick, `tm` its end, `start`..`tm` its span. */
+const framesEvent = (tm: number, frames: number, late: number, hitchMs: number) => ({ name: 'app.frames', kind: 'native', tm, start: tm - 100, dur: 100, detail: { frames: String(frames), late: String(late), hitchMs: String(hitchMs) } });
+
+test('Android frames: jank and hitch come from the app.frames events of the window, like iOS', async () => {
+  const events = [framesEvent(FAR + 600, 6, 0, 0), framesEvent(FAR + 700, 6, 3, 40), framesEvent(FAR + 800, 6, 0, 0), framesEvent(FAR + 900, 6, 0, 0)];
+  const s = await startMetrics({ target: phone, appId: 'a.b', starters: fake(), lab: sinkWith(Array.from({ length: 20 }, (_, i) => ({ seq: i + 1, tm: FAR + 100 * (i + 1), cpuTicks: i, memBytes: MB })), { events }), lateMs: 50 });
   try {
-    assert.equal(s.fpsAvailable, true);
-    assert.deepEqual(s.sources, ['perfkit-lab', 'perfetto']);
-    hooks.fps!({ fps: 10, interval: 1, recordedAt: 1.5 });
-    hooks.fps!({ fps: 60, interval: 1, recordedAt: 1.5 }); // same recordedAt (key) → replaces
-    const r = await s.window(1000, 1900);
-    assert.equal(r.fps, 60);
+    const r = await s.window(FAR + 500, FAR + 900);
+    assert.equal(r.frames?.frames, 24);
+    assert.equal(r.frames?.jank, (3 / 24) * 100);
+    assert.equal(r.frames?.hitch, 40 / 0.4); // 40 ms lost over a 0.4 s window
   } finally {
     await s.stop();
   }
 });
 
-test('an emulator has no fps; iOS has no fps collector, even on a physical iPhone', async () => {
-  const hooks: Hooks = { stops: 0 };
-  const e = await startMetrics({ target: emulator, appId: 'a.b', starters: fake(hooks), lab: sinkWith(ticks(3, MB)) });
-  assert.equal(e.fpsAvailable, false);
-  await e.stop();
-  const s = await startMetrics({ target: iphone, appId: 'a.b', starters: fake(hooks), lab: sinkWith(ticks(3, MB)) });
-  assert.equal(s.fpsAvailable, false);
-  assert.deepEqual(s.sources, ['perfkit-lab']);
-  await s.stop();
-  await assert.rejects(deviceStarters.fps(iphone, new AbortController().signal, () => {}), /no FPS collector/);
-});
-
-test('Android reports no frames or display from the lab stream (those are Android events, not here yet)', async () => {
-  const s = await startMetrics({ target: phone, appId: 'a.b', starters: fake({ stops: 0 }), lab: sinkWith(ticks(20, MB)), lateMs: 50 });
+test('Android display: app.fcp and the app\'s own measure give initialDisplay and fullDisplay from the launch', async () => {
+  const events = [
+    { name: 'app.launchStart', kind: 'native', tm: FAR + 100 },
+    { name: 'app.fcp', kind: 'native', tm: FAR + 400, start: FAR + 100, dur: 300 },
+    { name: 'posts.lcp', kind: 'measure', tm: FAR + 900, start: FAR + 500, dur: 400 },
+  ];
+  const s = await startMetrics({ target: phone, appId: 'a.b', starters: fake(), lab: sinkWith(ticks(40, MB, 600), { events }), lateMs: 50 });
   try {
-    const r = await s.window(500, 1500, { initial: 'x' });
-    assert.equal(r.frames, undefined);
+    const r = await s.window(FAR + 50, FAR + 1000, { full: 'posts.lcp' });
+    assert.equal(r.display?.initialDisplay, 300);
+    assert.equal(r.display?.fullDisplay, 800);
+    assert.equal(r.display?.start, 'launch');
     assert.equal(r.display?.note, undefined);
   } finally {
     await s.stop();
   }
 });
 
-test('a start failure stops what started and explains the fix', async () => {
-  const hooks: Hooks = { stops: 0 };
-  const starters = fake(hooks, { fps: async () => { throw new Error('no helper'); } });
-  await assert.rejects(startMetrics({ target: phone, appId: 'a.b', starters, lab: sinkWith(ticks(3, MB)) }), /could not start the metrics collectors: no helper/);
+test('an app that sent no events at all is told to rebuild for its own platform', async () => {
+  const s = await startMetrics({ target: phone, appId: 'a.b', starters: fake(), lab: sinkWith(ticks(40, MB, 600)), lateMs: 50 });
+  try {
+    const r = await s.window(FAR + 50, FAR + 1000, { full: 'posts.lcp' });
+    assert.match(r.display?.note ?? '', /perfkit-cli build android/);
+    assert.equal(r.frames?.jank, null);
+    assert.match(r.frames?.note ?? '', /no frames/);
+  } finally {
+    await s.stop();
+  }
 });
 
 test('no lab samples from the app: the error names the Android lab build and adb reverse', async () => {
-  await assert.rejects(startMetrics({ target: phone, appId: 'a.b', starters: fake({ stops: 0 }), lab: new LabSink(), firstSampleMs: 30 }), /perfkit-cli build android.*adb reverse/s);
-  await assert.rejects(startMetrics({ target: sim, appId: 'a.b', starters: fake({ stops: 0 }), lab: new LabSink(), firstSampleMs: 30 }), /perfkit-cli build ios/);
+  await assert.rejects(startMetrics({ target: phone, appId: 'a.b', starters: fake(), lab: new LabSink(), firstSampleMs: 30 }), /perfkit-cli build android.*adb reverse/s);
+  await assert.rejects(startMetrics({ target: sim, appId: 'a.b', starters: fake(), lab: new LabSink(), firstSampleMs: 30 }), /perfkit-cli build ios/);
 });
 
 test('settled is a no-op without a frame counter (iOS) and waits for quiet with one (Android)', async () => {
-  const hooks: Hooks = { stops: 0 };
-  const ios = await startMetrics({ target: sim, appId: 'a.b', starters: fake(hooks), lab: sinkWith(ticks(3, MB)) });
+  const ios = await startMetrics({ target: sim, appId: 'a.b', starters: fake(), lab: sinkWith(ticks(3, MB)) });
   assert.equal(await ios.settled(123), 123);
   await ios.stop();
   const start = performance.now();
   const android = await startMetrics({
     target: emulator,
     appId: 'a.b',
-    starters: fake(hooks, { frames: () => async () => Math.floor(Math.min(performance.now() - start, 60) / 10) }),
+    starters: fake({ frames: () => async () => Math.floor(Math.min(performance.now() - start, 60) / 10) }),
     lab: sinkWith(ticks(3, MB)),
     quiet: { quietMs: 40, pollMs: 5 },
   });
@@ -134,16 +136,4 @@ test('settled is a no-op without a frame counter (iOS) and waits for quiet with 
   const settled = await android.settled(t1);
   assert.ok(settled >= t1);
   await android.stop();
-});
-
-test('stop() lets monitors detach before the abort signal fires', async () => {
-  let signal!: AbortSignal;
-  let abortedDuringStop: boolean | undefined;
-  const starters: Starters = {
-    fps: async (_t, sig) => { signal = sig; return { closed: new Promise(() => {}), stop: async () => { await new Promise((r) => setTimeout(r, 5)); abortedDuringStop = signal.aborted; } }; },
-  };
-  const s = await startMetrics({ target: phone, appId: 'a.b', starters, lab: sinkWith(ticks(3, MB)) });
-  await s.stop();
-  assert.equal(abortedDuringStop, false);
-  assert.equal(signal.aborted, true);
 });

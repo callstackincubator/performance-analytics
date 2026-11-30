@@ -20,7 +20,7 @@ const meta = (saver: 'on' | 'off', thermal = 0): DeviceMeta => ({
 });
 const entry = (stamp: string, deviceMeta?: DeviceMeta, title = 'open list', target = 'pixel'): HistoryEntry => ({ title, target, stamp, startedAt: `${stamp.slice(0, 10)}T00:00:00.000Z`, status: 'passed', deviceMeta });
 const report = (startedAt: string, deviceMeta?: DeviceMeta): PerfReport => ({
-  title: 'open list', startedAt, durationMs: 1000, status: 'passed', device: 'pixel', build: 'release', metricSources: [], fpsScope: 'device', fpsAvailable: false,
+  title: 'open list', startedAt, durationMs: 1000, status: 'passed', device: 'pixel', build: 'release', metricSources: [],
   ...(deviceMeta ? { deviceMeta } : {}), iterations: { warmup: 0, measured: 0 }, setup: { steps: [] }, mocks: [],
   measures: [{ name: 'open', iterations: [], aggregate: aggregate([]), budgets: checkBudgets(aggregate([]), {}) }],
 });

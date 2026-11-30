@@ -145,3 +145,49 @@ test('lab checks: flag, sdk and sink problems are reported separately', async ()
   const checks = await labChecks(root, 'ios-simulator');
   assert.deepEqual(checks.map((c) => c.ok), [false, true, true]); // sdk not installed in the temp dir
 });
+
+test('android lab checks: the APK flag, the adb reverse and the end-to-end ping are separate checks, and the reverse is removed', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { androidFlagProblem, adbSinkProblem, androidLabChecks, devicePingCommand } = await import('./doctor-lab.ts');
+  const { ANDROID_LAB_PORT } = await import('./android-lab.ts');
+  const root = mkdtempSync(join(tmpdir(), 'doctor-android-lab-'));
+  assert.match(androidFlagProblem(root)!, /no release APK/);
+  const out = join(root, 'android/app/build/outputs/apk/release');
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, 'app-release.apk'), 'x');
+  assert.match(androidFlagProblem(root, () => false)!, /no PERFKIT_LAB/);
+  assert.equal(androidFlagProblem(root, () => true), undefined);
+
+  // a device whose reverse works and whose nc reaches the sink
+  const calls: string[][] = [];
+  const good = (args: string[]) => {
+    calls.push(args);
+    if (args.includes('--list')) return `host-1 tcp:${ANDROID_LAB_PORT} tcp:1234\n`;
+    if (args.includes('shell')) return 'HTTP/1.0 200 OK\r\n\r\n{"th":1}';
+    return '';
+  };
+  const goodShell = async (a: string[]) => good(a);
+  const ok = await adbSinkProblem('R5CT', undefined, good, goodShell);
+  assert.equal(ok.problem, undefined);
+  assert.deepEqual(calls[0].slice(0, 4), ['-s', 'R5CT', 'reverse', `tcp:${ANDROID_LAB_PORT}`]);
+  assert.deepEqual(calls[calls.length - 1], ['-s', 'R5CT', 'reverse', '--remove', `tcp:${ANDROID_LAB_PORT}`]);
+  assert.match(devicePingCommand(), new RegExp(`sleep 2\\) \\| toybox nc -w 5 127.0.0.1 ${ANDROID_LAB_PORT}`));
+
+  // reverse refused: the problem names adb
+  const refused = await adbSinkProblem('R5CT', undefined, (a) => { if (a.includes('reverse') && !a.includes('--remove')) throw new Error('error: device unauthorized'); return ''; });
+  assert.match(refused.problem!, /adb reverse failed: error: device unauthorized/);
+  // reverse listed nowhere
+  assert.match((await adbSinkProblem('R5CT', undefined, () => '')).problem!, /did not stick/);
+  // reverse fine, no reply from the sink
+  assert.match((await adbSinkProblem('R5CT', undefined, (a) => (a.includes('--list') ? `tcp:${ANDROID_LAB_PORT}` : ''), async () => '')).problem!, /no reply from the sink/);
+  // no nc on the device: the reverse alone is reported, not a failure
+  const noNc = await adbSinkProblem('R5CT', undefined, (a) => (a.includes('--list') ? `tcp:${ANDROID_LAB_PORT}` : ''), async () => { throw new Error('nc: not found'); });
+  assert.equal(noNc.problem, undefined);
+  assert.match(noNc.detail, /needs `nc`/);
+
+  const checks = await androidLabChecks(root, 'R5CT', { adb: good, shell: goodShell, hasFlag: () => true });
+  assert.deepEqual(checks.map((c) => c.label), ['lab: SDK installed', 'lab: flag in build', 'lab: sink + adb reverse']);
+  assert.deepEqual(checks.map((c) => c.ok), [false, true, true]); // sdk not installed in the temp dir
+});

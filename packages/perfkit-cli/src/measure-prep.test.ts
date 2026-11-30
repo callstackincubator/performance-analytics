@@ -44,7 +44,7 @@ test('timeout under warn: stuck at fair past timeoutMs measures anyway; the warn
   assert.match(r.stats.logs.join('\n'), /warning, measuring anyway.*cooldown timed out after 3 s/);
   const meta: DeviceMeta = { ...withLabState({ profile: iosProfileMeta({}) }, r.prep.before, r.prep.before), cooldown: r.prep.cooldown };
   assert.match(reportWarnings(meta).join('\n'), /cooldown timed out after 3 s \(3 s allowed\): thermal state was fair when waiting started and fair when measuring began/);
-  const rep = { title: 't', startedAt: 's', durationMs: 1, status: 'passed', device: 'd', build: 'release', metricSources: [], fpsScope: 'device', fpsAvailable: false, platform: 'ios', deviceMeta: meta, iterations: { warmup: 0, measured: 0 }, setup: { steps: [] }, mocks: [], measures: [] } as unknown as PerfReport;
+  const rep = { title: 't', startedAt: 's', durationMs: 1, status: 'passed', device: 'd', build: 'release', metricSources: [], platform: 'ios', deviceMeta: meta, iterations: { warmup: 0, measured: 0 }, setup: { steps: [] }, mocks: [], measures: [] } as unknown as PerfReport;
   assert.match(renderMarkdown([rep]), /> \*\*warning:\*\* cooldown timed out after 3 s/);
   assert.equal(JSON.parse(JSON.stringify(rep)).deviceMeta.cooldown.outcome, 'timed-out');
 });
@@ -94,7 +94,7 @@ test('perf.runs(3): each run is its own prep, so each waits (or skips) on its ow
     await r.prep.ensure();
     runs.push(r.prep.cooldown);
     const meta: DeviceMeta = { ...withLabState({ profile: iosProfileMeta({}) }, r.prep.before, r.prep.before), cooldown: r.prep.cooldown };
-    const cur = { title: 't', startedAt: `s${i}`, durationMs: 1, status: 'passed', device: 'd', build: 'release', metricSources: [], fpsScope: 'device', fpsAvailable: false, platform: 'ios', deviceMeta: meta, iterations: { warmup: 0, measured: 0 }, setup: { steps: [] }, mocks: [], measures: [] } as unknown as PerfReport;
+    const cur = { title: 't', startedAt: `s${i}`, durationMs: 1, status: 'passed', device: 'd', build: 'release', metricSources: [], platform: 'ios', deviceMeta: meta, iterations: { warmup: 0, measured: 0 }, setup: { steps: [] }, mocks: [], measures: [] } as unknown as PerfReport;
     merged = mergeRun(merged, cur, i, 3);
   }
   assert.deepEqual(runs.map((c) => [c?.outcome, c?.startState, c?.waitedMs]), [['cooled', 'fair', 2000], ['nominal-at-start', 'nominal', 0], ['cooled', 'fair', 2000]]);
