@@ -211,7 +211,7 @@ pod 'CallstackPerformanceAnalytics', :path => '../node_modules/@callstack/perfor
 ### iOS with Swift Package Manager
 
 In Xcode, add `https://github.com/callstackincubator/performance-analytics.git` as a
-package dependency, select version `0.2.0`, and link the `CallstackPerformanceAnalytics`
+package dependency, select version `0.2.1`, and link the `CallstackPerformanceAnalytics`
 product to the app target. Xcode and CI need read access to the private repository.
 
 ### Android with Gradle
@@ -243,7 +243,7 @@ it for you. Gradle also resolves the SDK's C++ dependency.
 
 ```kotlin
 dependencies {
-  implementation("com.callstack:performance-analytics-android:0.2.0")
+  implementation("com.callstack:performance-analytics-android:0.2.1")
 }
 ```
 

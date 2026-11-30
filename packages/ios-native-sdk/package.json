@@ -1,6 +1,6 @@
 {
   "name": "@callstack/performance-analytics-ios-native",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Native iOS SDK package sources for Callstack Performance Analytics",
   "scripts": {
