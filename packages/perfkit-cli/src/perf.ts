@@ -192,7 +192,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
         labSink = new LabSink();
         undoReverse = reverseLabSink(target.id, await labSink.listen(Number(process.env.PERFKIT_LAB_PORT) || 0));
       }
-      const iosLab = labPlatform === 'ios' ? labSink : undefined;
+      const statePlatform: 'ios' | 'android' | undefined = labPlatform === 'ios' || labPlatform === 'android' ? labPlatform : undefined;
       const launchTarget = () => {
         if (!appId) throw new Error('the app id is unknown: set app.bundleId on the e2e target in e2e.config.ts');
         const serial = target?.id ?? process.env.ANDROID_SERIAL ?? (adbSerials().length === 1 ? adbSerials()[0] : undefined);
@@ -215,7 +215,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
       // the e2e runner's `transition` budget (see remainingMs); read from e2e.config.ts once the target is known
       let transitionMs = DEFAULT_TRANSITION_MS;
       const sleepMs = (ms: number) => (ms > 0 ? new Promise<void>((r) => setTimeout(r, ms)) : undefined);
-      // iOS lab (ticket 3.6): device state before/after, the cooldown wait, and each iteration's window (to place thermal changes)
+      // lab device state (iOS 3.6, Android 4.4): state before/after, the cooldown wait, and each iteration's window (to place thermal changes)
       const iosDevice = (target?.platform ?? platform) === 'ios' && target?.kind !== 'simulator';
       let envCfg: EnvironmentConfig | undefined;
       let envOutcome: EnvironmentOutcome | undefined;
@@ -224,9 +224,9 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
       /** Once per run, before the first measured loop: the cooldown wait, then the "before" snapshot and the in-app environment checks (measure-prep.ts). */
       let prep: MeasuringPrep | undefined;
       const prepareMeasuring = async (): Promise<void> => {
-        if (!iosLab) return;
-        const sink = iosLab;
-        prep ??= new MeasuringPrep({ thermal: () => sink.ingest.latestThermal(), snapshot: (tag) => sink.snapshot(tag), now: () => performance.now(), sleep: (ms) => new Promise<void>((r) => setTimeout(r, ms)), log: (m) => console.warn(m), iosDevice, cfg: envCfg, results: envOutcome?.results });
+        if (!labSink || !statePlatform) return;
+        const sink = labSink;
+        prep ??= new MeasuringPrep({ thermal: () => sink.ingest.latestThermal(), snapshot: (tag) => sink.snapshot(tag), now: () => performance.now(), sleep: (ms) => new Promise<void>((r) => setTimeout(r, ms)), log: (m) => console.warn(m), iosDevice, platform: statePlatform, cooldownDevice: iosDevice || statePlatform === 'android', cfg: envCfg, results: envOutcome?.results });
         await prep.ensure();
       };
 
@@ -358,7 +358,6 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
         const effective = target ? r.byPlatform[target.platform] : r; // per-platform budgets/environment (perf.platform) resolve against the active target
         envCfg = mergeEnvironment(getDefaultEnvironment(), effective.environment);
         labScreenAwake = iosDevice && envCfg?.screen === 'awake';
-        if (envCfg?.cooldown && target?.platform === 'android') console.warn('perfkit-cli environment: cooldown is implemented for iOS devices only; ignoring it on this Android target.');
         const envAppId = pinnedAppOf(device) ?? pinnedAppOf(app) ?? (target ? configuredBundleId(root, target.platform) : undefined);
         try {
           await runInEnvironment(envCfg, target ? { platform: target.platform, kind: target.kind, id: target.id, appId: envAppId } : undefined, root, async () => {
@@ -390,12 +389,13 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
             try {
               await use({ agent: instrumented, measure, state, app: contractApp });
             } finally {
-              if (iosLab && prep?.before) labAfter = await iosLab.snapshot('after', 3000);
-              if (deviceMeta && iosLab) deviceMeta = withLabState(deviceMeta, prep?.before, labAfter);
+              if (labSink && prep?.before) labAfter = await labSink.snapshot('after', 3000);
               if (deviceMeta?.state) {
+                // Android: temperatures and CPU caps over adb (the app cannot read them); the in-app readings overlay below
                 const after = await readDeviceEnd(target);
                 if (after) deviceMeta.state.after = after;
               }
+              if (deviceMeta && labSink) deviceMeta = withLabState(deviceMeta, prep?.before, labAfter);
               await metricsSession?.stop().catch(() => {}); // before the environment is restored
             }
           }, { onEnvironment: (o) => { envOutcome = o; } });
@@ -417,8 +417,8 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
           generateMs: m.generateMs,
           items: m.items,
         }));
-        if (deviceMeta && iosLab) {
-          const thermal = summarizeThermal(iosLab.ingest.events(), windows, iosLab.ingest.states());
+        if (deviceMeta && labSink && statePlatform) {
+          const thermal = summarizeThermal(labSink.ingest.events(), windows, labSink.ingest.states(), statePlatform);
           if (thermal) deviceMeta.thermal = thermal;
           if (prep?.cooldown) deviceMeta.cooldown = prep.cooldown;
         }

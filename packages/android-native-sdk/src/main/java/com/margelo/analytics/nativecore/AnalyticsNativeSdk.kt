@@ -148,7 +148,7 @@ object AnalyticsNativeSdk {
       // 1 s floor normally; 100 ms floor only in lab mode (the lab sampler has its own interval).
       this.sampleIntervalMs = LabMode.clampSampleInterval(sampleIntervalMs, lab)
       if (lab != null && labSink == null) {
-        labSink = LabSink(lab).also { it.start() }
+        labSink = LabSink(lab, appContext).also { it.start() }
       }
       this.enableBackgroundSampling = enableBackgroundSampling
       autoInjectNativeFCP = autoInjectFCP

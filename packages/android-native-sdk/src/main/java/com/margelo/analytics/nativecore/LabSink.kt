@@ -1,5 +1,8 @@
 package com.margelo.analytics.nativecore
 
+import android.content.Context
+import android.os.Build
+import android.os.PowerManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -14,6 +17,7 @@ import java.util.concurrent.TimeUnit
  *
  *   POST <host>/lab/samples  {"v":2,"samples":[{"seq","tm","cpuMs","memBytes"}],"pings":[{"t0","t1","th"}],
  *                             "events":[{"name","kind","tm","start"?,"dur"?,"detail"?}]?,
+ *                             "states":[{"id","tag","tm","thermal",...}]?, "thermal": <0-6, now>?,
  *                             "readUs", "clock":{...}?, "sendTm", "held", "drain"?}
  *   POST <host>/lab/ping     {} -> {"th": <host epoch ms>, "hold"?: <ms>}
  *   GET  <host>/lab/control[?ack=<id>]  long poll, re-armed after every reply ->
@@ -26,18 +30,21 @@ import java.util.concurrent.TimeUnit
  * Per sample: `cpuMs` is the cumulative process CPU time (`Process.getElapsedCpuTime`, ms, no file read), `memBytes` is
  * RssAnon + VmSwap from `/proc/self/status` (a kept-open descriptor, not PSS). `readUs` is the mean cost of one sample's two reads
  * in the batch (the observer cost). Frames ride as one `app.frames` event per tick (see [LabFrameStats]); FCP and the app's marks/measures
- * as events too. Device state (`snapshot`) is a later ticket: a `snapshot` is only acknowledged.
+ * as events too. Device state: a `snapshot` command collects `LabDeviceState` (between windows only) into a `states` entry; `thermal` (raw
+ * `PowerManager` status) rides every batch and a change is an `app.thermal` event (`detail`: from, to).
  *
  * Threads: `q` owns all state and sampling; `net` does blocking POSTs (so a slow host never delays a sample); `control` holds the
  * long poll. Replies are marshalled back onto `q`.
  */
-internal class LabSink(private val config: LabModeConfig) {
+internal class LabSink(private val config: LabModeConfig, context: Context) {
+  private val appContext: Context = context.applicationContext ?: context
   private val q: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { Thread(it, "MargeloAnalyticsLab") }
   private val net = Executors.newSingleThreadExecutor { Thread(it, "MargeloAnalyticsLabNet") }
   private val control = Executors.newSingleThreadExecutor { Thread(it, "MargeloAnalyticsLabControl").apply { isDaemon = true } }
 
   private val samples = ArrayList<JSONObject>()
   private val events = ArrayList<JSONObject>()
+  private val states = ArrayList<JSONObject>()
   private val pings = ArrayList<JSONObject>()
   private val group = ArrayList<DoubleArray>() // t0, t1, th
   private var bestClock: JSONObject? = null
@@ -54,6 +61,8 @@ internal class LabSink(private val config: LabModeConfig) {
   private var readNs = 0L
   private var readCount = 0
   private val statusReader = LabProc.Reader("/proc/self/status")
+  private val thermal = LabDeviceState.ThermalTracker(null)
+  private var thermalListener: Any? = null
 
   fun start() {
     q.execute {
@@ -61,8 +70,38 @@ internal class LabSink(private val config: LabModeConfig) {
       lastFramesMs = lastFlushMs
       q.scheduleAtFixedRate({ guarded { tick() } }, 0L, config.sampleIntervalMs, TimeUnit.MILLISECONDS)
       armControl(null)
+      startThermal()
       AnalyticsLogger.i("Lab sink started intervalMs=${config.sampleIntervalMs} host=${config.host}")
     }
+  }
+
+  // MARK: - Device state (q)
+
+  /** Seeds the thermal status and listens for changes (API 29+); each change is an `app.thermal` event. Older devices report none. */
+  private fun startThermal() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+    val initial = LabDeviceState.currentThermal(appContext) ?: return
+    thermal.change(initial) // first reading: seeds, no event
+    try {
+      val pm = appContext.getSystemService(Context.POWER_SERVICE) as PowerManager
+      val listener = PowerManager.OnThermalStatusChangedListener { status -> guarded { thermalChanged(status) } } // runs on q
+      thermalListener = listener
+      pm.addThermalStatusListener(q, listener)
+    } catch (e: Throwable) {
+      AnalyticsLogger.w("Lab thermal listener unavailable.", e)
+    }
+  }
+
+  private fun thermalChanged(status: Int) {
+    val detail = thermal.change(status) ?: return
+    addEvent(eventJson(LabDeviceState.THERMAL_EVENT, "native", nowMs(), null, null, detail))
+  }
+
+  /** Collects the device state for a `snapshot` command and buffers it for the next batch. Only called between windows. */
+  private fun snapshotState(id: Int, tag: String) {
+    val snap = LabDeviceState.collect(appContext)
+    if (states.size >= MAX_BUFFERED_STATES) states.removeAt(0)
+    states.add(snap.wire(nowMs(), id, tag))
   }
 
   /** Open a measurement window from the JS API: keep sampling, no network I/O until [release] or `maxMs` elapse. */
@@ -176,7 +215,11 @@ internal class LabSink(private val config: LabModeConfig) {
         armControl(id) // before the burst, so no control I/O lands in the host's flush window
         closeWindow()
       }
-      else -> armControl(if (cmd == "snapshot") id else null) // snapshot: device state is ticket 4.4, acknowledged only
+      "snapshot" -> {
+        snapshotState(id, json.optString("tag", "snapshot"))
+        armControl(id)
+      }
+      else -> armControl(null)
     }
   }
 
@@ -193,20 +236,23 @@ internal class LabSink(private val config: LabModeConfig) {
 
   private fun flush(now: Double) {
     lastFlushMs = now
-    if (samples.isEmpty() && pings.isEmpty() && events.isEmpty() && bestClock == null) return
+    if (samples.isEmpty() && pings.isEmpty() && events.isEmpty() && states.isEmpty() && bestClock == null) return
     val body = JSONObject()
       .put("v", 2)
       .put("samples", JSONArray(samples))
       .put("pings", JSONArray(pings))
       .put("sendTm", now)
       .put("held", holdDeadlineMs != null)
+    thermal.current?.let { body.put("thermal", it) }
     if (events.isNotEmpty()) body.put("events", JSONArray(events))
+    if (states.isNotEmpty()) body.put("states", JSONArray(states))
     if (readCount > 0) body.put("readUs", readNs / 1000.0 / readCount)
     bestClock?.let { body.put("clock", it) }
     val drain = drainId
     if (burstRemaining == 0 && drain != null) body.put("drain", drain)
     samples.clear()
     events.clear()
+    states.clear()
     pings.clear()
     bestClock = null
     readNs = 0L
@@ -283,6 +329,7 @@ internal class LabSink(private val config: LabModeConfig) {
     private const val PINGS_PER_GROUP = 5
     private const val MAX_BUFFERED_SAMPLES = 20_000
     private const val MAX_BUFFERED_EVENTS = 2_000
+    private const val MAX_BUFFERED_STATES = 50
 
     /** Event of the frames committed in one sample interval (`detail`: frames, late, hitchMs, overrunMs, worstOverrunMs). */
     const val FRAMES_EVENT = "app.frames"

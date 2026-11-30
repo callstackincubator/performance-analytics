@@ -18,28 +18,54 @@ const probes = (o: { status?: number; skin?: number; lowPower?: string; cpu?: st
   cpu: ok(o.cpu ?? CPU_CAPPED), thermal: ok(thermal(o.status ?? 0, o.skin ?? 36.1)), low_power: ok(o.lowPower ?? '0\n'),
   battery: ok('Current Battery Service state:\n  AC powered: false\n  USB powered: true\n  status: 4\n  level: 80\n'),
 });
-const meta = (before: Probes, after?: Probes): DeviceMeta => ({ profile: androidProfileMeta(before), state: { before: androidStateMeta(before, 't0'), ...(after ? { after: androidStateMeta(after, 't1') } : {}) } });
+/** The app's Android snapshot (ticket 4.4): saver, battery and the rest come from here, temperatures and caps from the adb probes. */
+const aw = (o: Partial<LabWireState> = {}): LabWireState => ({ id: 1, tag: 'before', tm: 1, thermal: 0, lowPower: false, batteryLevel: 0.8, batteryState: 'unplugged', brightness: 0.5, availMemBytes: 3145728000, physMemBytes: 11748134912, maxFps: 120, network: 'wifi', reduceMotion: false, ...o });
+const meta = (before: Probes, after?: Probes, wb: Partial<LabWireState> = {}, wa: Partial<LabWireState> = {}): DeviceMeta => {
+  const m: DeviceMeta = { profile: androidProfileMeta(before), state: { before: androidStateMeta(before, 't0'), ...(after ? { after: androidStateMeta(after, 't1') } : {}) } };
+  return withLabState(m, aw(wb), after ? aw({ tag: 'after', ...wa }) : undefined);
+};
 
 test('android profile: model, OS, cores, RAM, max freq per cluster, charge protection', () => {
   const p = androidProfileMeta(probes());
   assert.equal(valueOf(p.model), 'SM-S908E');
   assert.equal(valueOf(p.os), 'Android 15');
   assert.equal(valueOf(p.cpuCores), 5);
-  assert.equal(valueOf(p.ramMb), 11205);
+  assert.ok('unavailable' in p.ramMb, 'RAM comes from the app now');
   assert.deepEqual(valueOf(p.cpuMaxFreq), [{ cpus: 'cpu0-1', maxKhz: 1785600 }, { cpus: 'cpu4-5', maxKhz: 2496000 }, { cpus: 'cpu7', maxKhz: 2995200 }]);
   assert.equal(valueOf(p.chargeProtection), 'on');
 });
 
-test('android state: thermal, temperatures, battery, saver, caps', () => {
-  const s = androidStateMeta(probes({ status: 1, skin: 38.4, lowPower: '1\n' }), 'x');
+test('android state over adb: thermal status, temperatures, caps; the rest waits for the app', () => {
+  const s = androidStateMeta(probes({ status: 1, skin: 38.4 }), 'x');
   assert.equal(valueOf(s.thermalStatus), 1);
   assert.equal(valueOf(s.skinC), 38.4);
   assert.equal(valueOf(s.batteryC), 31.5);
   assert.equal(valueOf(s.apC), 44.2);
-  assert.equal(valueOf(s.batteryLevel), 80);
-  assert.equal(valueOf(s.charging), 'not charging, USB');
-  assert.equal(valueOf(s.lowPower), 'on');
+  assert.ok('unavailable' in s.batteryLevel && 'unavailable' in s.charging && 'unavailable' in s.lowPower);
   assert.deepEqual(valueOf(s.cpuCaps)?.[1], { cpus: 'cpu4-5', maxKhz: 2496000, capKhz: 1651200 });
+});
+
+test('android: the app\'s snapshot overlays battery, saver, brightness, memory, network and RAM on the adb state', () => {
+  const m = meta(probes({ status: 1, skin: 38.4 }), probes({ status: 1, skin: 39 }), { lowPower: true, thermal: 2, network: 'cellular' }, { thermal: 3, reduceMotion: true });
+  const b = m.state!.before;
+  assert.equal(valueOf(b.thermalStatus), 2, 'the app wins over dumpsys');
+  assert.equal(valueOf(b.skinC), 38.4, 'temperatures stay adb');
+  assert.equal(valueOf(b.lowPower), 'on');
+  assert.equal(valueOf(b.batteryLevel), 80);
+  assert.equal(valueOf(b.charging), 'unplugged');
+  assert.equal(valueOf(b.brightness), 50);
+  assert.equal(valueOf(b.availableMemoryMb), 3000);
+  assert.equal(valueOf(b.network), 'cellular');
+  assert.equal(b.screenAwake, undefined, 'screen awake is an environment option on Android, not a reading');
+  assert.equal(valueOf(m.state!.after!.thermalStatus), 3);
+  assert.equal(valueOf(m.state!.after!.skinC), 39);
+  assert.equal(valueOf(m.state!.after!.reduceMotion), 'on');
+  assert.equal(valueOf(m.profile.ramMb), 11204);
+  assert.equal(valueOf(m.profile.maxFps), 120);
+  assert.equal(valueOf(m.profile.model), 'SM-S908E');
+  // an app without thermal API (API < 29) leaves dumpsys' status in place
+  const old = meta(probes({ status: 1 }), undefined, { thermal: undefined });
+  assert.equal(valueOf(old.state!.before.thermalStatus), 1);
 });
 
 test('failed or missing probes become unavailable readings, never throw', () => {
@@ -66,7 +92,7 @@ test('ios profile: model, OS, cores; rest unavailable', () => {
 });
 
 test('deviceLine: saver, thermal, skin before→after, cpu cap', () => {
-  assert.equal(deviceLine(meta(probes({ lowPower: '1\n' }), probes({ status: 1, skin: 38.4 }))), 'SM-S908E · Android 15 · saver on→off · thermal 0→1 · skin 36.1→38.4 °C · cpu cap cpu4-5 66%, cpu7 72%');
+  assert.equal(deviceLine(meta(probes(), probes({ status: 1, skin: 38.4 }), { lowPower: true }, { thermal: 1 })), 'SM-S908E · Android 15 · saver on→off · thermal 0→1 · skin 36.1→38.4 °C · cpu cap cpu4-5 66%, cpu7 72%');
   assert.equal(deviceLine(meta(probes({ cpu: CPU_FREE }), probes({ cpu: CPU_FREE }))), 'SM-S908E · Android 15 · saver off · thermal 0→0 · skin 36.1→36.1 °C · no cpu cap');
   assert.equal(deviceLine(undefined), undefined);
 });
@@ -74,7 +100,7 @@ test('deviceLine: saver, thermal, skin before→after, cpu cap', () => {
 test('reportWarnings: thermal, saver, cap change; a steady cap or clean device has none', () => {
   assert.deepEqual(reportWarnings(meta(probes({ cpu: CPU_FREE }), probes({ cpu: CPU_FREE }))), []);
   assert.deepEqual(reportWarnings(meta(probes(), probes())), []); // capped before and after alike: the device's normal state
-  const w = reportWarnings(meta(probes({ lowPower: '1\n', cpu: CPU_FREE }), probes({ status: 2 })));
+  const w = reportWarnings(meta(probes({ cpu: CPU_FREE }), probes({ status: 2 }), { lowPower: true }, { thermal: 2 }));
   assert.equal(w.length, 3);
   assert.match(w[0], /thermal status 0→2 \(moderate\)/);
   assert.match(w[1], /battery saver/);
@@ -84,7 +110,7 @@ test('reportWarnings: thermal, saver, cap change; a steady cap or clean device h
 const rep = (title: string, m?: DeviceMeta) => ({ title, deviceMeta: m });
 test('compareWarnings: device, saver, thermal and caps differences name the tests', () => {
   const a = meta(probes({ cpu: CPU_FREE }), probes({ cpu: CPU_FREE }));
-  const b = meta(probes({ lowPower: '1\n', cpu: CPU_FREE }), probes({ status: 1, cpu: CPU_CAPPED }));
+  const b = meta(probes({ cpu: CPU_FREE }), probes({ status: 1, cpu: CPU_CAPPED }), { lowPower: true }, { thermal: 1 });
   const w = compareWarnings([rep('a', a), rep('b', b)]);
   assert.equal(w.length, 3);
   assert.match(w.join('\n'), /battery saver: off \(a\) vs on \(b\)/);
@@ -123,7 +149,12 @@ test('readDeviceStart/End: android reads, partial failure, other platforms', asy
   const s = await readDeviceStart({ platform: 'android', id: 'S' }, undefined, fakeRun(['thermal']));
   assert.equal(valueOf(s.profile.model), 'SM-S908E');
   assert.ok('unavailable' in s.state!.before.thermalStatus);
-  assert.equal(valueOf(s.state!.before.lowPower), 'off');
+  assert.ok('unavailable' in s.state!.before.lowPower, 'battery and saver are no longer probed over adb');
+  const ran: string[] = [];
+  const inner = fakeRun();
+  await readDeviceStart({ platform: 'android', id: 'S' }, undefined, async (c, args) => { ran.push(args[args.length - 1]); return inner(c, args); });
+  for (const key of ['battery', 'low_power', 'meminfo']) assert.ok(!ran.includes(ANDROID_PROBES[key]), `${key} is read in the app now`);
+  assert.ok(ran.includes(ANDROID_PROBES.thermal) && ran.includes(ANDROID_PROBES.cpu));
   const e = await readDeviceEnd({ platform: 'android', id: 'S' }, fakeRun());
   assert.equal(valueOf(e?.thermalStatus), 0);
   assert.equal(await readDeviceEnd({ platform: 'ios', id: 'x' }), undefined);
@@ -142,7 +173,7 @@ const base = (title: string, deviceMeta?: DeviceMeta) =>
     measures: [{ name: 'm', iterations: [{ n: 0, phase: 'measured', run: phase, reset: phase, ready: null, mockRequests: 0, mockItemsServed: 0, metrics: { initialDisplay: 1, fullDisplay: 2, cpu: 3, memory: 4 } }], aggregate: {}, budgets: [] }] }) as unknown as PerfReport;
 
 test('CLI, markdown and HTML show the device line and warnings; old reports still render', () => {
-  const m = { ...meta(probes({ lowPower: '1\n' }), probes({ status: 1, skin: 38.4 })), environment: environmentRecord({ lowPower: 'off' }, 'warn', [{ option: 'lowPower', status: 'failed', before: 'on', error: 'did not take' }]) };
+  const m = { ...meta(probes(), probes({ status: 1, skin: 38.4 }), { lowPower: true }, { thermal: 1 }), environment: environmentRecord({ lowPower: 'off' }, 'warn', [{ option: 'lowPower', status: 'failed', before: 'on', error: 'did not take' }]) };
   const r = base('t1', m);
   const cli = renderCliSummary(r, { color: false });
   assert.match(cli, /conditions: SM-S908E · Android 15 · saver on→off · thermal 0→1 · skin 36\.1→38\.4 °C/);
@@ -200,7 +231,7 @@ test('iOS: thermal changes in an iteration and a cooldown that timed out are war
   assert.match(reportWarnings({ ...iosBase, cooldown: m.cooldown }).join(), /cooldown timed out/);
 });
 
-test('iOS: runDeviceNotes lists state before/after, cooldown, thermal changes and each environment outcome; Android has none', () => {
+test('runDeviceNotes lists state before/after, cooldown, thermal changes and each environment outcome', () => {
   const m: DeviceMeta = { ...withLabState(iosBase, lw(), lw({ tag: 'after', thermal: 1 })), cooldown: { timeoutMs: 120000, outcome: 'cooled', startState: 'fair', endState: 'nominal', waitedMs: 41200 }, thermal: { worst: 'fair', changes: [] }, environment: { requested: { screen: 'awake' }, enforce: 'warn', options: [{ option: 'screen', status: 'applied', before: 'auto-lock', after: 'idle timer disabled' }, { option: 'lowPower', status: 'failed', before: 'on', error: 'Low Power Mode is on' }] } };
   const n = runDeviceNotes(m);
   assert.match(n[0], /^state before: low power off · thermal nominal · battery 80% unplugged/);
@@ -209,7 +240,13 @@ test('iOS: runDeviceNotes lists state before/after, cooldown, thermal changes an
   assert.equal(n[3], 'thermal: worst fair; no change during the run');
   assert.equal(n[4], 'environment screen: applied (auto-lock → idle timer disabled)');
   assert.equal(n[5], 'environment lowPower: failed (on) — Low Power Mode is on');
-  assert.deepEqual(runDeviceNotes(meta(probes())), []);
+  // Android: the same lines, thermal by Android name, plus the adb-only skin temperature and CPU caps
+  const an = runDeviceNotes({ ...meta(probes(), probes({ status: 1 }), {}, { thermal: 1 }), cooldown: { timeoutMs: 1000, outcome: 'cooled', startState: 'light', endState: 'none', waitedMs: 500 }, thermal: { worst: 'light', changes: [] } });
+  assert.match(an[0], /^state before: low power off · thermal none · battery 80% unplugged · brightness 50% · free mem 3000 MB · net wifi · reduce motion off · skin 36\.1 °C · cpu cap /);
+  assert.doesNotMatch(an[0], /screen awake/);
+  assert.match(an[1], /^state after: .*thermal none→light|^state after: .*thermal light/);
+  assert.match(an[2], /^cooldown \(timeout 1 s\): thermal light when waiting started .* cooled to nominal$/);
+  assert.equal(an[3], 'thermal: worst light; no change during the run');
   assert.match(runDeviceNotes(iosBase)[0], /state not recorded: x/);
 });
 

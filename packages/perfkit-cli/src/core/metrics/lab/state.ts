@@ -1,5 +1,5 @@
 /**
- * iOS device state from the app's lab stream (ticket 3.6), pure half: the wire shape of a `states` entry, its conversion to a
+ * Device state from the app's lab stream (iOS 3.6, Android 4.4), pure half: the wire shape of a `states` entry, its conversion to a
  * `DeviceState`, thermal-change bookkeeping and the cooldown wait. The app (perfkit-sdk, LabDeviceState.swift) collects the state
  * on a `snapshot` control command, never inside a measurement window; the thermal state itself rides every batch.
  */
@@ -12,7 +12,12 @@ export const LAB_SCREEN_ARG = 'PERFKIT_LAB_SCREEN_AWAKE';
 export const THERMAL_EVENT = 'app.thermal';
 /** `ProcessInfo.ThermalState` by raw value. */
 export const THERMAL_NAMES = ['nominal', 'fair', 'serious', 'critical'] as const;
-export const thermalName = (n: number | undefined): string => (n === undefined ? 'unknown' : (THERMAL_NAMES[n] ?? 'unknown'));
+/** `PowerManager.THERMAL_STATUS_*` by raw value (Android; 0 is the nominal state). */
+export const ANDROID_THERMAL_NAMES = ['none', 'light', 'moderate', 'severe', 'critical', 'emergency', 'shutdown'] as const;
+export type LabPlatform = 'ios' | 'android';
+export const thermalNamesFor = (platform: LabPlatform): readonly string[] => (platform === 'android' ? ANDROID_THERMAL_NAMES : THERMAL_NAMES);
+export const thermalNameOn = (platform: LabPlatform, n: number | undefined): string => (n === undefined ? 'unknown' : (thermalNamesFor(platform)[n] ?? 'unknown'));
+export const thermalName = (n: number | undefined): string => thermalNameOn('ios', n);
 
 /** One entry of `states` in a lab batch. Readings the device cannot give are absent. */
 export type LabWireState = {
@@ -39,25 +44,34 @@ export type LabWireState = {
 const reading = <T>(v: T | undefined, why: string): Reading<T> => (v === undefined ? { unavailable: why } : { value: v });
 const onOff = (v: boolean | undefined, why: string): Reading<'on' | 'off'> => (v === undefined ? { unavailable: why } : { value: v ? 'on' : 'off' });
 
-/** The wire state as the report's `DeviceState`. Temperatures and CPU caps have no iOS reading and say so. */
-export function toDeviceState(s: LabWireState, at: string): DeviceState {
+/**
+ * The wire state as the report's `DeviceState`. On iOS temperatures and CPU caps have no reading and say so. On Android they come
+ * from the adb state (`base`, read over `dumpsys thermalservice` and sysfs: an app cannot read them), and the in-app readings
+ * overlay the rest; `base`'s own thermal status is the fallback when the app reported none (API < 29).
+ */
+export function toDeviceState(s: LabWireState, at: string, platform: LabPlatform = 'ios', base?: DeviceState): DeviceState {
+  const android = platform === 'android';
   const none = (what: string): Reading<never> => ({ unavailable: `${what} is not readable on iOS` });
-  const thermal = s.thermal !== undefined && s.thermal >= 0 && s.thermal < THERMAL_NAMES.length ? s.thermal : undefined;
+  const names = thermalNamesFor(platform);
+  const thermal = s.thermal !== undefined && s.thermal >= 0 && s.thermal < names.length ? s.thermal : undefined;
+  const thermalStatus = android && thermal === undefined && base ? base.thermalStatus : reading(thermal, 'the app reported no thermal state');
+  const unread = (what: string): Reading<never> => ({ unavailable: `${what} was not read (adb)` });
   return {
     at,
-    thermalStatus: reading(thermal, 'the app reported no thermal state'),
-    skinC: none('skin temperature'),
-    batteryC: none('battery temperature'),
-    apC: none('AP temperature'),
+    thermalStatus,
+    skinC: android ? (base?.skinC ?? unread('skin temperature')) : none('skin temperature'),
+    batteryC: android ? (base?.batteryC ?? unread('battery temperature')) : none('battery temperature'),
+    apC: android ? (base?.apC ?? unread('AP temperature')) : none('AP temperature'),
     batteryLevel: reading(s.batteryLevel === undefined ? undefined : Math.round(s.batteryLevel * 100), 'the OS reports no battery level (simulator, or monitoring unavailable)'),
     charging: reading(s.batteryState === 'unknown' ? undefined : s.batteryState, 'the OS reports no battery state'),
     lowPower: onOff(s.lowPower, 'the app reported no Low Power Mode state'),
-    cpuCaps: none('CPU frequency caps'),
+    cpuCaps: android ? (base?.cpuCaps ?? unread('CPU frequency caps')) : none('CPU frequency caps'),
     brightness: reading(s.brightness === undefined ? undefined : Math.round(s.brightness * 100), 'the app reported no brightness'),
     availableMemoryMb: reading(s.availMemBytes === undefined ? undefined : Math.round(s.availMemBytes / 1048576), 'os_proc_available_memory reported nothing'),
     network: reading(s.network === 'unknown' ? undefined : s.network, 'the app reported no network path'),
-    reduceMotion: onOff(s.reduceMotion, 'the app reported no Reduce Motion state'),
-    screenAwake: onOff(s.idleTimerDisabled, 'the app reported no idle-timer state'),
+    reduceMotion: onOff(s.reduceMotion, android ? 'the app reported no animator scale' : 'the app reported no Reduce Motion state'),
+    // Android sets `screen: 'awake'` over adb and reports it as the environment option, not as a state reading
+    ...(android ? {} : { screenAwake: onOff(s.idleTimerDisabled, 'the app reported no idle-timer state') }),
   };
 }
 
@@ -76,10 +90,12 @@ export type IterationWindow = { measure: string; n: number; phase: 'warmup' | 'm
 export type ThermalChange = { from: string; to: string; /** Where it fell: an iteration window, or between windows. */ measure?: string; iteration?: number; phase?: 'warmup' | 'measured'; during: 'iteration' | 'between iterations' };
 export type ThermalRecord = { /** Hottest state seen: every snapshot, every change event, and the state before the first change. */ worst: string; changes: ThermalChange[] };
 
-const rank = (name: string): number => THERMAL_NAMES.indexOf(name as (typeof THERMAL_NAMES)[number]);
+
 
 /** Thermal changes (the SDK's `app.thermal` events) placed in the iteration window they fell in, plus the worst state reached. */
-export function summarizeThermal(events: LabEvent[], windows: IterationWindow[], snapshots: LabWireState[]): ThermalRecord | undefined {
+export function summarizeThermal(events: LabEvent[], windows: IterationWindow[], snapshots: LabWireState[], platform: LabPlatform = 'ios'): ThermalRecord | undefined {
+  const names = thermalNamesFor(platform);
+  const rank = (name: string): number => names.indexOf(name);
   const changes: ThermalChange[] = [];
   const seen: number[] = snapshots.map((s) => s.thermal).filter((t): t is number => t !== undefined && t >= 0);
   for (const e of events) {
@@ -91,7 +107,7 @@ export function summarizeThermal(events: LabEvent[], windows: IterationWindow[],
     changes.push(w ? { from, to, measure: w.measure, iteration: w.n, phase: w.phase, during: 'iteration' } : { from, to, during: 'between iterations' });
   }
   if (!seen.length) return undefined;
-  return { worst: thermalName(Math.max(...seen)), changes };
+  return { worst: thermalNameOn(platform, Math.max(...seen)), changes };
 }
 
 export function thermalChangeLabel(c: ThermalChange): string {
@@ -118,6 +134,8 @@ export type CooldownDeps = {
   progress?: (msg: string) => void;
   pollMs?: number;
   progressMs?: number;
+  /** Names a raw reading (the platform's scale); iOS names by default. */
+  name?: (n: number) => string;
 };
 
 /**
@@ -128,6 +146,7 @@ export async function waitForNominal(timeoutMs: number, d: CooldownDeps): Promis
   const poll = d.pollMs ?? 500;
   const progressEvery = d.progressMs ?? 15_000;
   const start = d.now();
+  const thermalName = d.name ?? ((n: number) => thermalNameOn('ios', n));
   const fresh = () => {
     const r = d.read();
     return r && d.now() - r.at <= THERMAL_STALE_MS && r.value >= 0 ? r.value : undefined;

@@ -114,3 +114,66 @@ test('in-app environment checks run after the wait; a failing one stops the run 
   await new MeasuringPrep({ ...hot({ lowPower: true }), cfg: { lowPower: 'off', enforce: 'warn' }, results: warn }).ensure();
   assert.equal(warn[0].status, 'failed');
 });
+
+// ---- Android (ticket 4.4): same wait, same rules, PowerManager's scale (0 none, 1 light, 2 moderate, 3 severe, ...)
+
+function androidRig(thermalAt: (ms: number) => number, cfg: EnvironmentConfig | undefined, env: Record<string, string | undefined> = {}) {
+  let t = 5000;
+  const stats = { sleeps: 0, snapshots: 0, logs: [] as string[] };
+  const results: EnvResult[] | undefined = cfg ? [] : undefined;
+  const prep = new MeasuringPrep({
+    thermal: () => ({ value: thermalAt(t - 5000), at: t }),
+    snapshot: async () => { stats.snapshots++; return snapState({ thermal: thermalAt(t - 5000), idleTimerDisabled: undefined }); },
+    now: () => t,
+    sleep: async (ms) => { stats.sleeps++; t += ms; },
+    log: (m) => stats.logs.push(m),
+    iosDevice: false, cooldownDevice: true, platform: 'android', cfg, results, env,
+  });
+  return { prep, stats, results, elapsed: () => t - 5000 };
+}
+
+test('android wait: moderate, then none makes the run wait once; states are named on the Android scale', async () => {
+  const r = androidRig((ms) => (ms < 2000 ? 2 : 0), { cooldown: { timeoutMs: 120000 } });
+  await r.prep.ensure();
+  assert.deepEqual(r.prep.cooldown, { timeoutMs: 120000, outcome: 'cooled', startState: 'moderate', endState: 'none', waitedMs: 2000 });
+  assert.equal(r.stats.snapshots, 1, 'the "before" snapshot comes after the wait');
+  assert.match(r.stats.logs.join('\n'), /cooled moderate → none in 2 s/);
+});
+
+test('android wait: severe (3) is a state to wait out, not an unknown one; emergency (5) is named', async () => {
+  const r = androidRig(() => 5, { cooldown: { timeoutMs: 1000 }, enforce: 'warn' });
+  await r.prep.ensure();
+  assert.equal(r.prep.cooldown?.startState, 'emergency');
+  assert.equal(r.prep.cooldown?.outcome, 'timed-out');
+});
+
+test('android timeout under warn measures anyway with the warning; under fail it throws before anything is measured', async () => {
+  const warn = androidRig(() => 1, { cooldown: { timeoutMs: 3000 }, enforce: 'warn' });
+  await warn.prep.ensure();
+  assert.equal(warn.prep.cooldown?.outcome, 'timed-out');
+  assert.ok(warn.prep.cooldown!.waitedMs >= 3000);
+  assert.equal(warn.stats.snapshots, 1, 'it went on to measure');
+  assert.match(warn.stats.logs.join('\n'), /warning, measuring anyway.*cooldown timed out after 3 s.*light when waiting started and light when measuring began/);
+  const fail = androidRig(() => 1, { cooldown: { timeoutMs: 3000 }, enforce: 'fail' });
+  await assert.rejects(fail.prep.ensure(), /cooldown timed out after 3 s.*not measuring \(enforce: 'fail'\)/);
+  assert.equal(fail.stats.snapshots, 0, 'nothing was measured');
+});
+
+test('android cooldown skip: already none waits nothing, and later measures never wait again', async () => {
+  const r = androidRig(() => 0, { cooldown: { timeoutMs: 120000 } });
+  await r.prep.ensure();
+  assert.equal(r.prep.cooldown?.outcome, 'nominal-at-start');
+  assert.equal(r.prep.cooldown?.waitedMs, 0);
+  assert.equal(r.stats.sleeps, 0);
+  await r.prep.ensure(); // measure() calls this before every loop
+  assert.equal(r.stats.snapshots, 1, 'once per run');
+});
+
+test('android: no cooldown requested means no wait; in-app environment results stay iOS-only (Android applies its options over adb)', async () => {
+  const r = androidRig(() => 2, { lowPower: 'off', screen: 'awake' });
+  await r.prep.ensure();
+  assert.equal(r.prep.cooldown, undefined);
+  assert.equal(r.stats.sleeps, 0);
+  assert.deepEqual(r.results, []);
+  assert.equal(r.prep.before?.thermal, 2);
+});

@@ -4,10 +4,10 @@
  * formatting and the comparison warnings. The adb/devicectl reads live in device-meta-probe.ts. Parsers come from doctor.ts.
  * Every field is a `Reading`: a value, or why there is none. A failed probe never throws.
  */
-import { cpuRange, parseBattery, parseCpu, parseIosDetails, parseMeminfo, parseSetting, parseThermal, type CpuCluster, type Probes } from './doctor.ts';
+import { cpuRange, parseCpu, parseIosDetails, parseSetting, parseThermal, type CpuCluster, type Probes } from './doctor.ts';
 import type { EnvironmentConfig } from './environment.ts';
 import type { EnvResult } from './env-run.ts';
-import { cooldownProblem, profileExtras, THERMAL_NAMES, thermalChangeLabel, toDeviceState, type CooldownRecord, type LabWireState, type ThermalRecord } from './core/metrics/lab/state.ts';
+import { cooldownProblem, profileExtras, THERMAL_NAMES, thermalChangeLabel, thermalNameOn, toDeviceState, type CooldownRecord, type LabPlatform, type LabWireState, type ThermalRecord } from './core/metrics/lab/state.ts';
 
 export type Reading<T> = { value: T } | { unavailable: string };
 
@@ -39,15 +39,16 @@ export type DeviceState = {
   lowPower: Reading<'on' | 'off'>;
   /** `scaling_max_freq` per cluster. */
   cpuCaps: Reading<ClusterFreq[]>;
-  /** iOS, from the app (ticket 3.6). Android leaves these out. */
+  /** From the app's lab stream (iOS 3.6, Android 4.4). */
   /** Screen brightness, percent. */
   brightness?: Reading<number>;
-  /** `os_proc_available_memory`: what the app may still allocate, MB. */
+  /** iOS: `os_proc_available_memory`, what the app may still allocate. Android: system-wide `MemoryInfo.availMem`. MB. */
   availableMemoryMb?: Reading<number>;
-  /** NWPath: wifi, cellular, wired, other or none. */
+  /** wifi, cellular, wired, other or none (iOS NWPath, Android ConnectivityManager). */
   network?: Reading<string>;
+  /** iOS Reduce Motion; Android animator duration scale 0. */
   reduceMotion?: Reading<'on' | 'off'>;
-  /** The app's idle timer is disabled (`perf.environment({ screen: 'awake' })`). */
+  /** iOS only: the app's idle timer is disabled (`perf.environment({ screen: 'awake' })`). */
   screenAwake?: Reading<'on' | 'off'>;
 };
 
@@ -66,14 +67,13 @@ export type DeviceMeta = {
   state?: { before: DeviceState; after?: DeviceState };
   stateUnavailable?: string;
   environment?: EnvironmentRecord;
-  /** iOS `perf.environment({ cooldown })`: what this run's wait did. Absent when no cooldown was requested. */
+  /** `perf.environment({ cooldown })`: what this run's wait did. Absent when no cooldown was requested. */
   cooldown?: CooldownRecord;
-  /** iOS: thermal changes during the run (and the iteration they fell in) and the worst state reached. */
+  /** Thermal changes during the run (and the iteration they fell in) and the worst state reached. */
   thermal?: ThermalRecord;
 };
 
 const THERMAL = ['none', 'light', 'moderate', 'severe', 'critical', 'emergency', 'shutdown'];
-const BATTERY_STATUS: Record<number, string> = { 1: 'unknown', 2: 'charging', 3: 'discharging', 4: 'not charging', 5: 'full' };
 
 function read<T>(f: () => T): Reading<T> {
   try {
@@ -90,18 +90,13 @@ const need = (p: Probes, key: string): string => {
   return x.out;
 };
 const nonEmpty = (s: string, what: string) => s.trim() || (() => { throw new Error(`empty ${what}`); })();
-const onOff = (p: Probes, key: string): 'on' | 'off' => {
-  const v = parseSetting(need(p, key));
-  if (v === '1') return 'on';
-  if (v === '0' || v === undefined) return 'off';
-  throw new Error(`${key}: unexpected value '${v}'`);
-};
 
 const clusters = (p: Probes): CpuCluster[] => parseCpu(need(p, 'cpu'));
 
 /** Probe keys each builder reads (so the shell reads exactly these). */
-export const ANDROID_PROFILE_KEYS = ['model', 'release', 'meminfo', 'protect_battery', 'cpu'] as const;
-export const ANDROID_STATE_KEYS = ['thermal', 'battery', 'low_power', 'cpu'] as const;
+export const ANDROID_PROFILE_KEYS = ['model', 'release', 'protect_battery', 'cpu'] as const;
+/** Only what an app cannot read: skin/battery/AP temperatures (`dumpsys thermalservice`) and CPU frequency caps. Battery, saver and the rest come from the app (ticket 4.4). */
+export const ANDROID_STATE_KEYS = ['thermal', 'cpu'] as const;
 
 export function androidProfileMeta(p: Probes): DeviceProfile {
   return {
@@ -109,7 +104,7 @@ export function androidProfileMeta(p: Probes): DeviceProfile {
     model: read(() => nonEmpty(need(p, 'model'), 'ro.product.model')),
     os: read(() => `Android ${nonEmpty(need(p, 'release'), 'ro.build.version.release')}`),
     cpuCores: read(() => clusters(p).reduce((n, c) => n + c.cpus.length, 0)),
-    ramMb: read(() => Math.round(parseMeminfo(need(p, 'meminfo')).totalKb / 1024)),
+    ramMb: { unavailable: 'RAM is read from the app (lab mode), which sent no device state' },
     cpuMaxFreq: read(() => clusters(p).map((c) => ({ cpus: cpuRange(c), maxKhz: c.maxKhz }))),
     chargeProtection: read(() => {
       const v = parseSetting(need(p, 'protect_battery'));
@@ -119,6 +114,7 @@ export function androidProfileMeta(p: Probes): DeviceProfile {
   };
 }
 
+/** The adb half of the Android state; the in-app readings (battery, saver, ...) are laid over it by `withLabState`. */
 export function androidStateMeta(p: Probes, at = new Date().toISOString()): DeviceState {
   const therm = () => parseThermal(need(p, 'thermal'));
   const temp = (name: string) => () => {
@@ -126,16 +122,16 @@ export function androidStateMeta(p: Probes, at = new Date().toISOString()): Devi
     if (v === undefined) throw new Error(`no ${name} temperature in thermalservice`);
     return v;
   };
-  const bat = () => parseBattery(need(p, 'battery'));
+  const inApp: Reading<never> = { unavailable: 'the app sent no device state (needs a lab-mode build)' };
   return {
     at,
     thermalStatus: read(() => therm().status),
     skinC: read(temp('SKIN')),
     batteryC: read(temp('BAT')),
     apC: read(temp('AP')),
-    batteryLevel: read(() => bat().level),
-    charging: read(() => { const b = bat(); return `${BATTERY_STATUS[b.status] ?? b.status}${b.usb ? ', USB' : ''}${b.ac ? ', AC' : ''}`; }),
-    lowPower: read(() => onOff(p, 'low_power')),
+    batteryLevel: inApp,
+    charging: inApp,
+    lowPower: inApp,
     cpuCaps: read(() => clusters(p).map((c) => ({ cpus: cpuRange(c), maxKhz: c.maxKhz, capKhz: c.capKhz }))),
   };
 }
@@ -164,15 +160,20 @@ export function nameOnlyProfile(platform: 'android' | 'ios', model: string | und
 export const IOS_STATE_UNAVAILABLE = 'the app sent no device state (needs a lab-mode build of a perfkit-sdk that answers snapshot commands)';
 
 /**
- * iOS: puts the app's before/after snapshots (lab stream) into the meta in place of `stateUnavailable`, and the RAM and screen frame
- * rate they carry into the profile. Without a `before` the meta is returned as it was.
+ * Puts the app's before/after snapshots (lab stream) into the meta, and the RAM and screen frame rate they carry into the profile.
+ * iOS: in place of `stateUnavailable`. Android: laid over the adb state (temperatures, CPU caps) the meta already has. Without a
+ * `before` the meta is returned as it was.
  */
 export function withLabState(meta: DeviceMeta, before: LabWireState | undefined, after: LabWireState | undefined, now = new Date()): DeviceMeta {
   if (!before) return meta;
   const x = profileExtras(before);
   const profile = { ...meta.profile, ramMb: x.ramMb, maxFps: x.maxFps };
   const { stateUnavailable: _gone, ...rest } = meta;
-  return { ...rest, profile, state: { before: toDeviceState(before, now.toISOString()), ...(after ? { after: toDeviceState(after, now.toISOString()) } : {}) } };
+  const at = now.toISOString();
+  const platform = meta.profile.platform;
+  const keep = platform === 'android' ? meta.state : undefined;
+  const afterState = after ? toDeviceState(after, at, platform, keep?.after) : keep?.after;
+  return { ...rest, profile, state: { before: toDeviceState(before, at, platform, keep?.before), ...(afterState ? { after: afterState } : {}) } };
 }
 
 /** Resolved environment request and the per-option outcome from the apply step. */
@@ -201,18 +202,18 @@ const capText = (s: DeviceState | undefined): string => {
   return c.length ? `cpu cap ${c.map((x) => `${x.cpus} ${x.pct}%`).join(', ')}` : 'no cpu cap';
 };
 
-const thermalWord = (r: Reading<number> | undefined): string => {
+const thermalWord = (r: Reading<number> | undefined, platform: LabPlatform = 'ios'): string => {
   const v = valueOf(r);
-  return v === undefined ? '?' : (THERMAL_NAMES[v] ?? '?');
+  return v === undefined ? '?' : thermalNameOn(platform, v) === 'unknown' ? '?' : thermalNameOn(platform, v);
 };
 const word = <T,>(a: Reading<T> | undefined, b: Reading<T> | undefined, f: (v: T) => string = String): string => {
   const x = valueOf(a) === undefined ? '?' : f(valueOf(a)!);
   const y = b === undefined ? undefined : valueOf(b) === undefined ? '?' : f(valueOf(b)!);
   return y === undefined || y === x ? x : `${x}→${y}`;
 };
-/** iOS part of the line: thermal state by name, battery, brightness, available memory, network, Reduce Motion, screen. */
-function iosLineParts(b: DeviceState, a: DeviceState | undefined): string[] {
-  const t = [thermalWord(b.thermalStatus), a ? thermalWord(a.thermalStatus) : undefined];
+/** The app-reported part of the line: thermal state by name, battery, brightness, free memory, network, reduce motion, and (iOS) screen. */
+function lineParts(b: DeviceState, a: DeviceState | undefined, platform: LabPlatform = 'ios'): string[] {
+  const t = [thermalWord(b.thermalStatus, platform), a ? thermalWord(a.thermalStatus, platform) : undefined];
   return [
     `thermal ${t[1] === undefined || t[1] === t[0] ? t[0] : `${t[0]}→${t[1]}`}`,
     `battery ${word(b.batteryLevel, a?.batteryLevel, (v) => `${v}%`)} ${valueOf(a?.charging ?? b.charging) ?? ''}`.trim(),
@@ -220,7 +221,7 @@ function iosLineParts(b: DeviceState, a: DeviceState | undefined): string[] {
     `free mem ${word(b.availableMemoryMb, a?.availableMemoryMb, (v) => `${v} MB`)}`,
     `net ${word(b.network, a?.network)}`,
     `reduce motion ${word(b.reduceMotion, a?.reduceMotion)}`,
-    `screen awake ${word(b.screenAwake, a?.screenAwake)}`,
+    ...(platform === 'ios' ? [`screen awake ${word(b.screenAwake, a?.screenAwake)}`] : []),
   ];
 }
 
@@ -228,14 +229,15 @@ const lowPowerWord = (r: Reading<'on' | 'off'> | undefined) => `low power ${valu
 const COOLDOWN_LABEL: Record<string, string> = { 'nominal-at-start': 'already nominal, did not wait', cooled: 'cooled to nominal', 'timed-out': 'TIMED OUT, measured anyway', unreadable: 'thermal state unreadable, did not wait' };
 
 /**
- * iOS: what one run captured beyond the one-line summary, as plain lines for report.md and index.html: the full state before and
- * after, the cooldown wait, thermal changes and the worst state, and each environment option's outcome. Empty for Android and for
- * a run with no meta.
+ * What one run captured beyond the one-line summary, as plain lines for report.md and index.html: the full state before and
+ * after, the cooldown wait, thermal changes and the worst state, and each environment option's outcome. On Android the state
+ * lines also carry the adb-only readings (skin temperature, CPU caps). Empty for a run with no meta.
  */
 export function runDeviceNotes(m: DeviceMeta | undefined): string[] {
-  if (!m || m.profile.platform !== 'ios') return [];
+  if (!m) return [];
+  const platform = m.profile.platform;
   const out: string[] = [];
-  const st = (label: string, s: DeviceState | undefined) => { if (s) out.push(`state ${label}: ${[lowPowerWord(s.lowPower), ...iosLineParts(s, undefined)].join(' · ')}`); };
+  const st = (label: string, s: DeviceState | undefined) => { if (s) out.push(`state ${label}: ${[lowPowerWord(s.lowPower), ...lineParts(s, undefined, platform), ...(platform === 'android' ? [`skin ${num(s.skinC)} °C`, capText(s)] : [])].join(' · ')}`); };
   if (m.state) { st('before', m.state.before); st('after', m.state.after); }
   else out.push(`state not recorded: ${m.stateUnavailable ?? 'unavailable'}`);
   const c = m.cooldown;
@@ -259,7 +261,7 @@ export function deviceLine(m: DeviceMeta | undefined): string | undefined {
   }
   const saver = [valueOf(before.lowPower), valueOf(after?.lowPower)];
   parts.push(`saver ${saver[0] ?? '?'}${saver[1] && saver[1] !== saver[0] ? `→${saver[1]}` : ''}`);
-  if (m.profile.platform === 'ios') return [...parts, ...iosLineParts(before, after)].join(' · ');
+  if (m.profile.platform === 'ios') return [...parts, ...lineParts(before, after)].join(' · ');
   parts.push(`thermal ${pair(before.thermalStatus, after?.thermalStatus, 0)}`);
   parts.push(`skin ${pair(before.skinC, after?.skinC)} °C`);
   parts.push(capText(after ?? before));

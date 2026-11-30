@@ -48,6 +48,10 @@ const stateCols: [string, (s: DeviceState) => string][] = [
   ['AP °C', (s) => rd(s.apC)],
   ['battery', (s) => `${rd(s.batteryLevel, (v) => `${v}%`)} ${rd(s.charging)}`],
   ['low_power', (s) => rd(s.lowPower)],
+  ['brightness', (s) => rd(s.brightness, (v) => `${v}%`)],
+  ['free memory', (s) => rd(s.availableMemoryMb, (v) => `${v} MB`)],
+  ['network', (s) => rd(s.network)],
+  ['reduce motion', (s) => rd(s.reduceMotion)],
   ['scaling_max_freq', (s) => rd(s.cpuCaps, (c) => c.map((x) => `${x.cpus} ${Math.round(x.capKhz / 1000)}/${Math.round(x.maxKhz / 1000)} MHz`).join(', '))],
 ];
 

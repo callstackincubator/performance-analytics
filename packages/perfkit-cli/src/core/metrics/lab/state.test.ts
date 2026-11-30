@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { valueOf } from '../../../device-meta.ts';
 import { LabIngest } from './ingest.ts';
 import { LabSink } from './sink.ts';
-import { cooldownProblem, profileExtras, summarizeThermal, thermalChangeLabel, thermalName, toDeviceState, waitForNominal, type LabWireState } from './state.ts';
+import { cooldownProblem, profileExtras, summarizeThermal, thermalChangeLabel, thermalName, thermalNameOn, toDeviceState, waitForNominal, type LabWireState } from './state.ts';
 
 const wire = (over: Partial<LabWireState> = {}): LabWireState => ({ id: 1, tag: 'before', tm: 10, thermal: 1, lowPower: false, batteryLevel: 0.8, batteryState: 'unplugged', brightness: 0.4, availMemBytes: 2097152000, physMemBytes: 8589934592, maxFps: 120, network: 'wifi', reduceMotion: false, idleTimerDisabled: true, ...over });
 
@@ -150,4 +150,35 @@ test('sink.snapshot: an app without a control connection (an SDK before snapshot
   } finally {
     await sink.close();
   }
+});
+
+// ---- Android (ticket 4.4)
+
+test('android: PowerManager statuses are named on their own scale, in thermal summaries too', () => {
+  assert.equal(thermalNameOn('android', 0), 'none');
+  assert.equal(thermalNameOn('android', 3), 'severe');
+  assert.equal(thermalNameOn('android', 7), 'unknown');
+  const snaps = [wire({ thermal: 0 }), wire({ thermal: 4, id: 2 })];
+  assert.deepEqual(summarizeThermal([ev(1500, 'none', 'light')], [w(1, 1000, 2000)], snaps, 'android'), { worst: 'critical', changes: [{ from: 'none', to: 'light', measure: 'list', iteration: 1, phase: 'measured', during: 'iteration' }] });
+});
+
+test('android toDeviceState: app readings plus adb temperatures and caps from the base; no iOS-only screen reading', () => {
+  const base = { at: 'b', thermalStatus: { value: 1 }, skinC: { value: 36 }, batteryC: { value: 31 }, apC: { value: 44 }, batteryLevel: { unavailable: 'x' }, charging: { unavailable: 'x' }, lowPower: { unavailable: 'x' }, cpuCaps: { value: [{ cpus: 'cpu0', maxKhz: 2, capKhz: 1 }] } };
+  const s = toDeviceState(wire({ thermal: 3, idleTimerDisabled: undefined }), 'a', 'android', base);
+  assert.equal(valueOf(s.thermalStatus), 3);
+  assert.equal(valueOf(s.skinC), 36);
+  assert.deepEqual(valueOf(s.cpuCaps), [{ cpus: 'cpu0', maxKhz: 2, capKhz: 1 }]);
+  assert.equal(valueOf(s.batteryLevel), 80);
+  assert.equal(s.screenAwake, undefined);
+  assert.equal(valueOf(toDeviceState(wire({ thermal: undefined }), 'a', 'android', base).thermalStatus), 1, 'no thermal API: dumpsys status stays');
+  assert.equal(valueOf(toDeviceState(wire({ thermal: 6 }), 'a', 'android').thermalStatus), 6, 'shutdown is in range on Android');
+  assert.ok('unavailable' in toDeviceState(wire(), 'a', 'android').skinC);
+});
+
+test('android cooldown: the injected name makes the record read on the Android scale', async () => {
+  let t = 0;
+  const rec = await waitForNominal(2000, { read: () => ({ value: 2, at: t }), now: () => t, sleep: async (ms) => { t += ms; }, name: (n) => thermalNameOn('android', n) });
+  assert.equal(rec.outcome, 'timed-out');
+  assert.equal(rec.startState, 'moderate');
+  assert.equal(rec.endState, 'moderate');
 });

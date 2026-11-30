@@ -104,7 +104,7 @@ Stay near the phone for the run: it must stay unlocked, and you may need to ente
 
 ## Notes
 
-- Reports go to `performance/reports/` (`report.md`, `index.html`, one JSON per test). On iOS they also show the device state before and after each run, plus each run's cooldown, any thermal changes and the outcome of every `perf.environment` option. The device state covers thermal, Low Power Mode, battery, brightness, memory, network and Reduce Motion. In the JSON these are `deviceMeta.state`, `cooldown`, `thermal` and `environment`.
+- Reports go to `performance/reports/` (`report.md`, `index.html`, one JSON per test). On iOS and Android they also show the device state before and after each run, plus each run's cooldown, any thermal changes and the outcome of every `perf.environment` option. The device state covers thermal, Low Power Mode, battery, brightness, memory, network and Reduce Motion. In the JSON these are `deviceMeta.state`, `cooldown`, `thermal` and `environment`.
 - `fps` is `n/a` on iOS. On a simulator, CPU, memory and jank/hitch come from the simulated device, not real hardware.
 - Rebuild the app (step 5 or 6) after changing mocks or native code; run `yarn build:cli` after any CLI change.
 - Expo: the posts test is still flaky when its reset taps back.

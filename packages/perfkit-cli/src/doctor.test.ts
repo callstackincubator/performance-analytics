@@ -47,7 +47,7 @@ test('parsers: setting null, thermal first reading wins, battery, meminfo, cpu c
 
 test('android: every option controlled, readings parsed', () => {
   const r = by(buildRows('android', ANDROID));
-  for (const row of Object.values(r)) assert.equal(row.status, 'controlled', row.option);
+  for (const row of Object.values(r)) assert.equal(row.status, row.option === 'cooldown' ? 'in-app' : 'controlled', row.option);
   assert.equal(r.network.reading, 'wifi on, mobile data on');
   assert.equal(r.lowPower.reading, 'on');
   assert.equal(r.screenAwake.reading, 'Awake, stay_on_while_plugged_in=15');

@@ -10,13 +10,13 @@ import { DEFAULT_COOLDOWN_TIMEOUT_MS, type LabWireState } from './core/metrics/l
 
 export type Enforce = 'auto' | 'warn' | 'fail';
 
-/** What a perf suite declares about the device. Out of scope for now: reboot. iOS applies otherApps and install (devicectl), screen (the app) and cooldown (iOS only, in the app); lowPower and network 'online' are read back in the app; the rest is a printed checklist. */
+/** What a perf suite declares about the device. Out of scope for now: reboot. iOS applies otherApps and install (devicectl), screen (the app) and cooldown (iOS devices and Android, in the app); lowPower and network 'online' are read back in the app; the rest is a printed checklist. */
 export type EnvironmentConfig = {
   network?: 'online' | 'offline' | 'airplane';
   lowPower?: 'off';
   screen?: 'awake';
   doNotDisturb?: boolean;
-  /** iOS only: before each test's measured loop (every run of `perf.runs`), wait until the thermal state reads nominal, at most `timeoutMs` (default 120000). Never waits between iterations. On timeout it measures anyway with a warning, or fails under `enforce: 'fail'`. */
+  /** iOS devices and Android: before each test's measured loop (every run of `perf.runs`), wait until the thermal state reads nominal, at most `timeoutMs` (default 120000). Never waits between iterations. On timeout it measures anyway with a warning, or fails under `enforce: 'fail'`. */
   cooldown?: { timeoutMs?: number };
   otherApps?: 'closed';
   /** Default 'clear-data'. */

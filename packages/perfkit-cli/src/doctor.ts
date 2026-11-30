@@ -50,7 +50,7 @@ const MATRIX: Record<DeviceKind, Record<OptionId, { status: Status; note?: strin
     otherApps: { status: 'controlled' },
     install: { status: 'controlled' },
     reboot: { status: 'controlled' },
-    cooldown: { status: 'controlled' },
+    cooldown: { status: 'in-app', note: "opt-in perf.environment({ cooldown }): waits for the app's thermal status (PowerManager) to read none before each run; skin temperature stays an adb reading" },
     chargeProtection: { status: 'controlled' },
   },
   'ios-simulator': {
@@ -262,7 +262,7 @@ function androidReading(option: OptionId, probes: Probes): Reading {
     case 'cooldown': {
       const t = parseThermal(need(probes, 'thermal'));
       const skin = t.temps.SKIN;
-      return { reading: `status ${t.status} (${THERMAL[t.status] ?? '?'}), skin ${skin !== undefined ? `${skin} °C` : 'n/a'}`, note: 'waits for skin temperature' };
+      return { reading: `status ${t.status} (${THERMAL[t.status] ?? '?'}), skin ${skin !== undefined ? `${skin} °C` : 'n/a'}`, note: "status and skin read over adb; the opt-in cooldown waits on the app's own thermal status" };
     }
     case 'chargeProtection': {
       const v = parseSetting(need(probes, 'protect_battery'));
