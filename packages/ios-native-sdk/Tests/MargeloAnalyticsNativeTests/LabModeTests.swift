@@ -96,6 +96,13 @@ final class LabModeTests: XCTestCase {
     XCTAssertEqual(resolve(compiledIn: true, args: ["-PERFKIT_LAB_INTERVAL_MS", "junk"], env: [LabMode.hostKey: host])?.sampleIntervalMs, 100)
   }
 
+  func testScreenAwakeOnlyWhenAsked() {
+    XCTAssertEqual(resolve(compiledIn: true, env: [LabMode.hostKey: host])?.screenAwake, false)
+    XCTAssertEqual(resolve(compiledIn: true, args: ["-PERFKIT_LAB_SCREEN_AWAKE", "1"], env: [LabMode.hostKey: host])?.screenAwake, true)
+    XCTAssertEqual(resolve(compiledIn: true, args: ["-PERFKIT_LAB_SCREEN_AWAKE", "0"], env: [LabMode.hostKey: host])?.screenAwake, false)
+    XCTAssertEqual(resolve(compiledIn: true, env: [LabMode.hostKey: host, LabMode.screenAwakeKey: "1"])?.screenAwake, true)
+  }
+
   func testMetricSelection() {
     let cfg = resolve(compiledIn: true, env: [LabMode.hostKey: host], overrides: LabOverrides(sampleIntervalMs: nil, metrics: ["memory", "bogus"]))
     XCTAssertEqual(cfg?.metrics, [.memory])

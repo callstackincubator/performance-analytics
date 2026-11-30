@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { LAB_INTERVAL_ARG } from './core/metrics/lab/observer.ts';
 import { LAB_HOST_ARG } from './core/metrics/lab/support.ts';
+import { LAB_SCREEN_ARG } from './core/metrics/lab/state.ts';
 import { CONTRACT_ARG, contractLink } from './native/contract.ts';
 
 /** The slice of the e2e `device` the launch needs (`@e2e-dev/mobile`). */
@@ -24,6 +25,8 @@ export type LaunchTarget = {
   labHost?: string;
   /** iOS lab: sampler interval (ms) to pass the app; absent = the SDK default. */
   labIntervalMs?: number;
+  /** iOS lab: the app disables its idle timer (`perf.environment({ screen: 'awake' })`). Absent = the app leaves it alone. */
+  labScreenAwake?: boolean;
 };
 
 /**
@@ -34,7 +37,7 @@ export type LaunchTarget = {
  */
 export async function launchApp(device: LaunchDevice, target: LaunchTarget, id: string): Promise<void> {
   if (target.platform === 'ios') {
-    await device.openApp(target.appId, { relaunch: true, launchArguments: [`-${CONTRACT_ARG}`, id, ...(target.labHost ? [`-${LAB_HOST_ARG}`, target.labHost] : []), ...(target.labHost && target.labIntervalMs ? [`-${LAB_INTERVAL_ARG}`, String(target.labIntervalMs)] : [])] });
+    await device.openApp(target.appId, { relaunch: true, launchArguments: [`-${CONTRACT_ARG}`, id, ...(target.labHost ? [`-${LAB_HOST_ARG}`, target.labHost] : []), ...(target.labHost && target.labIntervalMs ? [`-${LAB_INTERVAL_ARG}`, String(target.labIntervalMs)] : []), ...(target.labHost && target.labScreenAwake ? [`-${LAB_SCREEN_ARG}`, '1'] : [])] });
     return;
   }
   if (target.platform === 'android') {

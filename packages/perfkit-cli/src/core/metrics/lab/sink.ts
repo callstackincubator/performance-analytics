@@ -1,5 +1,6 @@
 import { createServer, type Server } from 'node:http';
 import { LabIngest, type LabBatch } from './ingest.ts';
+import type { LabWireState } from './state.ts';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** No ping for this long after a hold reply means the device went quiet: the hold is running (a burst's pings are ~20 ms apart). */
@@ -12,7 +13,7 @@ const CONTROL_ALIVE_MS = 3000;
 export const MAX_HOLD_MS = 60_000;
 
 /** What the host tells the device over `GET /lab/control` (a long poll the app keeps open). */
-export type LabCommand = { id: number; cmd: 'open'; maxMs: number } | { id: number; cmd: 'close' } | { id: 0; cmd: 'noop' };
+export type LabCommand = { id: number; cmd: 'open'; maxMs: number } | { id: number; cmd: 'close' } | { id: number; cmd: 'snapshot'; tag: string } | { id: 0; cmd: 'noop' };
 type Responder = (body: string) => void;
 
 export type SinkOptions = {
@@ -26,7 +27,7 @@ export type SinkOptions = {
  * The host end of the perfkit-sdk lab protocol, one per perf test:
  *   POST /lab/samples  a batch (see LabBatch), answered 204
  *   POST /lab/ping     {} -> { th: host epoch ms, hold?: ms }
- *   GET  /lab/control[?ack=<id>]  long poll -> { id, cmd: 'open', maxMs } | { id, cmd: 'close' } | { id: 0, cmd: 'noop' }
+ *   GET  /lab/control[?ack=<id>]  long poll -> { id, cmd: 'open', maxMs } | { id, cmd: 'close' } | { id, cmd: 'snapshot', tag } | { id: 0, cmd: 'noop' }
  *
  * Control channel: the app keeps one `GET /lab/control` open (idle, no wake-ups) and re-arms it after every reply; the re-arm
  * carries `ack=<id>` of the command it just applied. `beginControlled()` sends `open` and returns once that ack arrives, so the
@@ -100,6 +101,7 @@ export class LabSink {
       }
       if (batch.v !== 1 && batch.v !== 2) return { status: 400, body: `unsupported lab protocol version ${String(batch.v)}` };
       this.ingest.push(batch, recv);
+      if (batch.states?.length) this.notify();
       if (typeof batch.drain === 'number' && batch.drain > this.drained) {
         this.drained = batch.drain;
         this.notify();
@@ -154,7 +156,7 @@ export class LabSink {
     return !!this.pending || this.hostNow() - this.lastControl < CONTROL_ALIVE_MS;
   }
 
-  private send(c: { cmd: 'open'; maxMs: number } | { cmd: 'close' }): number {
+  private send(c: { cmd: 'open'; maxMs: number } | { cmd: 'close' } | { cmd: 'snapshot'; tag: string }): number {
     const cmd = { ...c, id: ++this.cmdSeq } as LabCommand;
     if (this.pending) {
       const p = this.pending;
@@ -198,6 +200,23 @@ export class LabSink {
     const id = this.send({ cmd: 'close' });
     this.windowOpen = false;
     return this.until(() => this.drained >= id, timeoutMs);
+  }
+
+  /**
+   * Asks the app for its device state (thermal, Low Power Mode, battery, brightness, memory, network, Reduce Motion, idle timer) and
+   * waits for the answer. Only between windows: the app collects it on its main thread. Undefined when the app has no control
+   * connection (an SDK without `snapshot`) or does not answer within `timeoutMs`.
+   */
+  async snapshot(tag: string, timeoutMs = 5000): Promise<LabWireState | undefined> {
+    if (!this.controlWaited && !this.controlEver) {
+      this.controlWaited = true;
+      await this.until(() => this.controlEver, 1500);
+    }
+    this.controlWaited = true;
+    if (!this.controlAlive || this.windowOpen) return undefined;
+    const id = this.send({ cmd: 'snapshot', tag });
+    await this.until(() => this.ingest.stateFor(id) !== undefined, timeoutMs);
+    return this.ingest.stateFor(id);
   }
 
   /** Starts listening on all interfaces (the phone reaches the Mac over Wi-Fi); `port` 0 picks a free one. */

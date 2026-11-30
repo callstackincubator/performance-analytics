@@ -14,6 +14,8 @@ struct LabModeConfig: Equatable {
   var metrics: Set<LabMetric>
   /// Flush cadence when no measurement window API is in use.
   var flushIntervalMs: Double
+  /// Disable the idle timer for the lab session (`-PERFKIT_LAB_SCREEN_AWAKE 1`). Off unless asked: the app's own setting is left alone.
+  var screenAwake: Bool = false
 }
 
 /// JS-side overrides (`AnalyticsConfig.lab`). Only honored when lab mode is enabled.
@@ -34,6 +36,7 @@ enum LabMode {
   static let plistHostKey = "PerfKitLabHost"
   static let intervalKey = "PERFKIT_LAB_INTERVAL_MS"
   static let metricsKey = "PERFKIT_LAB_METRICS"
+  static let screenAwakeKey = "PERFKIT_LAB_SCREEN_AWAKE"
 
   static let defaultLabIntervalMs = 100.0
   static let labIntervalFloorMs = 100.0
@@ -84,7 +87,8 @@ enum LabMode {
       let parsed = Set(metricNames.compactMap { LabMetric(rawValue: $0.trimmingCharacters(in: .whitespaces)) })
       if !parsed.isEmpty { metrics = parsed }
     }
-    return LabModeConfig(host: host, sampleIntervalMs: interval, metrics: metrics, flushIntervalMs: defaultFlushIntervalMs)
+    let awake = argumentValue(screenAwakeKey, in: arguments) ?? environment[screenAwakeKey]
+    return LabModeConfig(host: host, sampleIntervalMs: interval, metrics: metrics, flushIntervalMs: defaultFlushIntervalMs, screenAwake: awake == "1" || awake == "true")
   }
 
   /// The interval clamp used by `AnalyticsSDK.setup`: 1 s floor normally, 100 ms floor in lab mode.

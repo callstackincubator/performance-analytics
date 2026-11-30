@@ -1,5 +1,8 @@
 import Foundation
 import Darwin
+#if os(iOS)
+import UIKit
+#endif
 
 /// Lab-mode streamer. Only ever started by `AnalyticsSDK.setup` when `LabMode.resolve` returned a config
 /// (build flag + lab host). Samples continuously on its own timer, buffers in memory, and talks to the
@@ -7,11 +10,16 @@ import Darwin
 ///
 ///   POST <host>/lab/samples  {"v":2,"samples":[{"seq","tm","cpuMs","memBytes"}],"pings":[{"t0","t1","th"}],
 ///                             "events":[{"name","kind","tm","start"?,"dur"?,"detail"?}]?,
+///                             "states":[{"id","tag","tm","thermal",...}]?, "thermal": <0-3, now>,
 ///                             "clock":{"t0","t1","th","rtt","n"}?, "sendTm", "held"}
 ///   (v1, before `events`, is the same body without them.)
 ///   POST <host>/lab/ping     {} -> {"th": <host epoch ms>, "hold"?: <ms>}
 ///   GET  <host>/lab/control[?ack=<id>]  long poll, kept open and re-armed after every reply ->
-///        {"id","cmd":"open","maxMs"} | {"id","cmd":"close"} | {"id":0,"cmd":"noop"}
+///        {"id","cmd":"open","maxMs"} | {"id","cmd":"close"} | {"id","cmd":"snapshot","tag"} | {"id":0,"cmd":"noop"}
+///
+/// `snapshot` (outside windows only) collects the device state (`LabDeviceState`) on the main thread and buffers it as a `states` entry
+/// carrying the command's `id` and `tag`. `thermal` rides every batch (a cheap read), so the host can poll it; a change of
+/// `ProcessInfo.thermalState` is also an `app.thermal` event (`detail`: from, to), not a per-tick reading.
 ///
 /// Control channel: `open` buffers (no network I/O but the idle control socket) for at most `maxMs`, and the re-arm that follows
 /// carries `ack=<id>` so the host knows the window is really open. `close` flushes, pings (a short burst) and posts a batch with
@@ -29,6 +37,10 @@ final class LabSink {
   private(set) var config: LabModeConfig?
   private var samples: [[String: Any]] = []
   private var events: [[String: Any]] = []
+  private var states: [[String: Any]] = []
+  private let networkPath = LabNetworkPath()
+  private var lastThermal = ProcessInfo.processInfo.thermalState
+  private var thermalObserver: NSObjectProtocol?
   private var pings: [[String: Double]] = []
   private var group: [(t0: Double, t1: Double, th: Double)] = []
   private var bestClock: [String: Double]?
@@ -48,6 +60,7 @@ final class LabSink {
   private var controlStarted = false
   private let maxBufferedSamples = 20_000
   private let maxBufferedEvents = 2_000
+  private let maxBufferedStates = 50
   private lazy var session: URLSession = {
     let c = URLSessionConfiguration.ephemeral
     c.httpShouldUsePipelining = true
@@ -66,6 +79,9 @@ final class LabSink {
     c.httpMaximumConnectionsPerHost = 1
     return URLSession(configuration: c)
   }()
+
+  /// Event of a thermal state change (`detail`: from, to as names).
+  static let thermalEvent = "app.thermal"
 
   /// Event of the frames committed in one sample interval (`detail`: frames, late, hitchMs, overrunMs, worstOverrunMs).
   static let framesEvent = "app.frames"
@@ -87,6 +103,7 @@ final class LabSink {
       self.sampleTimer = t
       t.resume()
       self.armControl(ack: nil)
+      self.startDeviceState(screenAwake: config.screenAwake)
       AnalyticsLogger.i("Lab sink started intervalMs=\(Int(config.sampleIntervalMs)) host=\(config.host)")
     }
   }
@@ -102,6 +119,46 @@ final class LabSink {
       if let detail, !detail.isEmpty { e["detail"] = detail }
       if self.events.count >= self.maxBufferedEvents { self.events.removeFirst(self.events.count - self.maxBufferedEvents + 1) }
       self.events.append(e)
+    }
+  }
+
+  // MARK: - Device state (q)
+
+  private func startDeviceState(screenAwake: Bool) {
+    networkPath.start()
+    lastThermal = ProcessInfo.processInfo.thermalState
+    thermalObserver = NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: nil) { [weak self] _ in
+      self?.q.async { self?.thermalChanged() }
+    }
+    #if os(iOS)
+    if screenAwake {
+      // only on request: without it the app's own idle-timer setting stays as it is
+      DispatchQueue.main.async { UIApplication.shared.isIdleTimerDisabled = true }
+    }
+    #endif
+  }
+
+  private func thermalChanged() {
+    let now = ProcessInfo.processInfo.thermalState
+    guard now != lastThermal, config != nil else { return }
+    let from = LabDeviceState.thermalName(LabDeviceState.thermalRaw(lastThermal))
+    lastThermal = now
+    let to = LabDeviceState.thermalName(LabDeviceState.thermalRaw(now))
+    let tm = LabSink.nowMs()
+    if events.count >= maxBufferedEvents { events.removeFirst(events.count - maxBufferedEvents + 1) }
+    events.append(["name": LabSink.thermalEvent, "kind": "native", "tm": tm, "detail": ["from": from, "to": to]])
+  }
+
+  /// Collects the device state on the main thread (UIKit state), then buffers it for the next batch. `completion` runs on `q`.
+  private func snapshotState(id: Int, tag: String, completion: @escaping () -> Void) {
+    let net = networkPath.current
+    DispatchQueue.main.async {
+      let state = LabDeviceState.collect(network: net)
+      self.q.async {
+        if self.states.count >= self.maxBufferedStates { self.states.removeFirst() }
+        self.states.append(state.wire(tm: LabSink.nowMs(), id: id, tag: tag))
+        completion()
+      }
     }
   }
 
@@ -193,6 +250,9 @@ final class LabSink {
       let maxMs = (j["maxMs"] as? Double) ?? LabMode.maxHoldMs
       holdFlush(maxMs: maxMs, inQueue: true)
       armControl(ack: id) // confirms the window is open; the next request after this is the idle poll
+    case "snapshot":
+      let tag = (j["tag"] as? String) ?? "snapshot"
+      snapshotState(id: id, tag: tag) { self.armControl(ack: id) }
     case "close":
       drainId = id
       armControl(ack: id) // before the burst, so no control I/O lands in the flush window of the host
@@ -217,13 +277,16 @@ final class LabSink {
   private func flush(_ now: Double) {
     guard let config else { return }
     lastFlushMs = now
-    if samples.isEmpty && pings.isEmpty && events.isEmpty && bestClock == nil { return }
-    var body: [String: Any] = ["v": 2, "samples": samples, "pings": pings, "sendTm": now, "held": holdDeadlineMs != nil]
+    if samples.isEmpty && pings.isEmpty && events.isEmpty && states.isEmpty && bestClock == nil { return }
+    var body: [String: Any] = ["v": 2, "samples": samples, "pings": pings, "sendTm": now, "held": holdDeadlineMs != nil,
+                               "thermal": LabDeviceState.thermalRaw(ProcessInfo.processInfo.thermalState)]
     if !events.isEmpty { body["events"] = events }
+    if !states.isEmpty { body["states"] = states }
     if let bestClock { body["clock"] = bestClock }
     if burstRemaining == 0, let drainId { body["drain"] = drainId }
     samples.removeAll(keepingCapacity: true)
     events.removeAll(keepingCapacity: true)
+    states.removeAll(keepingCapacity: true)
     pings.removeAll(keepingCapacity: true)
     bestClock = nil
     post("lab/samples", body: body, host: config.host) { _ in }

@@ -7,6 +7,7 @@
 import { cpuRange, parseBattery, parseCpu, parseIosDetails, parseMeminfo, parseSetting, parseThermal, type CpuCluster, type Probes } from './doctor.ts';
 import type { EnvironmentConfig } from './environment.ts';
 import type { EnvResult } from './env-run.ts';
+import { cooldownProblem, profileExtras, THERMAL_NAMES, thermalChangeLabel, toDeviceState, type CooldownRecord, type LabWireState, type ThermalRecord } from './core/metrics/lab/state.ts';
 
 export type Reading<T> = { value: T } | { unavailable: string };
 
@@ -23,6 +24,8 @@ export type DeviceProfile = {
   cpuMaxFreq: Reading<{ cpus: string; maxKhz: number }[]>;
   /** Samsung `protect_battery`. */
   chargeProtection: Reading<'on' | 'off'>;
+  /** iOS: the screen's maximum frame rate (from the app). */
+  maxFps?: Reading<number>;
 };
 
 export type DeviceState = {
@@ -36,6 +39,16 @@ export type DeviceState = {
   lowPower: Reading<'on' | 'off'>;
   /** `scaling_max_freq` per cluster. */
   cpuCaps: Reading<ClusterFreq[]>;
+  /** iOS, from the app (ticket 3.6). Android leaves these out. */
+  /** Screen brightness, percent. */
+  brightness?: Reading<number>;
+  /** `os_proc_available_memory`: what the app may still allocate, MB. */
+  availableMemoryMb?: Reading<number>;
+  /** NWPath: wifi, cellular, wired, other or none. */
+  network?: Reading<string>;
+  reduceMotion?: Reading<'on' | 'off'>;
+  /** The app's idle timer is disabled (`perf.environment({ screen: 'awake' })`). */
+  screenAwake?: Reading<'on' | 'off'>;
 };
 
 export type EnvironmentRecord = {
@@ -53,6 +66,10 @@ export type DeviceMeta = {
   state?: { before: DeviceState; after?: DeviceState };
   stateUnavailable?: string;
   environment?: EnvironmentRecord;
+  /** iOS `perf.environment({ cooldown })`: what this run's wait did. Absent when no cooldown was requested. */
+  cooldown?: CooldownRecord;
+  /** iOS: thermal changes during the run (and the iteration they fell in) and the worst state reached. */
+  thermal?: ThermalRecord;
 };
 
 const THERMAL = ['none', 'light', 'moderate', 'severe', 'critical', 'emergency', 'shutdown'];
@@ -144,7 +161,19 @@ export function nameOnlyProfile(platform: 'android' | 'ios', model: string | und
   return { platform, model: model ? { value: model } : no, os: no, cpuCores: no, ramMb: no, cpuMaxFreq: no, chargeProtection: no };
 }
 
-export const IOS_STATE_UNAVAILABLE = 'iOS state readings (thermal, temperatures, battery, frequency caps) are not implemented yet';
+export const IOS_STATE_UNAVAILABLE = 'the app sent no device state (needs a lab-mode build of a perfkit-sdk that answers snapshot commands)';
+
+/**
+ * iOS: puts the app's before/after snapshots (lab stream) into the meta in place of `stateUnavailable`, and the RAM and screen frame
+ * rate they carry into the profile. Without a `before` the meta is returned as it was.
+ */
+export function withLabState(meta: DeviceMeta, before: LabWireState | undefined, after: LabWireState | undefined, now = new Date()): DeviceMeta {
+  if (!before) return meta;
+  const x = profileExtras(before);
+  const profile = { ...meta.profile, ramMb: x.ramMb, maxFps: x.maxFps };
+  const { stateUnavailable: _gone, ...rest } = meta;
+  return { ...rest, profile, state: { before: toDeviceState(before, now.toISOString()), ...(after ? { after: toDeviceState(after, now.toISOString()) } : {}) } };
+}
 
 /** Resolved environment request and the per-option outcome from the apply step. */
 export function environmentRecord(cfg: EnvironmentConfig, enforce: 'warn' | 'fail', results: EnvResult[], note?: string): EnvironmentRecord {
@@ -172,6 +201,50 @@ const capText = (s: DeviceState | undefined): string => {
   return c.length ? `cpu cap ${c.map((x) => `${x.cpus} ${x.pct}%`).join(', ')}` : 'no cpu cap';
 };
 
+const thermalWord = (r: Reading<number> | undefined): string => {
+  const v = valueOf(r);
+  return v === undefined ? '?' : (THERMAL_NAMES[v] ?? '?');
+};
+const word = <T,>(a: Reading<T> | undefined, b: Reading<T> | undefined, f: (v: T) => string = String): string => {
+  const x = valueOf(a) === undefined ? '?' : f(valueOf(a)!);
+  const y = b === undefined ? undefined : valueOf(b) === undefined ? '?' : f(valueOf(b)!);
+  return y === undefined || y === x ? x : `${x}→${y}`;
+};
+/** iOS part of the line: thermal state by name, battery, brightness, available memory, network, Reduce Motion, screen. */
+function iosLineParts(b: DeviceState, a: DeviceState | undefined): string[] {
+  const t = [thermalWord(b.thermalStatus), a ? thermalWord(a.thermalStatus) : undefined];
+  return [
+    `thermal ${t[1] === undefined || t[1] === t[0] ? t[0] : `${t[0]}→${t[1]}`}`,
+    `battery ${word(b.batteryLevel, a?.batteryLevel, (v) => `${v}%`)} ${valueOf(a?.charging ?? b.charging) ?? ''}`.trim(),
+    `brightness ${word(b.brightness, a?.brightness, (v) => `${v}%`)}`,
+    `free mem ${word(b.availableMemoryMb, a?.availableMemoryMb, (v) => `${v} MB`)}`,
+    `net ${word(b.network, a?.network)}`,
+    `reduce motion ${word(b.reduceMotion, a?.reduceMotion)}`,
+    `screen awake ${word(b.screenAwake, a?.screenAwake)}`,
+  ];
+}
+
+const lowPowerWord = (r: Reading<'on' | 'off'> | undefined) => `low power ${valueOf(r) ?? '?'}`;
+const COOLDOWN_LABEL: Record<string, string> = { 'nominal-at-start': 'already nominal, did not wait', cooled: 'cooled to nominal', 'timed-out': 'TIMED OUT, measured anyway', unreadable: 'thermal state unreadable, did not wait' };
+
+/**
+ * iOS: what one run captured beyond the one-line summary, as plain lines for report.md and index.html: the full state before and
+ * after, the cooldown wait, thermal changes and the worst state, and each environment option's outcome. Empty for Android and for
+ * a run with no meta.
+ */
+export function runDeviceNotes(m: DeviceMeta | undefined): string[] {
+  if (!m || m.profile.platform !== 'ios') return [];
+  const out: string[] = [];
+  const st = (label: string, s: DeviceState | undefined) => { if (s) out.push(`state ${label}: ${[lowPowerWord(s.lowPower), ...iosLineParts(s, undefined)].join(' · ')}`); };
+  if (m.state) { st('before', m.state.before); st('after', m.state.after); }
+  else out.push(`state not recorded: ${m.stateUnavailable ?? 'unavailable'}`);
+  const c = m.cooldown;
+  if (c) out.push(`cooldown (timeout ${Math.round(c.timeoutMs / 1000)} s): thermal ${c.startState} when waiting started · waited ${(c.waitedMs / 1000).toFixed(1)} s · ${c.endState} when measuring began · ${COOLDOWN_LABEL[c.outcome] ?? c.outcome}`);
+  if (m.thermal) out.push(`thermal: worst ${m.thermal.worst}${m.thermal.changes.length ? `; changes: ${m.thermal.changes.map(thermalChangeLabel).join('; ')}` : '; no change during the run'}`);
+  for (const o of m.environment?.options ?? []) out.push(`environment ${o.option}: ${o.status}${o.before || o.after ? ` (${[o.before, o.after].filter(Boolean).join(' → ')})` : ''}${o.error ? ` — ${o.error}` : ''}`);
+  return out;
+}
+
 /** One short line: `SM-S908E · Android 15 · saver off · thermal 0→0 · skin 36.1→38.4 °C · cpu cap cpu4-6 66%`. */
 export function deviceLine(m: DeviceMeta | undefined): string | undefined {
   if (!m) return undefined;
@@ -186,6 +259,7 @@ export function deviceLine(m: DeviceMeta | undefined): string | undefined {
   }
   const saver = [valueOf(before.lowPower), valueOf(after?.lowPower)];
   parts.push(`saver ${saver[0] ?? '?'}${saver[1] && saver[1] !== saver[0] ? `→${saver[1]}` : ''}`);
+  if (m.profile.platform === 'ios') return [...parts, ...iosLineParts(before, after)].join(' · ');
   parts.push(`thermal ${pair(before.thermalStatus, after?.thermalStatus, 0)}`);
   parts.push(`skin ${pair(before.skinC, after?.skinC)} °C`);
   parts.push(capText(after ?? before));
@@ -197,17 +271,28 @@ export function deviceLine(m: DeviceMeta | undefined): string | undefined {
 /** The run's measured state: `after` if present, else `before`. */
 const latest = (m: DeviceMeta) => m.state?.after ?? m.state?.before;
 
+/** iOS: thermal changes inside iteration windows, and a cooldown that did not reach nominal. */
+function extraWarnings(m: DeviceMeta): string[] {
+  const out = (m.thermal?.changes ?? []).map((c) => `thermal state changed ${thermalChangeLabel(c)}`);
+  const cool = m.cooldown && cooldownProblem(m.cooldown);
+  return cool ? [...out, cool] : out;
+}
+
 /** Problems visible in one report alone: non-zero thermal status, thermal change, saver on, CPU caps that changed during the run. */
 export function reportWarnings(m: DeviceMeta | undefined): string[] {
-  const s = m?.state;
-  if (!m || !s) return [];
+  if (!m) return [];
   const out: string[] = [];
+  const s = m.state;
+  if (!s) return extraWarnings(m);
+  const ios = m.profile.platform === 'ios';
   const t = [valueOf(s.before.thermalStatus), valueOf(s.after?.thermalStatus)];
   const hot = t.filter((x): x is number => x !== undefined && x > 0);
-  if (hot.length) out.push(`thermal status ${t[0] ?? '?'}→${t[1] ?? '?'} (${THERMAL[Math.max(...hot)] ?? '?'}): the device was throttling`);
-  else if (t[0] !== undefined && t[1] !== undefined && t[0] !== t[1]) out.push(`thermal status changed ${t[0]}→${t[1]} during the run`);
+  const tn = (x: number | undefined) => (x === undefined ? '?' : ios ? (THERMAL_NAMES[x] ?? '?') : String(x));
+  if (hot.length) out.push(`thermal status ${tn(t[0])}→${tn(t[1])} (${(ios ? THERMAL_NAMES : THERMAL)[Math.max(...hot)] ?? '?'}): the device was throttling`);
+  else if (t[0] !== undefined && t[1] !== undefined && t[0] !== t[1]) out.push(`thermal status changed ${tn(t[0])}→${tn(t[1])} during the run`);
   const saver = [valueOf(s.before.lowPower), valueOf(s.after?.lowPower)];
   if (saver.includes('on')) out.push('battery saver was on (it lowers CPU limits and changes results)');
+  out.push(...extraWarnings(m));
   // A steady cap is the device's normal state (the S22 caps mid/prime permanently): it shows in deviceLine, not as a warning.
   // A cap that moves during the run means the limits changed under the measurement.
   const capsTxt = (x: DeviceState | undefined) => capsOf(x).map((c) => `${c.cpus} ${c.pct}%`).join(', ') || 'none';

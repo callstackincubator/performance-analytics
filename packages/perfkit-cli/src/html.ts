@@ -1,6 +1,7 @@
 import { observerLine } from './core/metrics/lab/observer.ts';
+import { THERMAL_NAMES } from './core/metrics/lab/state.ts';
 import { budgetOp, type Aggregate, type BudgetCheck, type MetricKey } from './metrics.ts';
-import { compareWarnings, deviceLine, freqLabel, reportWarnings, valueOf, type DeviceMeta, type DeviceState, type Reading } from './device-meta.ts';
+import { compareWarnings, deviceLine, freqLabel, reportWarnings, runDeviceNotes, valueOf, type DeviceMeta, type DeviceState, type Reading } from './device-meta.ts';
 import { fmt, fpsCell, runsOf, type MeasureRecord, type PerfReport, type PhaseRecord, type StepRecord } from './report.ts';
 
 const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -29,6 +30,17 @@ const phaseCell = (p: PhaseRecord | null) =>
 const rd = <T,>(x: Reading<T> | undefined, f: (v: T) => string = String): string =>
   !x ? '<span class="mut">–</span>' : 'value' in x ? esc(f(x.value)) : `<span class="mut" title="${esc(x.unavailable)}">unavailable</span>`;
 
+const iosStateCols: [string, (s: DeviceState) => string][] = [
+  ['thermal', (s) => rd(s.thermalStatus, (v) => THERMAL_NAMES[v] ?? '?')],
+  ['low power', (s) => rd(s.lowPower)],
+  ['battery', (s) => `${rd(s.batteryLevel, (v) => `${v}%`)} ${rd(s.charging)}`],
+  ['brightness', (s) => rd(s.brightness, (v) => `${v}%`)],
+  ['free memory', (s) => rd(s.availableMemoryMb, (v) => `${v} MB`)],
+  ['network', (s) => rd(s.network)],
+  ['reduce motion', (s) => rd(s.reduceMotion)],
+  ['screen awake', (s) => rd(s.screenAwake)],
+];
+
 const stateCols: [string, (s: DeviceState) => string][] = [
   ['thermal status', (s) => rd(s.thermalStatus)],
   ['skin °C', (s) => rd(s.skinC)],
@@ -40,21 +52,27 @@ const stateCols: [string, (s: DeviceState) => string][] = [
 ];
 
 /** Compact device block: one line, the warnings, and a collapsed table with the whole profile, state and environment. */
-function renderDevice(m: DeviceMeta | undefined, history: string[] = []): string {
+const notesHtml = (m: DeviceMeta | undefined): string => {
+  const n = runDeviceNotes(m);
+  return n.length ? `<ul class="devnotes">${n.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+};
+
+function renderDevice(m: DeviceMeta | undefined, history: string[] = [], notes = true): string {
   if (!m) return '';
+  const cols = m.profile.platform === 'ios' ? iosStateCols : stateCols;
   const p = m.profile;
   const line = deviceLine(m);
   const warns = [...reportWarnings(m), ...history].map((w) => `<div class="warn">⚠ ${esc(w)}</div>`).join('');
-  const profile = `<tr><th>model</th><td>${rd(p.model)}</td><th>OS</th><td>${rd(p.os)}</td><th>CPU cores</th><td>${rd(p.cpuCores)}</td><th>RAM</th><td>${rd(p.ramMb, (v) => `${v} MB`)}</td><th>charge protection</th><td>${rd(p.chargeProtection)}</td></tr>
+  const profile = `<tr><th>model</th><td>${rd(p.model)}</td><th>OS</th><td>${rd(p.os)}</td><th>CPU cores</th><td>${rd(p.cpuCores)}</td><th>RAM</th><td>${rd(p.ramMb, (v) => `${v} MB`)}</td>${p.maxFps ? `<th>max fps</th><td>${rd(p.maxFps)}</td>` : ''}<th>charge protection</th><td>${rd(p.chargeProtection)}</td></tr>
 <tr><th>cpuinfo_max_freq</th><td colspan="9">${rd(p.cpuMaxFreq, (c) => c.map(freqLabel).join(', '))}</td></tr>`;
   const state = m.state
-    ? `<table class="small"><thead><tr><th></th>${stateCols.map(([h]) => `<th>${h}</th>`).join('')}</tr></thead><tbody><tr><th>before</th>${stateCols.map(([, f]) => `<td>${f(m.state!.before)}</td>`).join('')}</tr>${m.state.after ? `<tr><th>after</th>${stateCols.map(([, f]) => `<td>${f(m.state!.after!)}</td>`).join('')}</tr>` : ''}</tbody></table>`
+    ? `<table class="small"><thead><tr><th></th>${cols.map(([h]) => `<th>${h}</th>`).join('')}</tr></thead><tbody><tr><th>before</th>${cols.map(([, f]) => `<td>${f(m.state!.before)}</td>`).join('')}</tr>${m.state.after ? `<tr><th>after</th>${cols.map(([, f]) => `<td>${f(m.state!.after!)}</td>`).join('')}</tr>` : ''}</tbody></table>`
     : `<p class="mut">state not recorded: ${esc(m.stateUnavailable ?? 'unavailable')}</p>`;
   const e = m.environment;
   const env = e
     ? `<p class="mut">environment requested <code>${esc(JSON.stringify(e.requested))}</code>, enforce <b>${esc(e.enforce)}</b>${e.note ? ` · ${esc(e.note)}` : ''}</p>${e.options.length ? `<table class="small"><thead><tr><th>option</th><th>status</th><th>before</th><th>after</th></tr></thead><tbody>${e.options.map((o) => `<tr><td>${esc(o.option)}</td><td class="${o.status === 'failed' || o.status === 'skipped' ? 'bad' : ''}" title="${esc(o.error ?? '')}">${esc(o.status)}</td><td>${esc(o.before ?? '')}</td><td>${esc(o.after ?? '')}</td></tr>`).join('')}</tbody></table>` : ''}`
     : '<p class="mut">no perf.environment() declared</p>';
-  return `<div class="conditions"><p class="meta">conditions: ${esc(line ?? '')}</p>${warns}<details><summary>Device conditions</summary><div class="scroll"><table class="small"><tbody>${profile}</tbody></table>${state}${env}</div></details></div>`;
+  return `<div class="conditions"><p class="meta">conditions: ${esc(line ?? '')}</p>${warns}${notes ? notesHtml(m) : ''}<details><summary>Device conditions</summary><div class="scroll"><table class="small"><tbody>${profile}</tbody></table>${state}${env}</div></details></div>`;
 }
 
 function renderCard(r: PerfReport): string {
@@ -95,7 +113,7 @@ function renderCard(r: PerfReport): string {
     .map((run) => {
       const inner = `${setupOf(run.setup.steps)}${run.measures.map(renderMeasure).join('')}`;
       return multi
-        ? `<div class="run"><h3>Run ${run.run + 1}/${r.plannedRuns ?? allRuns.length} ${badge(run.status === 'passed', run.status.toUpperCase())} <span class="mut">${esc(run.startedAt)} · ${(run.durationMs / 1000).toFixed(1)}s</span></h3>${run.error ? `<p class="err">error: ${esc(run.error)}</p>` : ''}${inner}</div>`
+        ? `<div class="run"><h3>Run ${run.run + 1}/${r.plannedRuns ?? allRuns.length} ${badge(run.status === 'passed', run.status.toUpperCase())} <span class="mut">${esc(run.startedAt)} · ${(run.durationMs / 1000).toFixed(1)}s</span></h3>${run.error ? `<p class="err">error: ${esc(run.error)}</p>` : ''}${notesHtml(run.deviceMeta)}${inner}</div>`
         : inner;
     })
     .join('');
@@ -119,7 +137,7 @@ function renderCard(r: PerfReport): string {
   return `<section class="card" data-title="${esc(r.title)}" data-status="${r.status}">
 <header><h2>${esc(r.title)}</h2>${badge(passed, r.status.toUpperCase())}</header>
 <p class="meta">device <b>${esc(r.device)}</b> · build ${esc(r.build)} · ${r.iterations.warmup} warmup + ${r.iterations.measured} measured · ${(r.durationMs / 1000).toFixed(1)}s · ${esc(r.startedAt)}${r.metricSources?.length ? ` · real: ${esc(r.metricSources.join(', '))}` : ''}${r.fpsAvailable === false ? ' · fps n/a (Android physical device only)' : ' · fps is device-wide'}${budgetsTotal ? ` · budgets ${budgetsTotal - budgetsFailed}/${budgetsTotal} pass` : ''}</p>
-${r.labObserver ? `<p class="meta observer">observer: ${esc(observerLine(r.labObserver))}</p>` : ''}${renderDevice(r.deviceMeta, r.previousRun?.warnings)}${r.error ? `<p class="err">error: ${esc(r.error)}</p>` : ''}
+${r.labObserver ? `<p class="meta observer">observer: ${esc(observerLine(r.labObserver))}</p>` : ''}${renderDevice(r.deviceMeta, r.previousRun?.warnings, runsOf(r).length < 2)}${r.error ? `<p class="err">error: ${esc(r.error)}</p>` : ''}
 <details class="mocks" open><summary>Mocks (${r.mocks.length})</summary><div class="scroll"><table><thead><tr><th>route</th><th>kind</th><th>input</th><th>fixture</th><th>hash</th><th>status</th><th>items</th></tr></thead><tbody>${mocks}</tbody></table></div></details>
 ${crossBlock}${runsHtml}</section>`;
 }
@@ -133,7 +151,7 @@ h1{margin:0 0 4px}h2{margin:0;font-size:18px}h4{margin:16px 0 4px}h5{margin:8px 
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin-bottom:20px}.card>header{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .card[hidden],tr[hidden]{display:none}.meta{margin:4px 0 8px;color:var(--mut)}
 .badge{display:inline-block;padding:0 8px;border-radius:10px;font-size:12px;font-weight:600}.badge.ok{color:var(--ok);background:var(--okbg)}.badge.bad{color:var(--bad);background:var(--badbg)}.badge.skip{color:var(--mut);background:rgba(127,127,127,.15)}
-.warn{color:var(--bad);font-size:13px}.conditions .meta{margin:0}.ok{color:var(--ok)}.bad,.err{color:var(--bad)}.step{font-size:12px}
+.warn{color:var(--bad);font-size:13px}.devnotes{font-size:12px;margin:4px 0 4px 18px;padding:0}.conditions .meta{margin:0}.ok{color:var(--ok)}.bad,.err{color:var(--bad)}.step{font-size:12px}
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;margin:6px 0}th,td{border:1px solid var(--line);padding:3px 8px;text-align:left;vertical-align:top;white-space:nowrap}th{background:rgba(127,127,127,.08)}td.n{text-align:right;font-variant-numeric:tabular-nums}
 table.small{width:auto}td .err{white-space:normal;max-width:360px}tr.warmup{opacity:.65}.cols{display:flex;gap:32px;flex-wrap:wrap}
 .run{border-top:2px solid var(--line);margin-top:16px;padding-top:4px}.run h3,.crossruns h3{font-size:15px;margin:8px 0}.aggpick{font-size:12px;font-weight:400;margin-left:12px}[data-agg][hidden]{display:none}

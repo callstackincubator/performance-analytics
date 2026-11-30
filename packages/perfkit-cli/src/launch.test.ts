@@ -111,3 +111,10 @@ test('iOS: permissions are left to e2e (openApp presets app.permissions on a rel
   await launchApp(device, { platform: 'ios', appId: 'org.x', permissions: { camera: 'grant' } }, 'a');
   assert.deepEqual(calls.map((c) => c[0]), ['openApp']);
 });
+
+test('iOS lab: the screen-awake switch is passed only when asked, and only with a lab host', async () => {
+  const run = async (t: object) => { const { device, calls } = fakeDevice(); await launchApp(device, { platform: 'ios', appId: 'org.x', ...t } as any, 'id'); return (calls[0][2] as { launchArguments: string[] }).launchArguments; };
+  assert.deepEqual(await run({ labHost: 'http://1.2.3.4:5' }), ['-PERF_CONTRACT', 'id', '-PERFKIT_LAB_HOST', 'http://1.2.3.4:5']);
+  assert.deepEqual(await run({ labHost: 'http://1.2.3.4:5', labScreenAwake: true, labIntervalMs: 250 }), ['-PERF_CONTRACT', 'id', '-PERFKIT_LAB_HOST', 'http://1.2.3.4:5', '-PERFKIT_LAB_INTERVAL_MS', '250', '-PERFKIT_LAB_SCREEN_AWAKE', '1']);
+  assert.deepEqual(await run({ labScreenAwake: true }), ['-PERF_CONTRACT', 'id']);
+});

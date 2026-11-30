@@ -66,15 +66,15 @@ const MATRIX: Record<DeviceKind, Record<OptionId, { status: Status; note?: strin
     chargeProtection: { status: 'not-applicable' },
   },
   'ios-device': {
-    network: { status: 'on-hold' },
+    network: { status: 'checked', note: "'online' read from the app's network path; offline and airplane are set by hand" },
     airplane: { status: 'checklist', note: 'set by hand' },
-    lowPower: { status: 'checklist', note: 'set by hand' },
-    screenAwake: { status: 'in-app', note: 'idle timer disabled by the perf app' },
+    lowPower: { status: 'checked', note: 'read from the app; set by hand' },
+    screenAwake: { status: 'in-app', note: "idle timer disabled by the app when perf.environment({ screen: 'awake' }) is set, read back" },
     doNotDisturb: { status: 'checklist', note: 'set by hand' },
     otherApps: { status: 'controlled', note: 'devicectl process terminate' },
     install: { status: 'controlled', note: 'devicectl install / uninstall' },
     reboot: { status: 'controlled', note: 'returns locked, needs a passcode' },
-    cooldown: { status: 'checked', note: 'thermal state is only readable from inside the app' },
+    cooldown: { status: 'in-app', note: "opt-in perf.environment({ cooldown }): waits for the app's thermal state to read nominal before each run" },
     chargeProtection: { status: 'unavailable', note: 'no devicectl control' },
   },
 };
@@ -276,7 +276,7 @@ function buildRow(kind: DeviceKind, option: OptionId, probes: Probes): Row {
   const row: Row = { option, label: LABELS[option], status: base.status, reading: '', note: base.note };
   if (kind === 'ios-simulator') return { ...row, reading: base.status === 'not-applicable' ? '-' : '-' };
   if (kind === 'ios-device') {
-    const inApp = option === 'lowPower' || option === 'cooldown';
+    const inApp = option === 'lowPower' || option === 'cooldown' || option === 'network' || option === 'screenAwake';
     return { ...row, reading: inApp ? 'in-app only' : '-' };
   }
   const r = attempt<Reading>(() => androidReading(option, probes), { reading: 'unknown' });

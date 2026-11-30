@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { assess, failureMessage, getDefaultEnvironment, iosChecklist, mergeEnvironment, resolveEnforce, setDefaultEnvironment, toIosWanted, toWanted, validateEnvironment } from './environment.ts';
+import { assess, cooldownTimeoutMs, failureMessage, getDefaultEnvironment, iosChecklist, iosInAppResults, splitEnvironment, mergeEnvironment, resolveEnforce, setDefaultEnvironment, toIosWanted, toWanted, validateEnvironment } from './environment.ts';
 import { runInEnvironment } from './environment-run.ts';
 import { Scopes } from './scope.ts';
 import type { EnvResult } from './env-run.ts';
@@ -39,11 +39,13 @@ test('toIosWanted: install defaults to clear-data, only otherApps/appId/app pass
   assert.deepEqual(toIosWanted({ install: 'keep' }, 'com.x'), { appId: 'com.x', install: 'keep' });
 });
 
-test('iosChecklist: only what perfkit-cli cannot set; otherApps and install are applied, not listed', () => {
-  const l = iosChecklist({ network: 'airplane', lowPower: 'off', screen: 'awake', doNotDisturb: true, otherApps: 'closed', install: 'fresh' });
-  assert.equal(l.length, 4);
-  assert.match(l.join('\n'), /Low Power Mode off/);
+test('iosChecklist: only what neither the app nor perfkit-cli can read or set; screen, lowPower, network online, otherApps and install are handled elsewhere', () => {
+  const l = iosChecklist({ network: 'airplane', lowPower: 'off', screen: 'awake', doNotDisturb: true, otherApps: 'closed', install: 'fresh', cooldown: {} });
+  assert.equal(l.length, 2);
+  assert.match(l.join('\n'), /Airplane Mode on/);
   assert.match(l.join('\n'), /Do Not Disturb/);
+  assert.doesNotMatch(l.join('\n'), /Low Power|Auto-Lock/);
+  assert.deepEqual(iosChecklist({ network: 'online', lowPower: 'off', screen: 'awake' }), []);
   assert.deepEqual(iosChecklist({}), []);
 });
 
@@ -113,7 +115,7 @@ test('runInEnvironment: iOS prints the checklist for the rest and applies otherA
   const seen: any[] = [];
   const v = await runInEnvironment({ lowPower: 'off', doNotDisturb: true, otherApps: 'closed', install: 'clear-data' }, iosDevice, '/x', async () => 'ran', { ...iosDeps([res({ option: 'otherApps' })], seen), withEnvironment: (() => assert.fail('no adb on iOS')) as any, log: (m) => logs.push(m), env: {} });
   assert.equal(v, 'ran');
-  assert.match(logs[0], /\[ \] Turn Low Power Mode off/);
+  assert.doesNotMatch(logs[0], /Low Power/); // read back in the app now, not a hand step
   assert.match(logs[0], /\[ \] Enable Do Not Disturb/);
   assert.doesNotMatch(logs[0], /otherApps|install/);
   assert.deepEqual(seen[0], { udid: 'U', wanted: { appId: 'com.x', install: 'clear-data', otherApps: 'closed', app: '/b/X.app' } });
@@ -190,4 +192,44 @@ test('runInEnvironment: a phone defaults to install keep (no uninstall, no trust
   const seen2: any[] = [];
   await runInEnvironment({ install: 'fresh' }, iosDevice, '/x', async () => 'ok', { ...iosDeps([res({ option: 'install' })], seen2), log: () => {}, env: {} });
   assert.equal(seen2[0].wanted.install, 'fresh');
+});
+
+test('cooldown: opt-in object with a positive integer timeoutMs; default 120000; per-platform form allowed', () => {
+  assert.deepEqual(validateEnvironment({ cooldown: { timeoutMs: 30000 } }), { cooldown: { timeoutMs: 30000 } });
+  assert.equal(cooldownTimeoutMs(undefined), undefined, 'no cooldown unless asked');
+  assert.equal(cooldownTimeoutMs({ screen: 'awake' }), undefined);
+  assert.equal(cooldownTimeoutMs({ cooldown: {} }), 120000);
+  assert.equal(cooldownTimeoutMs({ cooldown: { timeoutMs: 5000 } }), 5000);
+  for (const bad of [true, 'yes', { timeoutMs: 0 }, { timeoutMs: 1.5 }, { timeoutMs: '5' }, { ms: 5 }, []]) assert.throws(() => validateEnvironment({ cooldown: bad }), /cooldown must be \{ timeoutMs/);
+  const s = splitEnvironment({ cooldown: { ios: { timeoutMs: 60000 } }, screen: { ios: 'awake' }, network: 'online' });
+  assert.deepEqual(s.platforms.ios, { cooldown: { timeoutMs: 60000 }, screen: 'awake' });
+  assert.deepEqual(s.base, { network: 'online' });
+  assert.equal(splitEnvironment({ cooldown: { timeoutMs: 1000 } }).base.cooldown?.timeoutMs, 1000, 'a plain { timeoutMs } is not mistaken for a platform key');
+});
+
+const snap = (over: object = {}) => ({ id: 1, tag: 'before', tm: 1, lowPower: false, network: 'wifi', idleTimerDisabled: true, ...over });
+
+test('iosInAppResults: screen awake is applied when the app reads it back, failed when it does not', () => {
+  const [ok] = iosInAppResults({ screen: 'awake' }, snap());
+  assert.equal(ok.option, 'screen');
+  assert.equal(ok.status, 'applied');
+  const [bad] = iosInAppResults({ screen: 'awake' }, snap({ idleTimerDisabled: false }));
+  assert.equal(bad.status, 'failed');
+  assert.match(bad.error!, /idle timer is still enabled/);
+  assert.equal(iosInAppResults({}, snap({ idleTimerDisabled: false })).length, 0, 'nothing is checked that was not asked for');
+});
+
+test('iosInAppResults: lowPower off and network online are read back; on / none are problems that assess() surfaces', () => {
+  assert.deepEqual(iosInAppResults({ lowPower: 'off', network: 'online' }, snap()).map((r) => [r.option, r.status]), [['lowPower', 'already-set'], ['network', 'already-set']]);
+  const r = iosInAppResults({ lowPower: 'off', network: 'online' }, snap({ lowPower: true, network: 'none' }));
+  assert.deepEqual(r.map((x) => x.status), ['failed', 'failed']);
+  assert.deepEqual(assess(r).problems.length, 2);
+  assert.match(assess(r).problems.join('\n'), /Low Power Mode is on.*Settings > Battery/);
+});
+
+test('iosInAppResults: no state from the app skips every requested option (a problem, never silently passing)', () => {
+  const r = iosInAppResults({ screen: 'awake', lowPower: 'off', network: 'online' }, undefined);
+  assert.deepEqual(r.map((x) => x.status), ['skipped', 'skipped', 'skipped']);
+  assert.equal(assess(r).problems.length, 3);
+  assert.deepEqual(iosInAppResults({ network: 'offline', doNotDisturb: true }, snap()), [], 'offline / airplane / DND stay on the hand checklist');
 });

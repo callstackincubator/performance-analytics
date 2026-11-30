@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DeviceMeta } from './device-meta.ts';
-import { compareWarnings, deviceLine, reportWarnings } from './device-meta.ts';
+import { compareWarnings, deviceLine, reportWarnings, runDeviceNotes } from './device-meta.ts';
 import { recordRun, type PreviousRun } from './history.ts';
 import { renderHtml } from './html.ts';
 import { observerLine, type LabObserver } from './core/metrics/lab/observer.ts';
@@ -258,6 +258,8 @@ export function renderMarkdown(reports: PerfReport[]): string {
 
 function mdRun(out: string[], r: PerfReport, run: RunRecord, h: string): void {
   {
+    const notes = runDeviceNotes(run.deviceMeta);
+    if (notes.length) out.push('', `${h} Device state`, '', ...notes.map((n) => `- ${n}`));
     if (run.setup.steps.length) {
       out.push('', `${h} Setup steps (run once)`, '', ...run.setup.steps.map((s) => `- ${s.kind} "${s.instruction}" ${s.ms}ms — ${src(s)}`));
     }

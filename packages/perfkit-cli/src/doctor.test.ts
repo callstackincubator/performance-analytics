@@ -88,12 +88,13 @@ test('ios device: matrix from the doc', () => {
   const r = by(buildRows('ios-device', {}));
   assert.deepEqual(['otherApps', 'install', 'reboot'].map((o) => r[o].status), ['controlled', 'controlled', 'controlled']);
   assert.match(r.reboot.note ?? '', /locked, needs a passcode/);
-  assert.deepEqual(['lowPower', 'doNotDisturb', 'airplane'].map((o) => r[o].status), ['checklist', 'checklist', 'checklist']);
-  assert.equal(r.network.status, 'on-hold');
+  assert.deepEqual(['doNotDisturb', 'airplane'].map((o) => r[o].status), ['checklist', 'checklist']);
+  // 3.6: read back from the app during a run
+  assert.deepEqual(['lowPower', 'network'].map((o) => r[o].status), ['checked', 'checked']);
   assert.equal(r.screenAwake.status, 'in-app');
-  assert.equal(r.screenAwake.note, 'idle timer disabled by the perf app');
-  assert.equal(r.lowPower.reading, 'in-app only');
-  assert.equal(r.cooldown.reading, 'in-app only');
+  assert.match(r.screenAwake.note ?? '', /idle timer disabled by the app.*read back/);
+  assert.equal(r.cooldown.status, 'in-app');
+  assert.deepEqual(['lowPower', 'network', 'screenAwake', 'cooldown'].map((o) => r[o].reading), Array(4).fill('in-app only'));
 });
 
 const DETAILS = JSON.stringify({ result: { properties: { hardware: { marketingName: 'iPhone 17 Pro Max', productType: 'iPhone18,2', internalStorageCapacity: 256000000000, cpuCount: { logicalCores: 6 }, cpuType: {} }, software: { osVersionNumber: { stringValue: '26.5.1' }, osBuildVersions: { buildVersion: { name: '23F81' } } }, state: { name: 'My iPhone', developerModeStatus: { enabled: { mode: 1 } } }, connection: { state: 'connected' } }, hardwareProperties: { cpuType: { name: 'arm64e' } } } });

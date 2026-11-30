@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { androidProfileMeta, androidStateMeta, compareWarnings, deviceLine, environmentRecord, iosProfileMeta, reportWarnings, valueOf, type DeviceMeta } from './device-meta.ts';
+import { androidProfileMeta, androidStateMeta, compareWarnings, deviceLine, environmentRecord, iosProfileMeta, reportWarnings, runDeviceNotes, valueOf, withLabState, type DeviceMeta } from './device-meta.ts';
+import type { LabWireState } from './core/metrics/lab/state.ts';
 import { readDeviceEnd, readDeviceStart } from './device-meta-probe.ts';
 import { ANDROID_PROBES } from './doctor-probe.ts';
 import type { Probes } from './doctor.ts';
@@ -157,4 +158,78 @@ test('CLI, markdown and HTML show the device line and warnings; old reports stil
   assert.doesNotMatch(renderCliSummary(old, { color: false }), /conditions/);
   assert.doesNotMatch(renderHtml([old]), /class="conditions"/);
   assert.doesNotMatch(renderMarkdown([old]), /conditions/);
+});
+
+// ---- iOS state from the lab stream (3.6)
+const iosBase: DeviceMeta = { profile: iosProfileMeta({ details: ok(JSON.stringify({ result: { properties: { hardware: { marketingName: 'iPhone 17 Pro Max', cpuCount: { logicalCores: 6 } }, software: { osVersionNumber: { stringValue: '26.5.1' } }, state: { name: 'My iPhone' } } } })) } as Probes), stateUnavailable: 'x' };
+const lw = (o: Partial<LabWireState> = {}): LabWireState => ({ id: 1, tag: 'before', tm: 1, thermal: 0, lowPower: false, batteryLevel: 0.8, batteryState: 'unplugged', brightness: 0.4, availMemBytes: 2097152000, physMemBytes: 8589934592, maxFps: 120, network: 'wifi', reduceMotion: false, idleTimerDisabled: true, ...o });
+
+test('withLabState: fills state.before/after in place of stateUnavailable, and RAM / max fps in the profile', () => {
+  const m = withLabState(iosBase, lw(), lw({ tag: 'after', thermal: 1 }));
+  assert.equal(m.stateUnavailable, undefined);
+  assert.equal(valueOf(m.state!.before.thermalStatus), 0);
+  assert.equal(valueOf(m.state!.after!.thermalStatus), 1);
+  assert.equal(valueOf(m.profile.ramMb), 8192);
+  assert.equal(valueOf(m.profile.maxFps), 120);
+  assert.equal(valueOf(m.profile.model), 'iPhone 17 Pro Max');
+  assert.equal(withLabState(iosBase, undefined, undefined), iosBase, 'no snapshot: unchanged, still says why');
+});
+
+test('iOS: deviceLine names the thermal state and shows battery, brightness, memory, network, Reduce Motion and screen', () => {
+  const line = deviceLine(withLabState(iosBase, lw(), lw({ thermal: 1, tag: 'after' })))!;
+  assert.match(line, /^iPhone 17 Pro Max · iOS 26\.5\.1 · saver off · thermal nominal→fair · battery 80% unplugged · brightness 40% · free mem 2000 MB · net wifi · reduce motion off · screen awake on$/);
+  assert.doesNotMatch(line, /skin|cpu cap/);
+});
+
+test('iOS: the Android warnings work unchanged: thermal, throttling, Low Power Mode, compare', () => {
+  assert.deepEqual(reportWarnings(withLabState(iosBase, lw(), lw({ tag: 'after' }))), []);
+  assert.match(reportWarnings(withLabState(iosBase, lw(), lw({ thermal: 2, tag: 'after' })))[0], /thermal status nominal→serious \(serious\): the device was throttling/);
+  assert.match(reportWarnings(withLabState(iosBase, lw({ lowPower: true }), lw({ tag: 'after' }))).join(), /battery saver was on/);
+  const a = { title: 'a', deviceMeta: withLabState(iosBase, lw(), lw({ tag: 'after' })) };
+  const b = { title: 'b', deviceMeta: withLabState(iosBase, lw({ lowPower: true, thermal: 1 }), lw({ tag: 'after', thermal: 1 })) };
+  const w = compareWarnings([a, b]).join('\n');
+  assert.match(w, /battery saver: off \(a\) vs on \(b\)/);
+  assert.match(w, /thermal status: 0 \(a\) vs 1 \(b\)/);
+});
+
+test('iOS: thermal changes in an iteration and a cooldown that timed out are warnings, even without a state', () => {
+  const m: DeviceMeta = { ...withLabState(iosBase, lw(), lw({ tag: 'after' })), thermal: { worst: 'fair', changes: [{ from: 'nominal', to: 'fair', measure: 'list', iteration: 3, phase: 'measured', during: 'iteration' }] }, cooldown: { timeoutMs: 30000, outcome: 'timed-out', startState: 'fair', endState: 'fair', waitedMs: 30500 } };
+  const w = reportWarnings(m).join('\n');
+  assert.match(w, /thermal state changed nominal→fair in measure `list` iteration 3 \(measured\)/);
+  assert.match(w, /cooldown timed out after 31 s \(30 s allowed\): thermal state was fair when waiting started and fair when measuring began/);
+  assert.match(reportWarnings({ ...iosBase, cooldown: m.cooldown }).join(), /cooldown timed out/);
+});
+
+test('iOS: runDeviceNotes lists state before/after, cooldown, thermal changes and each environment outcome; Android has none', () => {
+  const m: DeviceMeta = { ...withLabState(iosBase, lw(), lw({ tag: 'after', thermal: 1 })), cooldown: { timeoutMs: 120000, outcome: 'cooled', startState: 'fair', endState: 'nominal', waitedMs: 41200 }, thermal: { worst: 'fair', changes: [] }, environment: { requested: { screen: 'awake' }, enforce: 'warn', options: [{ option: 'screen', status: 'applied', before: 'auto-lock', after: 'idle timer disabled' }, { option: 'lowPower', status: 'failed', before: 'on', error: 'Low Power Mode is on' }] } };
+  const n = runDeviceNotes(m);
+  assert.match(n[0], /^state before: low power off · thermal nominal · battery 80% unplugged/);
+  assert.match(n[1], /^state after: .*thermal fair/);
+  assert.equal(n[2], 'cooldown (timeout 120 s): thermal fair when waiting started · waited 41.2 s · nominal when measuring began · cooled to nominal');
+  assert.equal(n[3], 'thermal: worst fair; no change during the run');
+  assert.equal(n[4], 'environment screen: applied (auto-lock → idle timer disabled)');
+  assert.equal(n[5], 'environment lowPower: failed (on) — Low Power Mode is on');
+  assert.deepEqual(runDeviceNotes(meta(probes())), []);
+  assert.match(runDeviceNotes(iosBase)[0], /state not recorded: x/);
+});
+
+const iosReport = (dm: DeviceMeta, over: object = {}): PerfReport => ({ title: 'ios list', startedAt: '2026-11-30T00:00:00.000Z', durationMs: 1000, status: 'passed', device: 'iPhone', build: 'release', metricSources: ['perfkit-lab'], fpsScope: 'device', fpsAvailable: false, platform: 'ios', deviceMeta: dm, iterations: { warmup: 0, measured: 0 }, setup: { steps: [] }, mocks: [], measures: [], ...over }) as PerfReport;
+
+test('iOS state, cooldown, thermal changes and environment outcomes reach report.md, index.html and the history entry', () => {
+  const dm: DeviceMeta = { ...withLabState(iosBase, lw(), lw({ tag: 'after', thermal: 1 })), cooldown: { timeoutMs: 120000, outcome: 'cooled', startState: 'fair', endState: 'nominal', waitedMs: 41200 }, thermal: { worst: 'fair', changes: [{ from: 'nominal', to: 'fair', measure: 'm', iteration: 2, phase: 'measured', during: 'iteration' }] }, environment: { requested: { screen: 'awake', cooldown: { timeoutMs: 120000 } }, enforce: 'warn', options: [{ option: 'screen', status: 'applied', before: 'auto-lock', after: 'idle timer disabled' }] } };
+  const md = renderMarkdown([iosReport(dm)]);
+  for (const re of [/conditions: iPhone 17 Pro Max .*thermal nominal→fair/, /> \*\*warning:\*\* thermal status nominal→fair/, /> \*\*warning:\*\* thermal state changed nominal→fair in measure `m` iteration 2/, /- state before: /, /- state after: /, /- cooldown \(timeout 120 s\).*cooled to nominal/, /- thermal: worst fair; changes: nominal→fair/, /- environment screen: applied/]) assert.match(md, re);
+  const html = renderHtml([iosReport(dm)]);
+  for (const re of [/<th>screen awake<\/th>/, /<th>free memory<\/th>/, /state before: /, /cooldown \(timeout 120 s\)/, /thermal: worst fair/, /environment screen: applied/, /max fps/, /\{&quot;screen&quot;:&quot;awake&quot;,&quot;cooldown&quot;:\{&quot;timeoutMs&quot;:120000\}\}/]) assert.match(html, re);
+  assert.doesNotMatch(html, /skin °C|AP °C/);
+  assert.equal(JSON.parse(JSON.stringify(iosReport(dm))).deviceMeta.cooldown.waitedMs, 41200, 'in the JSON');
+});
+
+test('multi-run: each run reports its own cooldown, in the markdown and the html', () => {
+  const run = (i: number, waited: number): any => ({ run: i, startedAt: `t${i}`, durationMs: 1, status: 'passed', setup: { steps: [] }, measures: [], deviceMeta: { ...withLabState(iosBase, lw(), lw({ tag: 'after' })), cooldown: { timeoutMs: 120000, outcome: waited ? 'cooled' : 'nominal-at-start', startState: waited ? 'fair' : 'nominal', endState: 'nominal', waitedMs: waited } } });
+  const r = iosReport(run(1, 0).deviceMeta, { runs: [run(0, 41200), run(1, 0)], plannedRuns: 2 });
+  const md = renderMarkdown([r]);
+  assert.match(md, /### Run 1\/2[\s\S]*waited 41\.2 s[\s\S]*### Run 2\/2[\s\S]*waited 0\.0 s .*already nominal, did not wait/);
+  const html = renderHtml([r]);
+  assert.match(html, /Run 1\/2[\s\S]*waited 41\.2 s[\s\S]*Run 2\/2[\s\S]*waited 0\.0 s/);
 });

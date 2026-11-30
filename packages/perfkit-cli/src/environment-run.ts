@@ -18,7 +18,7 @@ const defaults = (): Deps => ({ withEnvironment, applyIos: applyIosEnvironment, 
 
 /**
  * Runs `fn` inside the declared environment. No config -> just `fn`. Android -> apply, enforce, `fn`, restore (also on failure and
- * SIGINT/SIGTERM). iOS device -> apply otherApps/install over devicectl (nothing to restore), enforce them like Android, print the checklist for the rest (unverifiable, so never a failure) and run `fn`; iOS simulators are ignored. Anything else -> a warning and `fn`.
+ * SIGINT/SIGTERM). iOS device -> apply otherApps/install over devicectl (nothing to restore), enforce them like Android, print the checklist for what neither can read (offline, airplane, Do Not Disturb: never a failure); screen, lowPower and network 'online' are read back from the app by perf.ts (`iosInAppResults`) and run `fn`; iOS simulators are ignored. Anything else -> a warning and `fn`.
  * Throws the failure from `fn`, or the enforce failure (after restoring) when enforce is 'fail'.
  */
 export async function runInEnvironment<T>(cfg: EnvironmentConfig | undefined, target: EnvTarget | undefined, outRoot: string, fn: () => Promise<T>, deps: Partial<Deps> = {}): Promise<T> {
@@ -38,7 +38,7 @@ export async function runInEnvironment<T>(cfg: EnvironmentConfig | undefined, ta
     if (cfg.install === undefined) d.log("perfkit-cli environment: iOS device: install defaults to 'keep' (the installed build and its app data stay between runs; clear-data would uninstall the app and reset the developer-profile trust). Set install: 'clear-data' to reinstall every run.");
     const wantsInstall = install !== 'keep';
     if (!target.id || (!cfg.otherApps && !wantsInstall)) {
-      d.onEnvironment?.({ cfg, enforce, results: [], note: target.id ? 'no iOS option to apply (hand checklist only)' : 'no iOS device id known for this run' });
+      d.onEnvironment?.({ cfg, enforce, results: [], note: target.id ? 'iOS: no devicectl option to apply (screen, lowPower and network are set or read back in the app once it runs)' : 'no iOS device id known for this run' });
       return fn();
     }
     const app = wantsInstall ? await d.resolveIosApp({ app: cfg.app, root: outRoot, appId: target.appId }) : undefined;

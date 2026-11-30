@@ -6,15 +6,18 @@
 import { ENV_OPTIONS, type EnvWanted } from './env.ts';
 import type { IosWanted } from './env-ios.ts';
 import type { EnvResult } from './env-run.ts';
+import { DEFAULT_COOLDOWN_TIMEOUT_MS, type LabWireState } from './core/metrics/lab/state.ts';
 
 export type Enforce = 'auto' | 'warn' | 'fail';
 
-/** What a perf suite declares about the device. Out of scope for now: reboot, cooldown. iOS applies only otherApps and install (devicectl); the rest is a printed checklist. */
+/** What a perf suite declares about the device. Out of scope for now: reboot. iOS applies otherApps and install (devicectl), screen (the app) and cooldown (iOS only, in the app); lowPower and network 'online' are read back in the app; the rest is a printed checklist. */
 export type EnvironmentConfig = {
   network?: 'online' | 'offline' | 'airplane';
   lowPower?: 'off';
   screen?: 'awake';
   doNotDisturb?: boolean;
+  /** iOS only: before each test's measured loop (every run of `perf.runs`), wait until the thermal state reads nominal, at most `timeoutMs` (default 120000). Never waits between iterations. On timeout it measures anyway with a warning, or fails under `enforce: 'fail'`. */
+  cooldown?: { timeoutMs?: number };
   otherApps?: 'closed';
   /** Default 'clear-data'. */
   install?: 'keep' | 'clear-data' | 'fresh';
@@ -26,11 +29,12 @@ export type EnvironmentConfig = {
   enforce?: Enforce;
 };
 
-const ALLOWED: Record<string, readonly unknown[] | 'boolean' | 'string'> = {
+const ALLOWED: Record<string, readonly unknown[] | 'boolean' | 'string' | 'cooldown'> = {
   network: ['online', 'offline', 'airplane'],
   lowPower: ['off'],
   screen: ['awake'],
   doNotDisturb: 'boolean',
+  cooldown: 'cooldown',
   otherApps: ['closed'],
   install: ['keep', 'clear-data', 'fresh'],
   apk: 'string',
@@ -46,8 +50,15 @@ export function validateEnvironment(cfg: unknown, fn = 'perf.environment'): Envi
     const rule = ALLOWED[k];
     if (!rule) throw new Error(`${fn}: unknown option '${k}'. Options: ${Object.keys(ALLOWED).join(', ')}`);
     if (v === undefined) continue;
-    const ok = rule === 'boolean' ? typeof v === 'boolean' : rule === 'string' ? typeof v === 'string' && v !== '' : rule.includes(v);
-    if (!ok) throw new Error(`${fn}: ${k} must be ${typeof rule === 'string' ? `a ${rule}` : rule.map((x) => `'${x}'`).join(' | ')}, got ${JSON.stringify(v)}`);
+    if (rule === 'cooldown') {
+      const t = (v as { timeoutMs?: unknown } | null)?.timeoutMs;
+      const shape = !!v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).every((x) => x === 'timeoutMs');
+      if (!shape || (t !== undefined && !(Number.isInteger(t) && (t as number) > 0))) throw new Error(`${fn}: cooldown must be { timeoutMs?: <positive integer ms> } (default ${DEFAULT_COOLDOWN_TIMEOUT_MS}), got ${JSON.stringify(v)}`);
+      out[k] = { ...(t !== undefined ? { timeoutMs: t } : {}) };
+      continue;
+    }
+    const ok = rule === 'boolean' ? typeof v === 'boolean' : rule === 'string' ? typeof v === 'string' && v !== '' : (rule as readonly unknown[]).includes(v);
+    if (!ok) throw new Error(`${fn}: ${k} must be ${typeof rule === 'string' ? `a ${rule}` : (rule as readonly unknown[]).map((x) => `'${x}'`).join(' | ')}, got ${JSON.stringify(v)}`);
     out[k] = v;
   }
   return out as EnvironmentConfig;
@@ -112,16 +123,43 @@ export function toIosWanted(cfg: EnvironmentConfig, appId?: string, app?: string
   return w;
 }
 
-/** Hand-confirmed steps for options perfkit-cli cannot set on iOS. otherApps and install are applied by env-ios-run.ts, so they are not listed. */
+/** Hand-confirmed steps for options neither perfkit-cli nor the app can set or read on iOS. otherApps and install (devicectl), screen, lowPower and network 'online' (in the app) are handled elsewhere, so they are not listed. */
 export function iosChecklist(cfg: EnvironmentConfig): string[] {
   const out: string[] = [];
-  if (cfg.network === 'online') out.push('Connect to Wi-Fi (or cellular) and turn Airplane Mode off.');
-  if (cfg.network === 'offline') out.push('Turn Wi-Fi and cellular data off (Settings > Wi-Fi, Settings > Cellular).');
-  if (cfg.network === 'airplane') out.push('Turn Airplane Mode on (Control Center or Settings).');
-  if (cfg.lowPower === 'off') out.push('Turn Low Power Mode off (Settings > Battery).');
-  if (cfg.screen === 'awake') out.push('Set Auto-Lock to Never (Settings > Display & Brightness > Auto-Lock) and keep the screen unlocked.');
-  if (cfg.doNotDisturb === true) out.push('Enable Do Not Disturb (Control Center > Focus).');
-  if (cfg.doNotDisturb === false) out.push('Turn Do Not Disturb off (Control Center > Focus).');
+  if (cfg.network === 'offline') out.push('Turn Wi-Fi and cellular data off (Settings > Wi-Fi, Settings > Cellular). Not checkable: the lab stream needs the network, so the phone must stay online while measuring.');
+  if (cfg.network === 'airplane') out.push('Turn Airplane Mode on (Control Center or Settings). Not checkable: the lab stream needs the network, so the phone must stay online while measuring.');
+  if (cfg.doNotDisturb === true) out.push('Enable Do Not Disturb (Control Center > Focus). An app cannot read Focus without a user prompt, so this is not checked.');
+  if (cfg.doNotDisturb === false) out.push('Turn Do Not Disturb off (Control Center > Focus). An app cannot read Focus without a user prompt, so this is not checked.');
+  return out;
+}
+
+/** Milliseconds a cooldown may wait; undefined when none was requested. */
+export const cooldownTimeoutMs = (cfg: EnvironmentConfig | undefined): number | undefined => (cfg?.cooldown ? (cfg.cooldown.timeoutMs ?? DEFAULT_COOLDOWN_TIMEOUT_MS) : undefined);
+
+/**
+ * iOS options the app reads back (ticket 3.6), from its state snapshot: `screen: 'awake'` (the app was launched with the idle timer
+ * switch, and reports it), `lowPower: 'off'` and `network: 'online'` (checked only: neither the app nor the host can set them).
+ * `state` is undefined when the app answered no snapshot: every requested option is then skipped, which `assess` counts as a problem.
+ */
+export function iosInAppResults(cfg: EnvironmentConfig, state: LabWireState | undefined): EnvResult[] {
+  const out: EnvResult[] = [];
+  const none = 'the app sent no device state to read it back from';
+  if (cfg.screen === 'awake') {
+    if (!state || state.idleTimerDisabled === undefined) out.push({ option: 'screen', status: 'skipped', before: 'unknown', error: none });
+    else if (state.idleTimerDisabled) out.push({ option: 'screen', status: 'applied', before: 'auto-lock as set on the phone', after: 'idle timer disabled (the screen stays awake)', note: 'set by the app at launch, read back from it; the app resets it when it exits' });
+    else out.push({ option: 'screen', status: 'failed', before: 'auto-lock as set on the phone', after: 'idle timer enabled', error: 'the app launched with the screen-awake switch but reports its idle timer is still enabled' });
+  }
+  if (cfg.lowPower === 'off') {
+    if (!state) out.push({ option: 'lowPower', status: 'skipped', before: 'unknown', error: none });
+    else if (state.lowPower === undefined) out.push({ option: 'lowPower', status: 'skipped', before: 'unknown', error: 'the app did not report Low Power Mode' });
+    else if (state.lowPower) out.push({ option: 'lowPower', status: 'failed', before: 'on', error: 'Low Power Mode is on: turn it off in Settings > Battery (it cannot be set from the app or the Mac)' });
+    else out.push({ option: 'lowPower', status: 'already-set', before: 'off', after: 'off', note: 'checked in the app' });
+  }
+  if (cfg.network === 'online') {
+    if (!state || state.network === undefined || state.network === 'unknown') out.push({ option: 'network', status: 'skipped', before: 'unknown', error: state ? 'the app did not report a network path' : none });
+    else if (state.network === 'none') out.push({ option: 'network', status: 'failed', before: 'none', error: 'the phone has no network path: connect to Wi-Fi (or cellular) and turn Airplane Mode off' });
+    else out.push({ option: 'network', status: 'already-set', before: state.network, after: state.network, note: 'checked in the app' });
+  }
   return out;
 }
 

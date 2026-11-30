@@ -1,4 +1,5 @@
 import type { CpuSample } from '../types.ts';
+import type { LabWireState } from './state.ts';
 
 /** One entry of `samples` in a `POST /lab/samples` body (perfkit-sdk lab mode, protocol v1 and v2). */
 export type LabWireSample = { seq: number; tm: number; cpuMs?: number; memBytes?: number };
@@ -13,7 +14,7 @@ export type LabWireEvent = { name: string; kind?: string; tm: number; start?: nu
 export type LabEvent = { name: string; kind: string; tm: number; at: number; start?: number; dur?: number; detail?: Record<string, string>; epoch: number };
 /** A ping the device made: `t0`/`t1` device monotonic ms around the request, `th` the host epoch ms in the reply. */
 export type LabWirePing = { t0: number; t1: number; th: number };
-export type LabBatch = { v?: number; samples?: LabWireSample[]; events?: LabWireEvent[]; pings?: LabWirePing[]; clock?: LabWirePing & { rtt?: number; n?: number }; sendTm?: number; held?: boolean; /** id of the control `close` this batch completes */ drain?: number };
+export type LabBatch = { v?: number; samples?: LabWireSample[]; events?: LabWireEvent[]; pings?: LabWirePing[]; clock?: LabWirePing & { rtt?: number; n?: number }; /** device state answering a `snapshot` command */ states?: LabWireState[]; /** `ProcessInfo.thermalState` (0..3) when the batch was built */ thermal?: number; sendTm?: number; held?: boolean; /** id of the control `close` this batch completes */ drain?: number };
 
 /** Offset (host epoch ms minus device mid-point) of the ping the best clock estimate comes from. */
 type ClockPoint = { mid: number; offset: number; rtt: number };
@@ -70,6 +71,8 @@ export class LabIngest {
   private raw: Raw[] = [];
   private rawEvents: (LabWireEvent & { epoch: number })[] = [];
   private epoch = 1;
+  private rawStates: LabWireState[] = [];
+  private thermalNow?: { value: number; at: number };
   private lastSeq = 0;
   private lastTm = -Infinity;
   /** Host times (`performance.now()` ms) at which the device did network I/O (a sample batch or a ping). */
@@ -90,6 +93,8 @@ export class LabIngest {
   /** `recv` is the host `performance.now()` at which the request arrived. */
   push(batch: LabBatch, recv: number): void {
     this.io.push(recv);
+    if (typeof batch.thermal === 'number' && Number.isFinite(batch.thermal)) this.thermalNow = { value: batch.thermal, at: recv };
+    for (const st of batch.states ?? []) if (st && Number.isFinite(st.id) && Number.isFinite(st.tm)) this.rawStates.push(st);
     for (const p of batch.pings ?? []) this.clock.add(p);
     if (batch.clock) {
       this.clock.add(batch.clock);
@@ -122,6 +127,21 @@ export class LabIngest {
   lastSampleAt(): number | undefined {
     const r = this.raw[this.raw.length - 1];
     return r ? this.clock.toHost(r.tm) : undefined;
+  }
+
+  /** Newest thermal reading (raw 0..3) and the host `performance.now()` it arrived at; undefined before any batch carried one. */
+  latestThermal(): { value: number; at: number } | undefined {
+    return this.thermalNow;
+  }
+
+  /** The device state that answered `snapshot` command `id`. */
+  stateFor(id: number): LabWireState | undefined {
+    return this.rawStates.find((s) => s.id === id);
+  }
+
+  /** Every state the device sent, oldest first. */
+  states(): LabWireState[] {
+    return [...this.rawStates].sort((a, b) => a.tm - b.tm);
   }
 
   get eventCount(): number {
