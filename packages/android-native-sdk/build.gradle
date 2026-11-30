@@ -34,7 +34,7 @@ def analyticsLoggingEnabled = (project.findProperty("margeloAnalyticsSdkEnableLo
   .toString()
   .toBoolean()
 
-def coreCppVersion = (project.findProperty("margeloAnalyticsCoreCppVersion") ?: "0.1.0").toString()
+def coreCppVersion = (project.findProperty("margeloAnalyticsCoreCppVersion") ?: "0.2.0").toString()
 
 def nativeArchitectures() {
   def value = rootProject.getProperties().get("reactNativeArchitectures")
@@ -42,7 +42,7 @@ def nativeArchitectures() {
 }
 
 group = "com.callstack"
-version = (project.findProperty("MARGELO_ANALYTICS_VERSION") ?: "0.1.0").toString()
+version = (project.findProperty("MARGELO_ANALYTICS_VERSION") ?: "0.2.0").toString()
 
 android {
   namespace "com.callstack.performanceanalytics"
@@ -103,6 +103,8 @@ android {
 }
 
 dependencies {
+  implementation "com.facebook.soloader:nativeloader:0.10.5"
+  implementation "com.facebook.fbjni:fbjni:0.7.0"
   implementation "androidx.core:core-ktx:1.13.1"
   implementation "androidx.work:work-runtime-ktx:2.10.0"
 

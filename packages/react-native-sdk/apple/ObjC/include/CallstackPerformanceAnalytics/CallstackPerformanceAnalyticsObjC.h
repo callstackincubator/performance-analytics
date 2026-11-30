@@ -1,6 +1,6 @@
 #import <Foundation/Foundation.h>
 
-@class UIView;
+@class UIView, PKThreadBenchmark;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -16,6 +16,8 @@ NS_ASSUME_NONNULL_BEGIN
 @interface CallstackPerformanceAnalyticsObjC : NSObject
 
 + (instancetype)shared;
++ (nullable PKThreadBenchmark *)beginThreadBenchmark:(NSString *)name error:(NSError **)error;
++ (nullable NSDictionary<NSString *, id> *)endThreadBenchmark:(PKThreadBenchmark *)window error:(NSError **)error;
 
 - (void)setupWithHost:(NSURL *)host
                    apiKey:(NSString *)apiKey

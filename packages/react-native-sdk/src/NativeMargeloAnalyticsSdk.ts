@@ -1,5 +1,18 @@
 import { TurboModuleRegistry, type TurboModule } from 'react-native';
 
+export type ThreadBenchmarkResult = {
+  name: string;
+  threadId: number;
+  elapsedMs: number;
+  threadCpuMs: number;
+  countersAvailable: boolean;
+  instructions?: number;
+  cycles?: number;
+  timeEnabledNs?: number;
+  timeRunningNs?: number;
+  counterErrno?: number;
+};
+
 export interface Spec extends TurboModule {
   setup(
     host: string,
@@ -9,6 +22,8 @@ export interface Spec extends TurboModule {
     autoInjectFCP: boolean,
     enableTouchTracking: boolean
   ): void;
+  beginThreadBenchmark(name: string): number;
+  endThreadBenchmark(handle: number): ThreadBenchmarkResult;
   getStartupMarks(): {
     processStart?: number;
     launchStart?: number;

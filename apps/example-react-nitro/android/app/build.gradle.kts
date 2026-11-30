@@ -4,6 +4,8 @@ plugins {
   id("com.margelo.reactnitro")
 }
 
+val benchmarkAssets = layout.buildDirectory.dir("benchmark/assets")
+
 android {
   namespace = "com.example.perfkitexample"
   compileSdk = 36
@@ -12,9 +14,12 @@ android {
     applicationId = "com.example.perfkitexample"
     minSdk = 26
     targetSdk = 36
+    testInstrumentationRunner = "com.example.perfkitexample.BenchmarkInstrumentation"
     versionCode = 1
     versionName = "1.0"
   }
+  testBuildType = "release"
+  sourceSets["androidTest"].assets.srcDir(benchmarkAssets)
   signingConfigs {
     getByName("debug") {
       storeFile = file("debug.keystore")
@@ -38,4 +43,16 @@ android {
 dependencies {
   val runtime = project(":runtime")
   implementation(runtime)
+  val androidSdk = project(":performance-analytics-android")
+  androidTestImplementation(androidSdk)
+}
+
+val bundleThreadBenchmark = tasks.register<Exec>("bundleThreadBenchmark") {
+  val exampleDirectory = rootProject.file("..")
+  workingDir(exampleDirectory)
+  val output = benchmarkAssets.get().asFile
+  commandLine("bun", "benchmarks/bundle.ts", output.absolutePath)
+}
+tasks.matching { it.name == "mergeReleaseAndroidTestAssets" }.configureEach {
+  dependsOn(bundleThreadBenchmark)
 }

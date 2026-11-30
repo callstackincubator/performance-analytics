@@ -1,7 +1,7 @@
 {
   "name": "@callstack/performance-analytics-monorepo",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Monorepo for Callstack Performance Analytics SDKs",
   "scripts": {
     "example": "yarn workspace @callstack/performance-analytics-example",

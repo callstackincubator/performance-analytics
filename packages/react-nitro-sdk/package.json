@@ -1,6 +1,6 @@
 {
   "name": "@callstack/performance-analytics-react-nitro",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Callstack Performance Analytics SDK for React Nitro",
   "license": "MIT",
   "publishConfig": {

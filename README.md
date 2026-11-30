@@ -211,7 +211,7 @@ pod 'CallstackPerformanceAnalytics', :path => '../node_modules/@callstack/perfor
 ### iOS with Swift Package Manager
 
 In Xcode, add `https://github.com/callstackincubator/performance-analytics.git` as a
-package dependency, select version `0.1.0`, and link the `CallstackPerformanceAnalytics`
+package dependency, select version `0.2.0`, and link the `CallstackPerformanceAnalytics`
 product to the app target. Xcode and CI need read access to the private repository.
 
 ### Android with Gradle
@@ -243,7 +243,7 @@ it for you. Gradle also resolves the SDK's C++ dependency.
 
 ```kotlin
 dependencies {
-  implementation("com.callstack:performance-analytics-android:0.1.0")
+  implementation("com.callstack:performance-analytics-android:0.2.0")
 }
 ```
 
@@ -266,6 +266,49 @@ A session lasts for one app process. `flushNow()` persists the active session,
 but uploads only completed sessions from previous app processes. Restart the
 app and flush to send a completed session. The server commits sessions before
 acknowledging them and deduplicates retries by project and session ID.
+
+### Thread benchmarks
+
+React Native and React Nitro export `ThreadBenchmark` on Android and iOS.
+Import it from the adapter your app uses. Swift apps can construct
+`try ThreadBenchmark(name:)` from `CallstackPerformanceAnalytics`. Kotlin apps
+use `com.callstack.performanceanalytics.ThreadBenchmark` on any app thread.
+Each instance starts a named window and returns its result once, on the thread
+that created it. Opening a window opts into the hardware counters. The API
+can run independently of analytics setup, sampling and upload.
+
+```kotlin
+val window = ThreadBenchmark("decode")
+try {
+  decode()
+} finally {
+  val result = window.end()
+  reportToCI(result)
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name`, `threadId` | Window name and OS thread ID of the caller. |
+| `elapsedMs` | Monotonic wall time including waits within this window. |
+| `threadCpuMs` | CPU time consumed by this thread, from `CLOCK_THREAD_CPUTIME_ID`. The telemetry field `cpuTotalTimeMs` covers the whole process. |
+| `instructions`, `cycles` | Raw retired instructions and CPU cycles for user-space execution on this thread. Both events share one Linux perf group. |
+| `countersAvailable` | True when the group supplied counts with positive running time. |
+| `timeEnabledNs`, `timeRunningNs` | Android kernel-reported enabled and scheduled time. Equal positive values mean full coverage. A smaller running time means partial coverage. Counts are unscaled. |
+| `counterErrno` | Platform error number when the counters are unavailable. The clocks remain available. |
+
+Unavailable hardware values are nullable on Android and optional in JavaScript.
+A group scheduled for zero time reports its coverage and omits both counts.
+Each participating thread needs its own window. Use a separate monotonic timer
+from dispatch to completion for the duration of a multi-thread action.
+On iOS, both adapters return the Darwin thread ID and the two clocks.
+`countersAvailable` is false and `counterErrno` is `ENOTSUP`. The in-app
+result omits instructions, cycles and counter coverage. XCTest can separately
+collect CPU metrics for a performance-test block on its calling thread.
+[Apple’s XCTCPUMetric](https://developer.apple.com/documentation/xctest/xctcpumetric)
+
+[React Native Release example](apps/example-react-native/benchmarks) ·
+[Android instrumentation and CI invocation](apps/example-react-nitro/benchmarks/README.md)
 
 ## Development
 

@@ -60,6 +60,22 @@
 
 @implementation CallstackPerformanceAnalyticsObjC
 
++ (PKThreadBenchmark *)beginThreadBenchmark:(NSString *)name error:(NSError **)error
+{
+  return [[PKThreadBenchmark alloc] initWithName:name error:error];
+}
+
++ (NSDictionary<NSString *, id> *)endThreadBenchmark:(PKThreadBenchmark *)window error:(NSError **)error
+{
+  PKThreadBenchmarkResult *result = [window endWithError:error];
+  if (result == nil) return nil;
+  return @{
+    @"name": result.name, @"threadId": @(result.threadId),
+    @"elapsedMs": @(result.elapsedMs), @"threadCpuMs": @(result.threadCpuMs),
+    @"countersAvailable": @(result.countersAvailable), @"counterErrno": @(result.counterErrno)
+  };
+}
+
 + (void)load
 {
   [CallstackPerformanceAnalytics preRegisterBackgroundTaskIfNeeded];
