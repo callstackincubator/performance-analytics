@@ -2,7 +2,8 @@ import type { CpuSample } from '../types.ts';
 import type { LabWireState } from './state.ts';
 
 /** One entry of `samples` in a `POST /lab/samples` body (perfkit-sdk lab mode, protocol v1 and v2). */
-export type LabWireSample = { seq: number; tm: number; cpuMs?: number; memBytes?: number };
+/** Android adds `cpuTicks` (the raw cumulative counter `cpuMs` is made from; `clkTck` of the batch converts it); `memBytes` is RssAnon + VmSwap there. */
+export type LabWireSample = { seq: number; tm: number; cpuMs?: number; cpuTicks?: number; memBytes?: number };
 /**
  * One entry of `events` (protocol v2): something that happened in the app. `tm` is when (device monotonic ms, the clock of the
  * samples; a measure's end). `kind` is `native` (SDK-owned: `app.launchStart`, `app.fcp`), or `mark` / `measure` (the app's own
@@ -14,7 +15,7 @@ export type LabWireEvent = { name: string; kind?: string; tm: number; start?: nu
 export type LabEvent = { name: string; kind: string; tm: number; at: number; start?: number; dur?: number; detail?: Record<string, string>; epoch: number };
 /** A ping the device made: `t0`/`t1` device monotonic ms around the request, `th` the host epoch ms in the reply. */
 export type LabWirePing = { t0: number; t1: number; th: number };
-export type LabBatch = { v?: number; samples?: LabWireSample[]; events?: LabWireEvent[]; pings?: LabWirePing[]; clock?: LabWirePing & { rtt?: number; n?: number }; /** device state answering a `snapshot` command */ states?: LabWireState[]; /** `ProcessInfo.thermalState` (0..3) when the batch was built */ thermal?: number; sendTm?: number; held?: boolean; /** id of the control `close` this batch completes */ drain?: number };
+export type LabBatch = { v?: number; /** Android: clock ticks per second of `cpuTicks` */ clkTck?: number; /** Android: mean cost (µs) of one sample's /proc reads in this batch (the observer cost) */ readUs?: number; samples?: LabWireSample[]; events?: LabWireEvent[]; pings?: LabWirePing[]; clock?: LabWirePing & { rtt?: number; n?: number }; /** device state answering a `snapshot` command */ states?: LabWireState[]; /** `ProcessInfo.thermalState` (0..3) when the batch was built */ thermal?: number; sendTm?: number; held?: boolean; /** id of the control `close` this batch completes */ drain?: number };
 
 /** Offset (host epoch ms minus device mid-point) of the ping the best clock estimate comes from. */
 type ClockPoint = { mid: number; offset: number; rtt: number };
@@ -74,6 +75,9 @@ export class LabIngest {
   private rawStates: LabWireState[] = [];
   private thermalNow?: { value: number; at: number };
   private lastSeq = 0;
+  /** Android batches: `clkTck` and the latest `readUs` the app reported. */
+  clkTck?: number;
+  lastReadUs?: number;
   private lastTm = -Infinity;
   /** Host times (`performance.now()` ms) at which the device did network I/O (a sample batch or a ping). */
   readonly io: number[] = [];
@@ -95,6 +99,8 @@ export class LabIngest {
     this.io.push(recv);
     if (typeof batch.thermal === 'number' && Number.isFinite(batch.thermal)) this.thermalNow = { value: batch.thermal, at: recv };
     for (const st of batch.states ?? []) if (st && Number.isFinite(st.id) && Number.isFinite(st.tm)) this.rawStates.push(st);
+    if (Number.isFinite(batch.clkTck)) this.clkTck = batch.clkTck;
+    if (Number.isFinite(batch.readUs)) this.lastReadUs = batch.readUs;
     for (const p of batch.pings ?? []) this.clock.add(p);
     if (batch.clock) {
       this.clock.add(batch.clock);

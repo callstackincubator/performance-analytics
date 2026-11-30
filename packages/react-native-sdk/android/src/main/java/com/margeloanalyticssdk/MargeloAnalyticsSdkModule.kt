@@ -116,10 +116,15 @@ class MargeloAnalyticsSdkModule(reactContext: ReactApplicationContext) :
     AnalyticsNativeSdk.finishFrameTransition(transition, outcome)
   }
 
-  // Lab mode is iOS-only for now (Android lab mode is a later ticket).
-  override fun configureLab(sampleIntervalMs: Double?, metrics: ReadableArray?) = Unit
+  // Lab mode: samples and windows only (`metrics` is iOS-only: Android always streams cpu + memory).
+  // Marks/measures are not forwarded yet (lab events are ticket 4.3), so `isLabEnabled` stays false and JS sends none.
+  override fun configureLab(sampleIntervalMs: Double?, metrics: ReadableArray?) {
+    AnalyticsNativeSdk.configureLab(sampleIntervalMs)
+  }
 
-  override fun labWindow(open: Boolean, maxMs: Double) = Unit
+  override fun labWindow(open: Boolean, maxMs: Double) {
+    if (open) AnalyticsNativeSdk.labHoldFlush(maxMs) else AnalyticsNativeSdk.labReleaseFlush()
+  }
 
   override fun labEvent(name: String, kind: String, startMs: Double, durationMs: Double) = Unit
 

@@ -2,6 +2,8 @@
 // It edits the *merged* release manifest after AGP has merged everything (including any src/release manifest),
 // so the consumer's android/ project needs no changes and normal builds never see it:
 //   - adds a VIEW/DEFAULT/BROWSABLE `perf` intent filter to the launcher activity (found by parsing the merged manifest)
+//   - lab mode (perfkit-sdk): `buildConfigField boolean PERFKIT_LAB = true` in the app's BuildConfig, which the SDK reads to start
+//     streaming samples to the lab sink over `adb reverse`; and `usesCleartextTraffic` so the app may reach that http://127.0.0.1 sink
 // Applies to every module with com.android.application, release build type (all flavors).
 import javax.xml.parsers.DocumentBuilderFactory
 import javax.xml.transform.TransformerFactory
@@ -52,6 +54,8 @@ abstract class PerfMergedManifestTask extends DefaultTask {
         add('category', 'name', 'android.intent.category.BROWSABLE')
         add('data', 'scheme', 'perf')
         launcher.appendChild(filter)
+        // lab mode sink is plain http on the adb-reverse loopback; release builds block cleartext by default
+        app.setAttributeNS(ANDROID, 'android:usesCleartextTraffic', 'true')
         logger.lifecycle("perfkit-cli: perf:// intent filter added to ${name(launcher)}")
         def t = TransformerFactory.newInstance().newTransformer()
         t.transform(new DOMSource(doc), new StreamResult(updatedManifest.get().asFile))
@@ -64,8 +68,13 @@ if (System.getenv('PERF_MOCKING') == '1') {
             // AGP classes live on the project's classpath, not this script's: load the artifact type from AGP's loader.
             def loader = p.plugins.getPlugin('com.android.application').class.classLoader
             def merged = loader.loadClass('com.android.build.api.artifact.SingleArtifact$MERGED_MANIFEST').INSTANCE
+            // the app's BuildConfig must exist (AGP 8+ defaults it off) to carry the lab flag
+            p.extensions.getByName('androidComponents').finalizeDsl { dsl -> dsl.buildFeatures.buildConfig = true }
+            def labField = loader.loadClass('com.android.build.api.variant.BuildConfigField')
+                .getConstructor(String, java.io.Serializable, String).newInstance('boolean', true, 'perfkit-cli lab mode')
             p.extensions.getByName('androidComponents').onVariants(
                 p.extensions.getByName('androidComponents').selector().withBuildType('release')) { variant ->
+                variant.buildConfigFields.put('PERFKIT_LAB', labField)
                 def task = p.tasks.register("perfUpdate${variant.name.capitalize()}Manifest", PerfMergedManifestTask)
                 variant.artifacts.use(task)
                     .wiredWithFiles({ it.mergedManifest }, { it.updatedManifest })

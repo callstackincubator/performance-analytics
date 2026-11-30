@@ -35,6 +35,7 @@ import { summarizeThermal, type IterationWindow, type LabWireState } from './cor
 import type { DisplaySpec } from './core/metrics/lab/display.ts';
 import { LAB_DEFAULT_INTERVAL_MS, labIntervalFromEnv, observerMeta } from './core/metrics/lab/observer.ts';
 import { labHostUrl, labSupportProblem, lanAddress } from './core/metrics/lab/support.ts';
+import { ANDROID_LAB_ENV, reverseLabSink } from './android-lab.ts';
 import { adbSerialForName, adbSerials, readTargetDevice, targetFromConfig } from './target.ts';
 
 /**
@@ -183,6 +184,13 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
         labIntervalMs = labIntervalFromEnv();
         labSink = new LabSink();
         labHost = labHostUrl(address, await labSink.listen(Number(process.env.PERFKIT_LAB_PORT) || 0));
+      }
+      // Android lab (ticket 4.1, opt-in): a sink behind `adb reverse` that only proves the app's samples arrive. CPU/RAM stay on /proc until 4.2.
+      let androidLab: { sink: LabSink; undo: () => void } | undefined;
+      if (target?.platform === 'android' && process.env[ANDROID_LAB_ENV] === '1' && !process.env.PERF_COLLECT_ONLY) {
+        if (!target.id) throw new Error(`${ANDROID_LAB_ENV}: no adb serial for the Android target`);
+        const sink = new LabSink();
+        androidLab = { sink, undo: reverseLabSink(target.id, await sink.listen(Number(process.env.PERFKIT_LAB_PORT) || 0)) };
       }
       const launchTarget = () => {
         if (!appId) throw new Error('the app id is unknown: set app.bundleId on the e2e target in e2e.config.ts');
@@ -398,6 +406,12 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
       } finally {
         await metricsSession?.stop().catch(() => {});
         await labSink?.close().catch(() => {});
+        if (androidLab) {
+          androidLab.undo();
+          const n = androidLab.sink.ingest.sampleCount;
+          console.warn(`perfkit android lab: ${n} samples arrived${n ? ` (app's /proc read ~${Math.round(androidLab.sink.ingest.lastReadUs ?? 0)} µs per sample, ${androidLab.sink.ingest.clkTck} ticks/s)` : ': is the app a lab build (perfkit-cli build android) and launched by this run?'}`);
+          await androidLab.sink.close().catch(() => {});
+        }
         const mocks: MockRecord[] = resolved.map((m) => ({
           route: m.route,
           kind: m.kind,

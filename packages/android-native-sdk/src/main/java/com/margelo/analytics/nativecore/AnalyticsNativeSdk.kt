@@ -26,7 +26,6 @@ data class AppStartInfo(
 
 object AnalyticsNativeSdk {
   private const val DEFAULT_SAMPLE_INTERVAL_MS = 10_000L
-  private const val MIN_SAMPLE_INTERVAL_MS = 1_000L
   private const val BATTERY_SAMPLE_INTERVAL_MS = 60_000L
   private const val STARTUP_TIMING_START_KEY = "reactNativeStartupStartTimeMs"
   private const val STARTUP_TIMING_END_KEY = "reactNativeStartupEndTimeMs"
@@ -74,6 +73,22 @@ object AnalyticsNativeSdk {
   private var lastThermalMetricsSignature: String? = null
   private var lastBatteryMetricsSignature: String? = null
   private var lastBatterySampleTimestampMs: Long = 0L
+
+  private var labOverrides: LabOverrides? = null
+  private var labSink: LabSink? = null
+
+  /** True when this is a lab build (flag in the app's BuildConfig) and the lab sink is running. */
+  val labEnabled: Boolean
+    get() = synchronized(lock) { labSink != null }
+
+  /** Lab-mode options from JS (`AnalyticsConfig.lab`). Must be called before `setup`; ignored unless the build has the lab flag. */
+  fun configureLab(sampleIntervalMs: Double?) {
+    synchronized(lock) { labOverrides = LabOverrides(sampleIntervalMs) }
+  }
+
+  fun labHoldFlush(maxMs: Double) { labSink?.holdFlush(maxMs) }
+
+  fun labReleaseFlush() { labSink?.release() }
 
   /**
    * Returns the effective app start info, accounting for cold vs warm start.
@@ -124,7 +139,12 @@ object AnalyticsNativeSdk {
       appContextRef = WeakReference(appContext)
       this.host = host
       this.apiKey = apiKey
-      this.sampleIntervalMs = sampleIntervalMs.coerceAtLeast(MIN_SAMPLE_INTERVAL_MS)
+      val lab = LabMode.resolve(LabMode.compiledIn(appContext), labOverrides)
+      // 1 s floor normally; 100 ms floor only in lab mode (the lab sampler has its own interval).
+      this.sampleIntervalMs = LabMode.clampSampleInterval(sampleIntervalMs, lab)
+      if (lab != null && labSink == null) {
+        labSink = LabSink(lab).also { it.start() }
+      }
       this.enableBackgroundSampling = enableBackgroundSampling
       autoInjectNativeFCP = autoInjectFCP
       if (dataStore == null) {
@@ -160,7 +180,8 @@ object AnalyticsNativeSdk {
       observeNativeFCPIfNeeded()
     }
 
-    if (enableTouchTracking) {
+    // Lab mode keeps observer cost low: no touch tracking.
+    if (enableTouchTracking && !labEnabled) {
       TouchTracker.enable()
       AutoLifecycleCallbacks.currentActivity?.get()?.let {
         TouchTracker.installOnActivity(it)
@@ -573,7 +594,7 @@ object AnalyticsNativeSdk {
     timestamp: Long,
     context: Context
   ) {
-    if (!shouldSampleBatteryLocked(timestamp)) {
+    if (labSink != null || !shouldSampleBatteryLocked(timestamp)) {
       return
     }
 
