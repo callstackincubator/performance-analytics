@@ -2018,7 +2018,9 @@ __metadata:
     "@callstack/performance-analytics-react-nitro": "workspace:*"
     "@types/react": "npm:19.3.0"
     react: "npm:19.3.0"
+    react-nitro-bundler: "npm:0.0.1-alpha.17"
     react-nitro-cli: "npm:0.0.1-alpha.17"
+    react-nitro-hermes: "npm:0.0.1-alpha.17"
     react-nitro-renderer: "npm:0.0.1-alpha.17"
     typescript: "npm:^6.0.3"
   languageName: unknown

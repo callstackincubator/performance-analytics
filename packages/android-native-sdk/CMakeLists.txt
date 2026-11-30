@@ -14,14 +14,17 @@ add_library(
   ${android_files}
 )
 
+add_library(callstackthreadbenchmark SHARED src/main/cpp/ThreadBenchmark.cpp)
+
 # Ensure ELF LOAD segments are 16 KB aligned for Android 15+ requirements.
 if(CMAKE_SYSTEM_NAME STREQUAL "Android")
-  target_link_options(
-    margeloanalyticsnative
-    PRIVATE
-    "-Wl,-z,max-page-size=16384"
-    "-Wl,-z,common-page-size=16384"
-  )
+  foreach(target margeloanalyticsnative callstackthreadbenchmark)
+    target_link_options(
+      ${target} PRIVATE
+      "-Wl,-z,max-page-size=16384"
+      "-Wl,-z,common-page-size=16384"
+    )
+  endforeach()
 endif()
 
 target_include_directories(
@@ -31,6 +34,7 @@ target_include_directories(
 )
 
 find_library(LOG_LIB log)
+find_package(fbjni REQUIRED CONFIG)
 
 find_package(performance-analytics-core-cpp REQUIRED CONFIG)
 
@@ -40,3 +44,5 @@ target_link_libraries(
   ${LOG_LIB}
   android
 )
+
+target_link_libraries(callstackthreadbenchmark PRIVATE fbjni::fbjni)

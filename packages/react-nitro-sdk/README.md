@@ -41,6 +41,30 @@ and `fetch` to `UIBackgroundModes`.
 ## Android
 
 Add the SDK's GitHub Packages Maven repository to the app's dependency
-repositories. The adapter brings in `com.callstack:performance-analytics-android:0.1.0`
+repositories. The adapter brings in `com.callstack:performance-analytics-android:0.2.0`
 and its C++ dependency. The SDK's manifest provider installs process lifecycle
 tracking. See the [Gradle setup](https://github.com/callstackincubator/performance-analytics#android-with-gradle).
+
+### Android thread benchmarks
+
+Construct a window on the Hermes thread immediately before the work. End it
+on the same thread and pass the returned object to your CI harness.
+
+```ts
+import { ThreadBenchmark } from '@callstack/performance-analytics-react-nitro';
+
+const window = new ThreadBenchmark('read-items');
+try {
+  readItems();
+} finally {
+  const result = window.end();
+  reportToCI(result);
+}
+```
+
+The constructor and `end()` are synchronous. A window spanning an `await`
+also counts other work that runs on that thread before it resumes. JavaScript
+represents counts and nanoseconds exactly up to `Number.MAX_SAFE_INTEGER`.
+
+[Android measurement fields and scope](../../README.md#android-thread-benchmarks) ·
+[Runnable Release harness](../../apps/example-react-nitro/benchmarks/README.md)

@@ -1,3 +1,3 @@
 dependencies {
-  implementation "com.callstack:performance-analytics-android:0.1.0"
+  implementation "com.callstack:performance-analytics-android:0.2.0"
 }

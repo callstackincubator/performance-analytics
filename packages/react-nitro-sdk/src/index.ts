@@ -46,3 +46,5 @@ export const PerformanceAnalytics = {
     native.flushNow();
   },
 };
+
+export { ThreadBenchmark, type ThreadBenchmarkResult } from './ThreadBenchmark.nitro';
