@@ -1,6 +1,6 @@
 {
   "name": "@callstack/performance-analytics-core-cpp",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Shared C++ core components for Callstack Performance Analytics SDK packages",
   "scripts": {
