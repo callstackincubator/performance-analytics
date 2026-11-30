@@ -10,8 +10,7 @@ Code lives in `packages/perfkit-cli/src/core/metrics/`, unless a path says other
 flowchart LR
   perf[perf.ts measure loop] --> session[MetricsSession<br/>session.ts]
   session --> reduce[reduce.ts<br/>one value per window]
-  session --> acpu[Android CPU/RAM<br/>mobile-dev-cpu over adb]
-  session --> icpu[iOS CPU/RAM<br/>perfkit lab sink]
+  session --> icpu[Android + iOS CPU/RAM<br/>perfkit lab sink]
   session --> afps[Android FPS<br/>mobile-dev-fps / Perfetto]
   session --> ijank[iOS jank / hitch<br/>perfkit lab sink, app.frames events]
   session --> quiet[Frame-quiet wait<br/>dumpsys gfxinfo, Android]
@@ -79,24 +78,14 @@ flowchart LR
 
 Aggregation (`src/metrics.ts`): p50/p95 are **nearest-rank** over the valid measured iterations, ignoring nulls, rounded to 1 decimal place. With 5 measured iterations, p95 is the max. A budget on a metric that has no values is `skipped` with a warning, never failed.
 
-### Android CPU and memory: `cpu/android.ts`, the `mobile-dev-cpu` helper
+### Android CPU and memory: the perfkit-sdk lab sink
 
-```mermaid
-flowchart LR
-  host[perfkit-cli] -->|adb push, once per binary hash| bin[/data/local/tmp/mobile-dev-cpu-sha/]
-  host -->|adb shell -T helper PID 100| helper[helper on the device]
-  helper -->|every 100 ms: /proc/PID/stat, statm, task/*/stat| proc[(kernel /proc)]
-  helper -->|one JSON line per sample on stdout| host
-```
+Same path as iOS (`lab/ingest.ts`, `lab/sink.ts`, the window logic in `session.ts`); nothing is pushed to the device. The app (built by `perfkit-cli build android`, which sets the `PERFKIT_LAB` BuildConfig flag) samples itself every 100 ms and the sink is reached over `adb reverse tcp:38917 tcp:<sink port>`, which perfkit-cli adds before the launch and removes at the end of the test.
 
-- The helper (C, adapted from Flashlight's collector) samples every 100 ms. For each sample it reads:
-  - `/proc/<pid>/stat` for the process ticks and start time;
-  - `/proc/<pid>/statm`;
-  - `/proc/<pid>/task/*/stat` for each thread.
-- **CPU:** cumulative `utime + stime` ticks converted to µs (`AndroidCpuSampler.cumulativeCpuUs`). The helper's monotonic clock provides the wall time.
-- **Memory:** **anonymous RSS** = `statm` resident − shared (heap, native allocations, bitmaps). It leaves out file-backed pages (mapped code, fonts, libraries) that the OS reclaims at will, so it reads lower than the RSS that other tools show.
-- The binary is checked against the SHA-256 in `native/android-cpu/release.json` before it is pushed. It is pushed atomically (temp file, `chmod 700`, `mv`), so concurrent runs can share it.
-- If the process start time changes (the app restarted), the helper exits. The session then re-resolves the pid and starts a new epoch.
+- **CPU:** `/proc/self/stat` `utime + stime` ticks per sample (`cpuTicks`), converted with the batch's `clkTck` to ms by the ingest.
+- **Memory:** `RssAnon + VmSwap` from `/proc/self/status`, peak in the window. It leaves out file-backed pages; it adds the swapped-out part of the anonymous memory, which the former anonymous-RSS-only value hid.
+- **Observer cost:** the two `/proc` reads take about 1.5 ms per sample and the whole sampler about 2.8 pp of one core at 100 ms (README, "Android lab sampler").
+- An app restart restarts `seq`, which begins a new epoch.
 
 ### iOS CPU and memory: perfkit-sdk lab mode, `lab/`
 
@@ -132,22 +121,19 @@ The SDK (iOS 18+, `UIUpdateLink` commit deadlines, `PresentationHitchEstimator`)
 
 | Platform | Call | Purpose |
 |---|---|---|
-| Android | `adb shell pidof <appId>` (up to 20 tries, 500 ms apart) | Resolve the pid |
-| Android | `adb shell getprop ro.product.cpu.abi` | Pick the helper binary |
-| Android | `adb push` + `adb shell "chmod 700 … && mv …"` | Deploy `mobile-dev-cpu` (and `mobile-dev-fps` on a device) |
-| Android | `adb shell -T 'MOBILE_DEV_TELEMETRY=off exec <helper> <pid> 100'` | Long-lived CPU/RAM stream |
+| Android | `adb reverse tcp:38917 tcp:<port>` | Lets the app's lab sampler reach the sink; removed in teardown |
+| Android device | `adb getprop ro.product.cpu.abi`, `adb push` + `adb shell "chmod 700 … && mv …"` | Deploy `mobile-dev-fps` (device only) |
 | Android device | `getprop ro.build.version.sdk`, `perfetto --query` | Check Android 12+ and that the FrameTimeline source exists |
 | Android device | `adb shell -T <fps helper>` | Long-lived Perfetto stream (a device-wide trace) |
 | iOS simulator | `xcrun simctl spawn <id> launchctl list` | Resolve the pid |
 | iPhone | `xcrun devicectl device info apps` + `… processes` | Resolve the pid |
-| All | Teardown: `stop\n` to the Android helper, close the lab sink | Stop the collectors |
+| All | Teardown: close the lab sink, remove the `adb reverse` | Stop the collectors |
 
 ### Continuously, for the whole test
 
 | Platform | Who does the work | Load on the app |
 |---|---|---|
-| Android | The helper reads `/proc` every 100 ms, including one file per app thread | None in the app process. The helper runs as its own process and uses device CPU outside the app's counters. |
-| iOS | The app samples itself every 100 ms (the SDK's lab mode) and buffers; uploads happen between windows | A small in-process sampler (a timer and a few kernel calls per sample); no network I/O inside a window |
+| Android, iOS | The app samples itself every 100 ms (the SDK's lab mode) and buffers; uploads happen between windows | A small in-process sampler (a timer and a few kernel calls per sample); no network I/O inside a window |
 | Android device | Perfetto FrameTimeline trace | Device-wide tracing in SurfaceFlinger, not in the app |
 | iPhone | The iPhone's Instruments counter service (no Instruments app) | Device-side |
 | All | Mock interceptor: answers mocked requests from the in-app bundle, in memory | No network or host traffic for a mocked request |

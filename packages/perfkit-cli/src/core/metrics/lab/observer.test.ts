@@ -37,3 +37,11 @@ test('line says when the cost is not calibrated for the interval', () => {
   assert.match(observerLine({ sampleIntervalMs: 333 }), /lab sampler 333 ms · cost not calibrated/);
   assert.match(observerLine({ sampleIntervalMs: 250, calibratedCpuPp: 0.4, windowEdge: { p50Ms: 90, p95Ms: 200, n: 5 } }), /≤0.4 pp CPU \(calibrated\) · window \+90\/\+200 ms/);
 });
+
+test('Android: the app\'s own per-sample /proc read cost is recorded (rounded) and shown; with the Android calibration, not the iOS one', () => {
+  const o = observerMeta(100, [measure([it(1, 'measured', 1000, 1100)])], { readUs: 842.6 });
+  assert.equal(o.sampleReadUs, 843);
+  assert.equal(o.calibratedCpuPp, 2.8); // the Android table, not iOS's 0.2
+  assert.match(observerLine(o), /843 µs \/proc read per sample/);
+  assert.equal(observerMeta(100, [], undefined).sampleReadUs, undefined);
+});

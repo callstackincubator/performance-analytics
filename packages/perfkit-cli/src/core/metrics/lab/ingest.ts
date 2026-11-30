@@ -2,7 +2,7 @@ import type { CpuSample } from '../types.ts';
 import type { LabWireState } from './state.ts';
 
 /** One entry of `samples` in a `POST /lab/samples` body (perfkit-sdk lab mode, protocol v1 and v2). */
-/** Android adds `cpuTicks` (the raw cumulative counter `cpuMs` is made from; `clkTck` of the batch converts it); `memBytes` is RssAnon + VmSwap there. */
+/** Android adds `cpuTicks` (the raw cumulative counter; the batch's `clkTck` converts it, and wins over `cpuMs`); `memBytes` is RssAnon + VmSwap there. */
 export type LabWireSample = { seq: number; tm: number; cpuMs?: number; cpuTicks?: number; memBytes?: number };
 /**
  * One entry of `events` (protocol v2): something that happened in the app. `tm` is when (device monotonic ms, the clock of the
@@ -111,7 +111,9 @@ export class LabIngest {
       if (s.seq <= this.lastSeq || s.tm < this.lastTm) this.epoch++;
       this.lastSeq = s.seq;
       this.lastTm = s.tm;
-      if (typeof s.cpuMs === 'number' && typeof s.memBytes === 'number') this.raw.push({ tm: s.tm, cpuMs: s.cpuMs, memBytes: s.memBytes, epoch: this.epoch });
+      // Android sends the raw tick counter: convert with the batch's `clkTck` (ms precision is kept); iOS sends `cpuMs`
+      const cpuMs = typeof s.cpuTicks === 'number' && batch.clkTck! > 0 ? (s.cpuTicks * 1000) / batch.clkTck! : s.cpuMs;
+      if (typeof cpuMs === 'number' && typeof s.memBytes === 'number') this.raw.push({ tm: s.tm, cpuMs, memBytes: s.memBytes, epoch: this.epoch });
     }
     // after the samples, so an event of a relaunched app (whose batch also restarts `seq`) lands in the new epoch
     for (const e of batch.events ?? []) {

@@ -21,7 +21,7 @@ export type FpsSample = { at: number; intervalMs: number; fps: number | null; ke
 export type Reduced = {
   /** % of one core (100 = one full core) over the bracketed window, or null. */
   cpu: number | null;
-  /** Peak memory in MB (iOS physical footprint, Android anonymous RSS) over samples inside the window, or null. */
+  /** Peak memory in MB (iOS physical footprint, Android RssAnon + VmSwap) over samples inside the window, or null. */
   memory: number | null;
   /** Mean display FPS of the buckets overlapping the window, or null (simulator/emulator, or no bucket). */
   fps: number | null;

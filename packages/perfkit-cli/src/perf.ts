@@ -35,7 +35,7 @@ import { summarizeThermal, type IterationWindow, type LabWireState } from './cor
 import type { DisplaySpec } from './core/metrics/lab/display.ts';
 import { LAB_DEFAULT_INTERVAL_MS, labIntervalFromEnv, observerMeta } from './core/metrics/lab/observer.ts';
 import { labHostUrl, labSupportProblem, lanAddress } from './core/metrics/lab/support.ts';
-import { ANDROID_LAB_ENV, reverseLabSink } from './android-lab.ts';
+import { reverseLabSink } from './android-lab.ts';
 import { adbSerialForName, adbSerials, readTargetDevice, targetFromConfig } from './target.ts';
 
 /**
@@ -171,12 +171,15 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
       // The session reports no kind for Android; an emulator's adb serial is `emulator-NNNN`, anything else is a phone (FPS only exists there).
       if (target?.platform === 'android' && target.id) target.kind = target.id.startsWith('emulator-') ? 'emulator' : 'device';
       const appId = pinnedAppOf(device) ?? pinnedAppOf(app) ?? configuredBundleId(root, (target?.platform ?? platform) as 'ios' | 'android');
-      // iOS: CPU/RAM stream from the app's perfkit-sdk (lab mode) to a sink started here, before the launch that tells the app its address (Android keeps its /proc collector)
+      // CPU/RAM stream from the app's perfkit-sdk (lab mode) to a sink started here, before the launch. iOS: the launch tells the app the Mac's address.
+      // Android: the sink is reached over `adb reverse` on a fixed device port, so the launch carries nothing.
+      const labPlatform = target?.platform ?? platform;
       let labSink: LabSink | undefined;
       let labHost: string | undefined;
       let labIntervalMs: number | undefined;
       let labScreenAwake = false;
-      if ((target?.platform ?? platform) === 'ios' && !process.env.PERF_COLLECT_ONLY) {
+      let undoReverse: (() => void) | undefined;
+      if (labPlatform === 'ios' && !process.env.PERF_COLLECT_ONLY) {
         const problem = labSupportProblem(root);
         if (problem) throw new Error(`iOS CPU/RAM metrics: ${problem}`);
         const address = target?.kind === 'simulator' ? '127.0.0.1' : lanAddress();
@@ -184,14 +187,12 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
         labIntervalMs = labIntervalFromEnv();
         labSink = new LabSink();
         labHost = labHostUrl(address, await labSink.listen(Number(process.env.PERFKIT_LAB_PORT) || 0));
+      } else if (labPlatform === 'android' && !process.env.PERF_COLLECT_ONLY) {
+        if (!target?.id) throw new Error('Android CPU/RAM metrics: no adb serial for the Android target; pin the device in e2e.config.ts or connect a single device.');
+        labSink = new LabSink();
+        undoReverse = reverseLabSink(target.id, await labSink.listen(Number(process.env.PERFKIT_LAB_PORT) || 0));
       }
-      // Android lab (ticket 4.1, opt-in): a sink behind `adb reverse` that only proves the app's samples arrive. CPU/RAM stay on /proc until 4.2.
-      let androidLab: { sink: LabSink; undo: () => void } | undefined;
-      if (target?.platform === 'android' && process.env[ANDROID_LAB_ENV] === '1' && !process.env.PERF_COLLECT_ONLY) {
-        if (!target.id) throw new Error(`${ANDROID_LAB_ENV}: no adb serial for the Android target`);
-        const sink = new LabSink();
-        androidLab = { sink, undo: reverseLabSink(target.id, await sink.listen(Number(process.env.PERFKIT_LAB_PORT) || 0)) };
-      }
+      const iosLab = labPlatform === 'ios' ? labSink : undefined;
       const launchTarget = () => {
         if (!appId) throw new Error('the app id is unknown: set app.bundleId on the e2e target in e2e.config.ts');
         const serial = target?.id ?? process.env.ANDROID_SERIAL ?? (adbSerials().length === 1 ? adbSerials()[0] : undefined);
@@ -223,8 +224,8 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
       /** Once per run, before the first measured loop: the cooldown wait, then the "before" snapshot and the in-app environment checks (measure-prep.ts). */
       let prep: MeasuringPrep | undefined;
       const prepareMeasuring = async (): Promise<void> => {
-        if (!labSink) return;
-        const sink = labSink;
+        if (!iosLab) return;
+        const sink = iosLab;
         prep ??= new MeasuringPrep({ thermal: () => sink.ingest.latestThermal(), snapshot: (tag) => sink.snapshot(tag), now: () => performance.now(), sleep: (ms) => new Promise<void>((r) => setTimeout(r, ms)), log: (m) => console.warn(m), iosDevice, cfg: envCfg, results: envOutcome?.results });
         await prep.ensure();
       };
@@ -377,6 +378,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
               try {
                 if (!id) throw new Error(`no device id for the ${target.kind}; pin it in e2e.config.ts mobile({ device })`);
                 if (!appId) throw new Error('the app id is unknown: set app.bundleId on the e2e target in e2e.config.ts');
+                if (!labSink) throw new Error(`no lab sink for the ${target.platform} target`);
                 metricsSession = await startMetrics({ target: { platform: target.platform, kind: target.kind, id }, appId, lab: labSink });
               } catch (e) {
                 state.error = errMsg(e);
@@ -390,8 +392,8 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
             try {
               await use({ agent: instrumented, measure, state, app: contractApp });
             } finally {
-              if (labSink && prep?.before) labAfter = await labSink.snapshot('after', 3000);
-              if (deviceMeta && labSink) deviceMeta = withLabState(deviceMeta, prep?.before, labAfter);
+              if (iosLab && prep?.before) labAfter = await iosLab.snapshot('after', 3000);
+              if (deviceMeta && iosLab) deviceMeta = withLabState(deviceMeta, prep?.before, labAfter);
               if (deviceMeta?.state) {
                 const after = await readDeviceEnd(target);
                 if (after) deviceMeta.state.after = after;
@@ -406,12 +408,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
       } finally {
         await metricsSession?.stop().catch(() => {});
         await labSink?.close().catch(() => {});
-        if (androidLab) {
-          androidLab.undo();
-          const n = androidLab.sink.ingest.sampleCount;
-          console.warn(`perfkit android lab: ${n} samples arrived${n ? ` (app's /proc read ~${Math.round(androidLab.sink.ingest.lastReadUs ?? 0)} µs per sample, ${androidLab.sink.ingest.clkTck} ticks/s)` : ': is the app a lab build (perfkit-cli build android) and launched by this run?'}`);
-          await androidLab.sink.close().catch(() => {});
-        }
+        undoReverse?.();
         const mocks: MockRecord[] = resolved.map((m) => ({
           route: m.route,
           kind: m.kind,
@@ -422,8 +419,8 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
           generateMs: m.generateMs,
           items: m.items,
         }));
-        if (deviceMeta && labSink) {
-          const thermal = summarizeThermal(labSink.ingest.events(), windows, labSink.ingest.states());
+        if (deviceMeta && iosLab) {
+          const thermal = summarizeThermal(iosLab.ingest.events(), windows, iosLab.ingest.states());
           if (thermal) deviceMeta.thermal = thermal;
           if (prep?.cooldown) deviceMeta.cooldown = prep.cooldown;
         }
@@ -441,7 +438,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
           fpsAvailable: metricsSession?.fpsAvailable ?? false,
           ...(metricsSession ? { platform: metricsSession.platform } : {}),
           ...(deviceMeta ? { deviceMeta } : {}),
-          ...(labSink ? { labObserver: observerMeta(labIntervalMs ?? LAB_DEFAULT_INTERVAL_MS, measures) } : {}),
+          ...(labSink ? { labObserver: observerMeta(labIntervalMs ?? LAB_DEFAULT_INTERVAL_MS, measures, labPlatform === 'android' ? { readUs: labSink.ingest.lastReadUs } : undefined) } : {}),
           iterations,
           setup: { steps: setupSteps },
           mocks,
