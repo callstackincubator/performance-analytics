@@ -23,15 +23,15 @@ export function labIntervalFromEnv(env: Record<string, string | undefined> = pro
  */
 export const OBSERVER_CPU_PP: Readonly<Record<number, number>> = { 100: 0.2, 250: 0.3 };
 
-/** Android (ticket 4.2, README "Observer cost"): same method on a Samsung SM-S908E (Android 15, Release): idle Home screen, lab build vs non-lab build with the old `/proc` helper, p50, pp of one core. One device, one run each. */
-export const ANDROID_OBSERVER_CPU_PP: Readonly<Record<number, number>> = { 100: 2.8 };
+/** Android (README "Observer cost"): upper bound on a Samsung SM-S908E (Android 15, Release, battery saver on). Idle Home screen, 8 s windows, 3 interleaved runs per variant, p50: the 100 ms sampler vs the same build sampling every 2 s (9.6-10.1 %) was within the method's resolution; the kept-open reads build ran 0.9-1 pp below the reopening one. 1.0 pp is therefore a ceiling, not a measured cost. */
+export const ANDROID_OBSERVER_CPU_PP: Readonly<Record<number, number>> = { 100: 1.0 };
 
 export type LabObserver = {
   /** Interval the in-app sampler ran at. */
   sampleIntervalMs: number;
   /** Calibrated upper bound of that sampler's cost, pp of one core (see `OBSERVER_CPU_PP`); absent for an interval that was not calibrated. */
   calibratedCpuPp?: number;
-  /** Android only: mean cost (µs) of one sample's two `/proc` reads, as the app measured it in this run. */
+  /** Android only: mean cost (µs) of one sample's reads (process CPU time + `/proc/self/status`), as the app measured it in this run. */
   sampleReadUs?: number;
   /** Measured in this run: how much wider than `run` the CPU window got (`windowMs` − the run's own time), over measured iterations. */
   windowEdge?: { p50Ms: number; p95Ms: number; n: number };
@@ -56,7 +56,7 @@ export function observerMeta(sampleIntervalMs: number, measures: MeasureRecord[]
 /** One line for the report headers: `lab sampler 250 ms · ≈0.4 pp CPU · window +180/+320 ms (p50/p95)`. */
 export function observerLine(o: LabObserver): string {
   const parts = [`lab sampler ${o.sampleIntervalMs} ms`];
-  if (o.sampleReadUs !== undefined) parts.push(`${o.sampleReadUs} µs /proc read per sample`);
+  if (o.sampleReadUs !== undefined) parts.push(`${o.sampleReadUs} µs read per sample`);
   parts.push(o.calibratedCpuPp !== undefined ? `≤${o.calibratedCpuPp} pp CPU (calibrated)` : 'cost not calibrated for this interval');
   if (o.windowEdge) parts.push(`window +${o.windowEdge.p50Ms}/+${o.windowEdge.p95Ms} ms (p50/p95, n=${o.windowEdge.n})`);
   return parts.join(' · ');

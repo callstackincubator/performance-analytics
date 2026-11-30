@@ -69,24 +69,42 @@ internal object LabMode {
   fun clampLabInterval(ms: Long): Long = ms.coerceAtLeast(LAB_INTERVAL_FLOOR_MS)
 }
 
-/** `/proc/self` readers for the lab sampler. Pure parsers are separate from the file reads so they can be tested. */
+/**
+ * `/proc/self` readers for the lab sampler. Pure parsers are separate from the file reads so they can be tested.
+ *
+ * Cost (SM-S908E, measured in-app, hot loop): opening and reading `/proc/self/status` each tick 36 µs, re-reading it from a kept-open
+ * descriptor 4 µs; `/proc/self/stat` 90 µs (the kernel sums every thread's times) vs `Process.getElapsedCpuTime()` 1 µs.
+ */
 internal object LabProc {
-  private val buffer = ByteArray(8 * 1024)
+  /** A `/proc` file kept open: `read()` seeks to 0 and re-reads, which the kernel regenerates fresh each time. Single-threaded use. */
+  class Reader(private val path: String) {
+    private val buffer = ByteArray(8 * 1024)
+    private var file: java.io.RandomAccessFile? = null
 
-  /** The file's text, read into a reused buffer (the sampler thread is the only caller). Null when unreadable. */
-  fun read(path: String): String? = try {
-    java.io.FileInputStream(path).use { input ->
+    /** The file's text, or null when unreadable (the descriptor is dropped and reopened on the next call). */
+    fun read(): String? = try {
+      val f = file ?: java.io.RandomAccessFile(path, "r").also { file = it }
+      f.seek(0)
       var n = 0
       while (n < buffer.size) {
-        val r = input.read(buffer, n, buffer.size - n)
+        val r = f.read(buffer, n, buffer.size - n)
         if (r <= 0) break
         n += r
       }
       String(buffer, 0, n, Charsets.US_ASCII)
+    } catch (_: Throwable) {
+      close()
+      null
     }
-  } catch (_: Throwable) {
-    null
+
+    fun close() {
+      try { file?.close() } catch (_: Throwable) {}
+      file = null
+    }
   }
+
+  /** Process CPU time (user + system, all threads, including exited ones) in ms: `clock_gettime(CLOCK_PROCESS_CPUTIME_ID)`, no file read. */
+  fun cpuMs(): Double = android.os.Process.getElapsedCpuTime().toDouble()
 
   /** `<Key>:  123 kB` from `/proc/self/status`, in kB; null when absent. */
   fun statusKb(status: String, key: String): Long? {
@@ -111,16 +129,5 @@ internal object LabProc {
     val anon = statusKb(status, "RssAnon") ?: return null
     val swap = statusKb(status, "VmSwap") ?: 0L
     return (anon + swap) * 1024L
-  }
-
-  /** Cumulative utime + stime + cutime + cstime in clock ticks (the sum `cpuTotalTimeMs` uses); null when malformed. */
-  fun cpuTicks(stat: String): Long? {
-    val close = stat.lastIndexOf(')')
-    if (close < 0 || close + 2 >= stat.length) return null
-    val fields = stat.substring(close + 2).trim().split(' ')
-    // after "pid (comm)": index 11 utime, 12 stime, 13 cutime, 14 cstime
-    var total = 0L
-    for (i in 11..14) total += fields.getOrNull(i)?.toLongOrNull() ?: return null
-    return total
   }
 }

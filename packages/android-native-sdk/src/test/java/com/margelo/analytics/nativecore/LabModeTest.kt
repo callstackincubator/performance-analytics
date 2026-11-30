@@ -47,11 +47,20 @@ class LabModeTest {
   }
 
   @Test
-  fun cpuTicksSumUserSystemAndChildren() {
-    // pid (comm) state ppid pgrp session tty tpgid flags minflt cminflt majflt cmajflt utime stime cutime cstime ...
-    val stat = "123 (my (app)) S 1 1 0 0 -1 4194560 10 0 0 0 700 300 20 10 20 0 42 0 1 2 3"
-    assertEquals(1030L, LabProc.cpuTicks(stat))
-    assertNull(LabProc.cpuTicks(""))
-    assertNull(LabProc.cpuTicks("123 (x) S 1"))
+  fun keptOpenReaderSeesRewrittenContentAndMissingFilesAreNull() {
+    val file = java.io.File.createTempFile("labproc", ".txt")
+    try {
+      file.writeText("RssAnon:\t100 kB\n")
+      val reader = LabProc.Reader(file.path)
+      assertEquals(100L * 1024L, LabProc.memoryBytes(reader.read()!!))
+      file.writeText("RssAnon:\t200 kB\nVmSwap:\t5 kB\n")
+      assertEquals(205L * 1024L, LabProc.memoryBytes(reader.read()!!))
+      reader.close()
+      assertEquals(205L * 1024L, LabProc.memoryBytes(reader.read()!!)) // reopens
+      reader.close()
+    } finally {
+      file.delete()
+    }
+    assertNull(LabProc.Reader("/nonexistent/labproc").read())
   }
 }

@@ -12,8 +12,8 @@ import java.util.concurrent.TimeUnit
  * Lab-mode streamer (mirrors the iOS `LabSink`). Only started by `AnalyticsNativeSdk.setup` when `LabMode.resolve` returned a
  * config. Samples on its own timer, buffers in memory, and speaks the shared `/lab` protocol to the host:
  *
- *   POST <host>/lab/samples  {"v":2,"samples":[{"seq","tm","cpuMs","cpuTicks","memBytes"}],"pings":[{"t0","t1","th"}],
- *                             "clkTck", "readUs", "clock":{...}?, "sendTm", "held", "drain"?}
+ *   POST <host>/lab/samples  {"v":2,"samples":[{"seq","tm","cpuMs","memBytes"}],"pings":[{"t0","t1","th"}],
+ *                             "readUs", "clock":{...}?, "sendTm", "held", "drain"?}
  *   POST <host>/lab/ping     {} -> {"th": <host epoch ms>, "hold"?: <ms>}
  *   GET  <host>/lab/control[?ack=<id>]  long poll, re-armed after every reply ->
  *        {"id","cmd":"open","maxMs"} | {"id","cmd":"close"} | {"id","cmd":"snapshot","tag"} | {"id":0,"cmd":"noop"}
@@ -22,8 +22,8 @@ import java.util.concurrent.TimeUnit
  * never used. Network I/O happens only while no measurement window is open: `open` buffers for at most `maxMs`, `close`
  * flushes, runs a ping burst and posts a batch tagged `drain`.
  *
- * Per sample: `cpuTicks` is the raw cumulative tick counter (`clkTck` per batch converts it), `cpuMs` the same in ms,
- * `memBytes` is RssAnon + VmSwap from `/proc/self/status` (not PSS). `readUs` is the mean cost of one sample's two /proc reads
+ * Per sample: `cpuMs` is the cumulative process CPU time (`Process.getElapsedCpuTime`, ms, no file read), `memBytes` is
+ * RssAnon + VmSwap from `/proc/self/status` (a kept-open descriptor, not PSS). `readUs` is the mean cost of one sample's two reads
  * in the batch (the observer cost). Device state (`snapshot`) and frames are later tickets: a `snapshot` is only acknowledged.
  *
  * Threads: `q` owns all state and sampling; `net` does blocking POSTs (so a slow host never delays a sample); `control` holds the
@@ -49,11 +49,7 @@ internal class LabSink(private val config: LabModeConfig) {
   private var windowApiUsed = false
   private var readNs = 0L
   private var readCount = 0
-  private val clkTck: Long = try {
-    android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK).takeIf { it > 0 } ?: 100L
-  } catch (_: Throwable) {
-    100L
-  }
+  private val statusReader = LabProc.Reader("/proc/self/status")
 
   fun start() {
     q.execute {
@@ -74,15 +70,13 @@ internal class LabSink(private val config: LabModeConfig) {
   private fun tick() {
     val now = nowMs()
     val t = System.nanoTime()
-    val stat = LabProc.read("/proc/self/stat")
-    val ticks = stat?.let { LabProc.cpuTicks(it) }
-    val status = LabProc.read("/proc/self/status")
-    val mem = status?.let { LabProc.memoryBytes(it) }
+    val cpuMs = LabProc.cpuMs()
+    val mem = statusReader.read()?.let { LabProc.memoryBytes(it) }
     readNs += System.nanoTime() - t
     readCount += 1
     seq += 1
     val sample = JSONObject().put("seq", seq).put("tm", now)
-    if (ticks != null) sample.put("cpuTicks", ticks).put("cpuMs", ticks * 1000.0 / clkTck)
+    sample.put("cpuMs", cpuMs)
     if (mem != null) sample.put("memBytes", mem)
     if (samples.size >= MAX_BUFFERED_SAMPLES) samples.subList(0, samples.size - MAX_BUFFERED_SAMPLES + 1).clear()
     samples.add(sample)
@@ -178,7 +172,6 @@ internal class LabSink(private val config: LabModeConfig) {
       .put("v", 2)
       .put("samples", JSONArray(samples))
       .put("pings", JSONArray(pings))
-      .put("clkTck", clkTck)
       .put("sendTm", now)
       .put("held", holdDeadlineMs != null)
     if (readCount > 0) body.put("readUs", readNs / 1000.0 / readCount)

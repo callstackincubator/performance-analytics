@@ -82,9 +82,9 @@ Aggregation (`src/metrics.ts`): p50/p95 are **nearest-rank** over the valid meas
 
 Same path as iOS (`lab/ingest.ts`, `lab/sink.ts`, the window logic in `session.ts`); nothing is pushed to the device. The app (built by `perfkit-cli build android`, which sets the `PERFKIT_LAB` BuildConfig flag) samples itself every 100 ms and the sink is reached over `adb reverse tcp:38917 tcp:<sink port>`, which perfkit-cli adds before the launch and removes at the end of the test.
 
-- **CPU:** `/proc/self/stat` `utime + stime` ticks per sample (`cpuTicks`), converted with the batch's `clkTck` to ms by the ingest.
-- **Memory:** `RssAnon + VmSwap` from `/proc/self/status`, peak in the window. It leaves out file-backed pages; it adds the swapped-out part of the anonymous memory, which the former anonymous-RSS-only value hid.
-- **Observer cost:** the two `/proc` reads take about 1.5 ms per sample and the whole sampler about 2.8 pp of one core at 100 ms (README, "Android lab sampler").
+- **CPU:** `Process.getElapsedCpuTime()` per sample (`cpuMs`: process CPU time, `CLOCK_PROCESS_CPUTIME_ID`, ms, no file read).
+- **Memory:** `RssAnon + VmSwap` from `/proc/self/status` (kept open), peak in the window. It leaves out file-backed pages; it adds the swapped-out part of the anonymous memory, which the former anonymous-RSS-only value hid.
+- **Observer cost:** the two reads take about 0.5-0.7 ms per sample and the sampler is within noise of a 2 s sampler (calibrated ceiling 1 pp of one core at 100 ms; README, "Android lab sampler").
 - An app restart restarts `seq`, which begins a new epoch.
 
 ### iOS CPU and memory: perfkit-sdk lab mode, `lab/`
