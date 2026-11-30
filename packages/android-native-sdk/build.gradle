@@ -34,7 +34,7 @@ def analyticsLoggingEnabled = (project.findProperty("margeloAnalyticsSdkEnableLo
   .toString()
   .toBoolean()
 
-def coreCppVersion = (project.findProperty("margeloAnalyticsCoreCppVersion") ?: "0.1.0").toString()
+def coreCppVersion = (project.findProperty("margeloAnalyticsCoreCppVersion") ?: "0.2.0").toString()
 
 def nativeArchitectures() {
   def value = rootProject.getProperties().get("reactNativeArchitectures")

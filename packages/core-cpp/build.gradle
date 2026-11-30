@@ -30,7 +30,7 @@ apply plugin: "maven-publish"
 apply plugin: "signing"
 
 group = "com.callstack"
-version = (project.findProperty("MARGELO_ANALYTICS_VERSION") ?: "0.1.0").toString()
+version = (project.findProperty("MARGELO_ANALYTICS_VERSION") ?: "0.2.0").toString()
 
 def nativeArchitectures() {
   def value = rootProject.getProperties().get("reactNativeArchitectures")

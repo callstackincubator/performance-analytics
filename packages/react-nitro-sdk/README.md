@@ -45,10 +45,6 @@ repositories. The adapter brings in `com.callstack:performance-analytics-android
 and its C++ dependency. The SDK's manifest provider installs process lifecycle
 tracking. See the [Gradle setup](https://github.com/callstackincubator/performance-analytics#android-with-gradle).
 
-The adapter targets native SDK version `0.2.0`. To build this draft before
-that tag is published, add a local package override named `performance-analytics`
-pointing to this checkout in the example's Xcode workspace.
-
 ## Thread benchmarks on Android and iOS
 
 Construct a window on the Hermes thread immediately before the work. End it
