@@ -4,6 +4,7 @@ import type { DeviceMeta } from './device-meta.ts';
 import { compareWarnings, deviceLine, reportWarnings } from './device-meta.ts';
 import { recordRun, type PreviousRun } from './history.ts';
 import { renderHtml } from './html.ts';
+import { observerLine, type LabObserver } from './core/metrics/lab/observer.ts';
 import { breachOp, budgetOp, checkBudgets, crossRunAggregates, type Aggregate, type BudgetCheck, type Budgets, type Metrics, type MetricKey } from './metrics.ts';
 
 export const REPORT_DIR = 'performance/reports';
@@ -96,6 +97,8 @@ export type PerfReport = {
   platform?: 'android' | 'ios';
   /** Device profile, state before/after the measured runs, and the perf.environment() outcome. Absent in older reports. */
   deviceMeta?: DeviceMeta;
+  /** iOS lab only: the in-app sampler's interval, its calibrated CPU cost and the window widening measured in this run. */
+  labObserver?: LabObserver;
   /** The previous invocation of this test on this target, and what conditions changed since. Absent on a first run. */
   previousRun?: PreviousRun;
   iterations: { warmup: number; measured: number };
@@ -224,6 +227,7 @@ export function renderMarkdown(reports: PerfReport[]): string {
     out.push(`device: ${r.device} · build: ${r.build} · iterations: ${r.iterations.warmup} warmup + ${r.iterations.measured} measured · ${(r.durationMs / 1000).toFixed(1)}s`, `sources: ${(r.metricSources ?? []).join(', ') || 'none'}${r.fpsAvailable === false ? ' · fps: n/a (physical device only)' : ' · fps scope: device-wide'}`, '');
     const dl = deviceLine(r.deviceMeta);
     const warns = [...reportWarnings(r.deviceMeta), ...(r.previousRun?.warnings ?? [])];
+    if (r.labObserver) out.push(`observer: ${observerLine(r.labObserver)}`, '');
     if (dl) out.push(`conditions: ${dl}`, '', ...warns.map((w) => `> **warning:** ${w}`), ...(warns.length ? [''] : []));
     if (r.error) out.push(`error: \`${r.error}\``, '');
     out.push('### Mocks', '', '| route | kind | input | fixture file | hash | status | items |', '|---|---|---|---|---|---|---|');

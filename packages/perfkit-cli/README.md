@@ -398,6 +398,16 @@ perf.display({ initial: 'posts.fcp', full: 'posts.lcp' });
 ## Limitations
 
 - **`initialDisplay`/`fullDisplay` are iOS only** (Android reports `n/a` and skips their budgets) and need the app to report the paint events (below). CPU/memory/FPS have the device and sampling limits at the top of this page. Metrics need the app id (the e2e target's `app.bundleId`) and, on Android, a single adb device or a pinned serial.
+- **iOS lab sampler interval and its cost.** The in-app sampler runs every 100 ms by default; `PERFKIT_LAB_INTERVAL_MS=<ms>` (at least 100) on the `perfkit-cli run` command changes it for that run (passed to the app as a launch argument, no rebuild), and the report's `observer:` line (JSON `labObserver`) records the interval, its calibrated cost and the window widening measured in that run. Measured on an iPhone 17 Pro Max (iOS 26.5, Release, 2 warmup + 10 measured; idle = Home screen, an 8 s `run` with no taps; posts = `posts.perf.ts`, 2 runs):
+
+  | interval | idle CPU p50/p95 (%) | posts CPU p50/p95 (%) | posts memory p50 (MB) | window wider than `run`, posts p50/p95 (ms) |
+  |---|---|---|---|---|
+  | 100 ms | 0.2 / 0.4 | 36.7 / 36.9 | 77.4 | 68 / 173 |
+  | 250 ms | 0.3 / 0.3 | 33.7 / 34.3 | 77.3 | 324 / 366 |
+  | 500 ms | 0.4 / 0.7 * | 33.7 / 36.1 | 77.3 | 564 / 596 |
+  | 1000 ms | 1.3 / 1.5 * | 32.8 / 36.9 | 74.3 | 1064 / 1095 |
+
+  The sampler costs at most 0.2 pp of one core at 100 ms (the whole idle app measures 0.1-0.4 over three runs), under 1 % of the 37 % a posts open takes, so a slower interval buys nothing. It costs accuracy: CPU snaps out to the bracketing samples, so at 1000 ms the window is about a second wider than `run` and the busy `run` is diluted with idle time (posts CPU reads 4 pp lower than at 100 ms). \* Idle windows at 500 and 1000 ms snap out over the harness's own work after `run`, so those two figures are not the sampler's cost and are not in the calibration table. **Default stays 100 ms.** Only 100 and 250 ms have a calibrated cost in the report; other intervals show "cost not calibrated".
 - **Observer cost is included in CPU.** The e2e runner reads the accessibility tree inside `run` (every 100 ms while it waits), and on Android perfkit-cli reads `dumpsys gfxinfo` every 50 ms while it waits for frames to stop. The app does both reads, so they count toward its CPU: about 1 percentage point of CPU and 2–3 MB of peak memory on an Android emulator, and much more per snapshot on an iPhone. See [docs/performance-metrics-arch.md](../../docs/performance-metrics-arch.md).
 - **Bare React Native**: `perfkit-cli build` runs your configured command ([Building](#building)); the Expo default needs `expo`. The env-to-flag recipes are untested on a real bare project.
 - The interceptor covers `fetch` and `XMLHttpRequest` (axios) for URLs under an `origins` entry or a literal origin in a contract. Native-code requests, `react-native-nitro-fetch`, WebSocket and other native modules are not mocked. Mocks ignore the query string and serve one body per route.

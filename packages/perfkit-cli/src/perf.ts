@@ -31,6 +31,7 @@ import { callerFile, scopes, type BudgetLimits, type Iterations, type Route } fr
 import { breachOp, type MetricKey } from './metrics.ts';
 import { LabSink } from './core/metrics/lab/sink.ts';
 import type { DisplaySpec } from './core/metrics/lab/display.ts';
+import { LAB_DEFAULT_INTERVAL_MS, labIntervalFromEnv, observerMeta } from './core/metrics/lab/observer.ts';
 import { labHostUrl, labSupportProblem, lanAddress } from './core/metrics/lab/support.ts';
 import { adbSerialForName, adbSerials, readTargetDevice, targetFromConfig } from './target.ts';
 
@@ -170,11 +171,13 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
       // iOS: CPU/RAM stream from the app's perfkit-sdk (lab mode) to a sink started here, before the launch that tells the app its address (Android keeps its /proc collector)
       let labSink: LabSink | undefined;
       let labHost: string | undefined;
+      let labIntervalMs: number | undefined;
       if ((target?.platform ?? platform) === 'ios' && !process.env.PERF_COLLECT_ONLY) {
         const problem = labSupportProblem(root);
         if (problem) throw new Error(`iOS CPU/RAM metrics: ${problem}`);
         const address = target?.kind === 'simulator' ? '127.0.0.1' : lanAddress();
         if (!address) throw new Error('iOS CPU/RAM metrics: no network address found for this Mac, so the phone cannot reach the lab sink. Connect to Wi-Fi.');
+        labIntervalMs = labIntervalFromEnv();
         labSink = new LabSink();
         labHost = labHostUrl(address, await labSink.listen(Number(process.env.PERFKIT_LAB_PORT) || 0));
       }
@@ -182,7 +185,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
         if (!appId) throw new Error('the app id is unknown: set app.bundleId on the e2e target in e2e.config.ts');
         const serial = target?.id ?? process.env.ANDROID_SERIAL ?? (adbSerials().length === 1 ? adbSerials()[0] : undefined);
         const plat = target?.platform ?? platform;
-        return { platform: plat, appId, serial, permissions: plat === 'android' ? configuredPermissions(root, 'android') : undefined, labHost };
+        return { platform: plat, appId, serial, permissions: plat === 'android' ? configuredPermissions(root, 'android') : undefined, labHost, labIntervalMs };
       };
       /** (Re)launches the app on this test's mock contract; the one place that hides the iOS/Android difference. */
       const launchWithContract = async (id: string) => {
@@ -397,6 +400,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
           fpsAvailable: metricsSession?.fpsAvailable ?? false,
           ...(metricsSession ? { platform: metricsSession.platform } : {}),
           ...(deviceMeta ? { deviceMeta } : {}),
+          ...(labSink ? { labObserver: observerMeta(labIntervalMs ?? LAB_DEFAULT_INTERVAL_MS, measures) } : {}),
           iterations,
           setup: { steps: setupSteps },
           mocks,

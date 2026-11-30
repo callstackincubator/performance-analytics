@@ -174,7 +174,7 @@ Total: about **1 percentage point** of a ~17% window (≈9 ms of CPU in ≈0.95 
 | Value | Where | Meaning |
 |---|---|---|
 | 100 ms | `ANDROID_SAMPLE_INTERVAL_MS`, `cpu/android.ts` | Android CPU/RAM sampling. The helper accepts 10–60000 ms. |
-| 100 ms | `PERFKIT_LAB_INTERVAL_MS` (SDK lab mode, `LabMode.swift`) | iOS CPU/RAM sampling. Floor 100 ms. |
+| 100 ms | `PERFKIT_LAB_INTERVAL_MS` (SDK lab mode, `LabMode.swift`) | iOS CPU/RAM sampling. Floor 100 ms. Overridden per run by `PERFKIT_LAB_INTERVAL_MS` (a launch argument); default chosen from the observer-cost measurements in the README. |
 | 200 / 50 / 3000 ms | `quietMs` / `pollMs` / `maxMs`, `quiet.ts` | Frame-quiet: no new frame for this long / poll gap / give-up cap |
 | 500 ms | `DEFAULT_TRANSITION_MS`, `src/e2e-config.ts` | Wait 2 floor. It matches e2e's `transition` default, and `mobile({ transition })` in `e2e.config.ts` overrides it. |
 | 100 ms | e2e `POLL_INTERVAL_MS` | The e2e runner's snapshot poll while waiting |

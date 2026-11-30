@@ -89,6 +89,13 @@ final class LabModeTests: XCTestCase {
     XCTAssertEqual(low?.sampleIntervalMs, 100)
   }
 
+  func testIntervalFromLaunchArgumentBeatsEnv() {
+    let a = resolve(compiledIn: true, args: ["-PERFKIT_LAB_INTERVAL_MS", "500"], env: [LabMode.hostKey: host, LabMode.intervalKey: "250"])
+    XCTAssertEqual(a?.sampleIntervalMs, 500)
+    XCTAssertEqual(resolve(compiledIn: true, env: [LabMode.hostKey: host, LabMode.intervalKey: "250"])?.sampleIntervalMs, 250)
+    XCTAssertEqual(resolve(compiledIn: true, args: ["-PERFKIT_LAB_INTERVAL_MS", "junk"], env: [LabMode.hostKey: host])?.sampleIntervalMs, 100)
+  }
+
   func testMetricSelection() {
     let cfg = resolve(compiledIn: true, env: [LabMode.hostKey: host], overrides: LabOverrides(sampleIntervalMs: nil, metrics: ["memory", "bogus"]))
     XCTAssertEqual(cfg?.metrics, [.memory])

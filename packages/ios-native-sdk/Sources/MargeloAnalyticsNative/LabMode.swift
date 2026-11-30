@@ -73,7 +73,8 @@ enum LabMode {
       return nil
     }
 
-    var interval = Double(environment[intervalKey] ?? "") ?? defaultLabIntervalMs
+    // launch argument first (the only channel perfkit-cli has on a physical iPhone), then env
+    var interval = Double(argumentValue(intervalKey, in: arguments) ?? environment[intervalKey] ?? "") ?? defaultLabIntervalMs
     if let requested = overrides?.sampleIntervalMs { interval = requested }
     interval = clampLabInterval(interval)
 
@@ -96,8 +97,13 @@ enum LabMode {
     return max(labIntervalFloorMs, ms)
   }
 
+  private static func argumentValue(_ key: String, in arguments: [String]) -> String? {
+    guard let i = arguments.firstIndex(of: "-\(key)"), arguments.indices.contains(i + 1) else { return nil }
+    return arguments[i + 1]
+  }
+
   private static func hostString(arguments: [String], environment: [String: String], infoPlist: [String: Any]) -> String? {
-    if let i = arguments.firstIndex(of: "-\(hostKey)"), arguments.indices.contains(i + 1) { return arguments[i + 1] }
+    if let v = argumentValue(hostKey, in: arguments) { return v }
     if let v = environment[hostKey], !v.isEmpty { return v }
     if let v = infoPlist[plistHostKey] as? String, !v.isEmpty { return v }
     return nil

@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { LAB_INTERVAL_ARG } from './core/metrics/lab/observer.ts';
 import { LAB_HOST_ARG } from './core/metrics/lab/support.ts';
 import { CONTRACT_ARG, contractLink } from './native/contract.ts';
 
@@ -21,6 +22,8 @@ export type LaunchTarget = {
   permissions?: Readonly<Record<string, 'grant' | 'deny' | 'reset'>>;
   /** iOS: `http://<mac-ip>:<port>` of the lab sink; the app (built in lab mode) streams CPU/RAM samples there. */
   labHost?: string;
+  /** iOS lab: sampler interval (ms) to pass the app; absent = the SDK default. */
+  labIntervalMs?: number;
 };
 
 /**
@@ -31,7 +34,7 @@ export type LaunchTarget = {
  */
 export async function launchApp(device: LaunchDevice, target: LaunchTarget, id: string): Promise<void> {
   if (target.platform === 'ios') {
-    await device.openApp(target.appId, { relaunch: true, launchArguments: [`-${CONTRACT_ARG}`, id, ...(target.labHost ? [`-${LAB_HOST_ARG}`, target.labHost] : [])] });
+    await device.openApp(target.appId, { relaunch: true, launchArguments: [`-${CONTRACT_ARG}`, id, ...(target.labHost ? [`-${LAB_HOST_ARG}`, target.labHost] : []), ...(target.labHost && target.labIntervalMs ? [`-${LAB_INTERVAL_ARG}`, String(target.labIntervalMs)] : [])] });
     return;
   }
   if (target.platform === 'android') {

@@ -1,3 +1,4 @@
+import { observerLine } from './core/metrics/lab/observer.ts';
 import { budgetOp, type Aggregate, type BudgetCheck, type MetricKey } from './metrics.ts';
 import { compareWarnings, deviceLine, freqLabel, reportWarnings, valueOf, type DeviceMeta, type DeviceState, type Reading } from './device-meta.ts';
 import { fmt, fpsCell, runsOf, type MeasureRecord, type PerfReport, type PhaseRecord, type StepRecord } from './report.ts';
@@ -118,7 +119,7 @@ function renderCard(r: PerfReport): string {
   return `<section class="card" data-title="${esc(r.title)}" data-status="${r.status}">
 <header><h2>${esc(r.title)}</h2>${badge(passed, r.status.toUpperCase())}</header>
 <p class="meta">device <b>${esc(r.device)}</b> · build ${esc(r.build)} · ${r.iterations.warmup} warmup + ${r.iterations.measured} measured · ${(r.durationMs / 1000).toFixed(1)}s · ${esc(r.startedAt)}${r.metricSources?.length ? ` · real: ${esc(r.metricSources.join(', '))}` : ''}${r.fpsAvailable === false ? ' · fps n/a (Android physical device only)' : ' · fps is device-wide'}${budgetsTotal ? ` · budgets ${budgetsTotal - budgetsFailed}/${budgetsTotal} pass` : ''}</p>
-${renderDevice(r.deviceMeta, r.previousRun?.warnings)}${r.error ? `<p class="err">error: ${esc(r.error)}</p>` : ''}
+${r.labObserver ? `<p class="meta observer">observer: ${esc(observerLine(r.labObserver))}</p>` : ''}${renderDevice(r.deviceMeta, r.previousRun?.warnings)}${r.error ? `<p class="err">error: ${esc(r.error)}</p>` : ''}
 <details class="mocks" open><summary>Mocks (${r.mocks.length})</summary><div class="scroll"><table><thead><tr><th>route</th><th>kind</th><th>input</th><th>fixture</th><th>hash</th><th>status</th><th>items</th></tr></thead><tbody>${mocks}</tbody></table></div></details>
 ${crossBlock}${runsHtml}</section>`;
 }
