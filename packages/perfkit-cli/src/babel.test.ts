@@ -29,6 +29,17 @@ test('babel plugin: an unset value becomes undefined, so the guard is constant f
   assert.equal(run(`x(process.env.PERF_MOCKING)`, { PERF_MOCKING: undefined }), `x(undefined);`);
 });
 
+test('babel plugin: removes an if whose PERF_* guard is constant false, so its require()s are never resolved', () => {
+  const src = `if (process.env.PERF_MOCKING === "1") { require("perfkit-cli/native"); }\nafter();`;
+  assert.equal(run(src, { PERF_MOCKING: undefined }), `after();`);
+});
+
+test('babel plugin: a false guard keeps its else branch; true guards and other ifs are untouched', () => {
+  assert.equal(run(`if (process.env.PERF_MOCKING) { a(); } else { b(); }`, { PERF_MOCKING: undefined }), `{\n  b();\n}`);
+  assert.equal(run(`if (process.env.PERF_MOCKING === "1") { a(); }`, { PERF_MOCKING: '1' }), `if ("1" === "1") {\n  a();\n}`);
+  assert.equal(run(`if (false) { a(); }`, {}), `if (false) {\n  a();\n}`);
+});
+
 test('babel plugin: leaves other variables, assignments and the env object alone', () => {
   const src = `a(process.env.NODE_ENV, process.env.EXPO_PUBLIC_X, process.env);\nprocess.env.PERF_MOCKING = "2";`;
   assert.equal(run(src, { PERF_MOCKING: '1' }), src);
