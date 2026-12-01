@@ -40,6 +40,15 @@ export type PerfConfig = {
    * Perf measures on one device, so keep it at 1; tests with `perf.runs(n)` / `--runs n` refuse more than one.
    */
   workers?: number;
+  /** Defaults of `perfkit-cli compare` (its flags win). */
+  compare?: {
+    /** The commit to compare against: a branch, tag or commit. Default: where HEAD left main. */
+    base?: string;
+    /** App launches per side, interleaved (default 4). */
+    alternations?: number;
+    /** A metric regresses when its p50 is more than this percent worse and the change is significant (default 5). */
+    threshold?: number;
+  };
   mocks?: {
     /**
      * `perfkit-cli build` regenerates fixtures whose hash changed (with a warning) when true (default); when false it fails and
@@ -81,9 +90,17 @@ export function validatePerfConfig(value: unknown, file = 'perf.config.ts'): Per
   const config = value as Record<string, unknown>;
   for (const k of Object.keys(config)) {
     if (k === 'device' || k === 'ios' || k === 'android') bad(`"${k}" moved: the device is the e2e target's mobile({ device }) in e2e.config.ts, and perf builds are always Release`);
-    if (k !== 'build' && k !== 'mocks' && k !== 'workers') bad(`unknown key "${k}" (known: build, mocks, workers)`);
+    if (k !== 'build' && k !== 'mocks' && k !== 'workers' && k !== 'compare') bad(`unknown key "${k}" (known: build, compare, mocks, workers)`);
   }
   if (config.workers !== undefined && !(Number.isInteger(config.workers) && (config.workers as number) >= 1)) bad('workers must be an integer >= 1');
+  if (config.compare !== undefined) {
+    const c = config.compare as Record<string, unknown>;
+    if (typeof c !== 'object' || c === null || Array.isArray(c)) bad('compare must be an object { base?, alternations?, threshold? }');
+    for (const k of Object.keys(c)) if (!['base', 'alternations', 'threshold'].includes(k)) bad(`unknown key "compare.${k}" (known: base, alternations, threshold)`);
+    if (c.base !== undefined && (typeof c.base !== 'string' || !c.base.trim())) bad('compare.base must be a branch, tag or commit');
+    if (c.alternations !== undefined && !(Number.isInteger(c.alternations) && (c.alternations as number) >= 2)) bad('compare.alternations must be an integer >= 2');
+    if (c.threshold !== undefined && !(typeof c.threshold === 'number' && c.threshold > 0)) bad('compare.threshold must be a positive number (percent)');
+  }
   if (config.mocks !== undefined) {
     const m = config.mocks as Record<string, unknown>;
     if (typeof m !== 'object' || m === null || Array.isArray(m)) bad('mocks must be an object { autoGenerate? }');

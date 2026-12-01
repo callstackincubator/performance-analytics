@@ -141,7 +141,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
   const fullTitle = r.title;
 
   if (process.env.PERF_COLLECT_ONLY) {
-    collected.push({ title: fullTitle, mocks: { ...r.mocks }, ...(r.unmocked ? { unmocked: r.unmocked } : {}), file: basename(callerFile()), ...(r.device ? { device: r.device } : {}), ...(r.byPlatform.ios.device || r.byPlatform.android.device ? { devices: { ...(r.byPlatform.ios.device ? { ios: r.byPlatform.ios.device } : {}), ...(r.byPlatform.android.device ? { android: r.byPlatform.android.device } : {}) } } : {}), environment: { ios: r.byPlatform.ios.environment, android: r.byPlatform.android.environment } });
+    collected.push({ title: fullTitle, mocks: { ...r.mocks }, ...(r.runs !== undefined ? { runs: r.runs } : {}), ...(r.unmocked ? { unmocked: r.unmocked } : {}), file: basename(callerFile()), ...(r.device ? { device: r.device } : {}), ...(r.byPlatform.ios.device || r.byPlatform.android.device ? { devices: { ...(r.byPlatform.ios.device ? { ios: r.byPlatform.ios.device } : {}), ...(r.byPlatform.android.device ? { android: r.byPlatform.android.device } : {}) } } : {}), environment: { ios: r.byPlatform.ios.environment, android: r.byPlatform.android.environment } });
     return;
   }
   const iterations = r.iterations ?? { warmup: 1, measured: 5 };

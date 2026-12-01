@@ -297,3 +297,66 @@ export function withoutFiles(argv: string[]): string[] {
   }
   return out;
 }
+
+export type CompareArgs = {
+  platform?: 'ios' | 'android';
+  /** Contract file names or title substrings (as `perfkit-cli build`); none = every contract. */
+  filters: string[];
+  base?: string;
+  alternations?: number;
+  threshold?: number;
+  device?: string;
+  json: boolean;
+  rebuild: boolean;
+  cleanup: boolean;
+};
+
+export const COMPARE_USAGE = `usage: perfkit-cli compare [ios|android] [test filters...] [--base <ref>] [--alternations <n>] [--threshold <pct>] [--device <device>] [--json] [--rebuild] [--cleanup]
+  Builds the base commit (a git worktree) and the working tree (head) with the HEAD's contracts, installs them alternately on one device
+  (base, head, base, head, ...) and prints one line per metric: REGRESSION / improved / same / unclear, with p50 and p95 deltas and a 95% interval.
+  Exit code 0 = no regression, 1 = at least one metric regressed, 2 = could not compare (usage, build, device or run failure).
+  ios|android           the platform to measure (default: the only platform of e2e.config.ts)
+  test filters...       only these contracts (file name or title substring, as perfkit-cli build)
+  --base <ref>          the commit to compare against: any branch, tag or commit (default: where HEAD left main; perf.config.ts compare.base)
+  --alternations <n>    app launches per side, interleaved (default 4, min 2; more = narrower intervals, longer run; compare.alternations)
+  --threshold <pct>     a metric regresses when its p50 is more than this % worse and the change is significant (default 5; compare.threshold)
+  --device <device>     the simulator, emulator or phone (name, UDID, adb serial or AVD name; default: the e2e target's device)
+  --json                print only the JSON summary on stdout (progress goes to stderr); the summary is also saved next to the reports
+  --rebuild             rebuild the base even if a build of the same commit and contracts is cached
+  --cleanup             remove the base worktree and its cached build afterwards`;
+
+/** Parses `perfkit-cli compare` arguments; returns an error message string on bad input. */
+export function parseCompareArgs(argv: string[]): CompareArgs | string {
+  const out: CompareArgs = { filters: [], json: false, rebuild: false, cleanup: false };
+  const value = (flag: string, i: number): { v: string; next: number } | string => {
+    const a = argv[i];
+    if (a.includes('=')) return { v: a.slice(a.indexOf('=') + 1), next: i };
+    const v = argv[i + 1];
+    return v === undefined || v.startsWith('--') ? `${flag} needs a value` : { v, next: i + 1 };
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const flag = a.split('=')[0];
+    if (a === '--json') out.json = true;
+    else if (a === '--rebuild') out.rebuild = true;
+    else if (a === '--cleanup') out.cleanup = true;
+    else if (flag === '--base' || flag === '--device' || flag === '--alternations' || flag === '--threshold') {
+      const r = value(flag, i);
+      if (typeof r === 'string') return r;
+      i = r.next;
+      if (flag === '--base') out.base = r.v;
+      else if (flag === '--device') out.device = r.v;
+      else if (flag === '--alternations') {
+        if (!/^\d+$/.test(r.v) || Number(r.v) < 2) return '--alternations needs an integer >= 2 (launches per side)';
+        out.alternations = Number(r.v);
+      } else {
+        const n = Number(r.v);
+        if (!Number.isFinite(n) || n <= 0) return '--threshold needs a positive number (percent)';
+        out.threshold = n;
+      }
+    } else if (a.startsWith('--')) return `unknown option ${a}`;
+    else if ((a === 'ios' || a === 'android') && !out.platform && !out.filters.length) out.platform = a;
+    else out.filters.push(a);
+  }
+  return out;
+}

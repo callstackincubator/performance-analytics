@@ -10,6 +10,8 @@ import type { UnmockedPolicy } from './native/contract.ts';
 import { breachOp, budgetOp, checkBudgets, crossRunAggregates, type Aggregate, type BudgetCheck, type Budgets, type Metrics, type MetricKey } from './metrics.ts';
 
 export const REPORT_DIR = 'performance/reports';
+/** Where a run's reports go: `PERFKIT_REPORT_DIR` (absolute; `perfkit-cli compare` gives every launch its own) else `<root>/performance/reports`. */
+export const reportDir = (root: string, env: NodeJS.ProcessEnv = process.env): string => env.PERFKIT_REPORT_DIR || join(root, REPORT_DIR);
 
 export type StepRecord = {
   kind: 'act' | 'assert' | 'waitFor' | 'extract';
@@ -227,7 +229,7 @@ export function latestPerTitle(all: PerfReport[]): PerfReport[] {
  * `run`/`planned` (0-based / total) add this run to the file this invocation already started for the test. Returns the merged report.
  */
 export function writeReport(root: string, report: PerfReport, opts: { run?: number; planned?: number; stamp?: string } = {}): PerfReport {
-  const dir = join(root, REPORT_DIR);
+  const dir = reportDir(root);
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `${slug(report.title)}-${opts.stamp ?? stampOf()}.json`);
   let prev: PerfReport | undefined;

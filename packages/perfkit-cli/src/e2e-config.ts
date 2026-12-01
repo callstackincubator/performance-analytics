@@ -135,9 +135,15 @@ export function configuredDevices(text: string): Partial<Record<'ios' | 'android
   return out;
 }
 
-export function readConfiguredDevices(root: string): Partial<Record<'ios' | 'android', string>> {
+/** `PERFKIT_DEVICE_OVERRIDE=<ios|android>:<device>`: the device a run uses instead of the config's (set by `perfkit-cli compare --device`, which also points the e2e config at it). */
+export const DEVICE_OVERRIDE_ENV = 'PERFKIT_DEVICE_OVERRIDE';
+
+export function readConfiguredDevices(root: string, env: NodeJS.ProcessEnv = process.env): Partial<Record<'ios' | 'android', string>> {
   const name = e2eConfigName(root);
-  return name ? configuredDevices(readFileSync(join(root, name), 'utf8')) : {};
+  const devices = name ? configuredDevices(readFileSync(join(root, name), 'utf8')) : {};
+  const m = /^(ios|android):(.+)$/.exec(env[DEVICE_OVERRIDE_ENV]?.trim() ?? '');
+  if (m) devices[m[1] as 'ios' | 'android'] = m[2].trim();
+  return devices;
 }
 
 const lit = (s: string, quote: string) => `${quote}${s.replace(/\\/g, '\\\\').replaceAll(quote, `\\${quote}`)}${quote}`;

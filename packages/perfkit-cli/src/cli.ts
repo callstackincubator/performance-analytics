@@ -23,6 +23,7 @@ const USAGE = `usage: perfkit-cli init [--yes] [--dry-run] [--api-url <url>] [--
                                           # --runs <n>: repeat each test n times (fresh app launch per run), report p50/p95 across runs; overrides perf.runs(n)
        perfkit-cli mocks [files...] [--grep <title>] [--prune]   # generate/reuse fixtures for performance/*.perf.ts
        perfkit-cli build ios|android [--device <device>] [--dry-run]   # Release build with mocking enabled, installed on that device
+       perfkit-cli compare [ios|android] [--base <ref>] [--alternations <n>] [--threshold <pct>] [--device <device>] [--json]   # base vs head on one device, one line per metric, exit 1 on regression (see compare --help)
        perfkit-cli doctor [--platform ios|android] [--device <id|name>] [--json]   # read-only: what perfkit-cli can control; several devices → list, --device for details\n       perfkit-cli env apply|restore --device <serial> [--options <json>]   # internal, Android only\n       perfkit-cli history clear [test filter]   # delete the kept per-test run history\n       perfkit-cli guide   # print the agent skill (SKILL.md) shipped with this version
   files...        only these contracts (e.g. user-list.perf.ts)
   --grep <title>  only contracts whose title contains <title> (case-insensitive)
@@ -171,6 +172,28 @@ if (cmd === 'doctor') {
   reports.forEach((r, i) => labs[i] && (r.lab = labs[i]));
   console.log(args.json ? JSON.stringify({ devices: reports }, null, 2) : reports.map((r) => renderReport(r) + (r.lab ? renderLabChecks(r.lab) : '')).join('\n\n'));
   process.exit(0);
+}
+if (cmd === 'compare') {
+  // base vs head on one device with a regression verdict (compare-run.ts): exit 0 = ok, 1 = regression, 2 = could not compare
+  const { COMPARE_USAGE, parseCompareArgs } = await import('./args.ts');
+  if (rest.includes('--help') || rest.includes('-h')) {
+    console.log(COMPARE_USAGE);
+    process.exit(0);
+  }
+  const args = parseCompareArgs(rest);
+  if (typeof args === 'string') {
+    console.error(`perfkit-cli compare: ${args}\n${COMPARE_USAGE}`);
+    process.exit(2);
+  }
+  const { runCompare } = await import('./compare-run.ts');
+  try {
+    const { summary, text } = await runCompare(args, projectRoot());
+    console.log(args.json ? JSON.stringify(summary, null, 2) : text.join('\n'));
+    process.exit(summary.verdict === 'regression' ? 1 : 0);
+  } catch (e) {
+    console.error(`perfkit-cli compare: ${(e as Error).message}`);
+    process.exit(2);
+  }
 }
 if (cmd === 'history') {
   if (rest[0] !== 'clear') {

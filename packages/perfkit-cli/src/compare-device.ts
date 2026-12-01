@@ -1,0 +1,103 @@
+/**
+ * Moving a built app on and off a device for `perfkit-cli compare`.
+ *
+ * Base and head share a bundle id, so only one can be installed. Instead of rebuilding per alternation (minutes), each build is captured
+ * once, right after `perfkit-cli build` installed it, and every alternation re-installs the captured binary in place (seconds). An in-place
+ * install keeps the app's data container, so nothing but the binary changes between launches; what the contract's
+ * `perf.environment({ install })` does to app data per run stays as configured.
+ */
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
+export type CompareDevice = { platform: 'ios' | 'android'; kind: 'simulator' | 'emulator' | 'device'; id: string; name: string };
+
+/** A built app, saved: an `.app` directory (iOS) or the apk files of one install (Android). */
+export type Artifact = { platform: 'ios' | 'android'; paths: string[] };
+
+type Exec = (cmd: string, args: string[]) => { status: number | null; stdout: string; stderr: string };
+const defaultExec: Exec = (cmd, args) => {
+  const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  return { status: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? (r.error?.message ?? '') };
+};
+
+function must(exec: Exec, cmd: string, args: string[], what: string): string {
+  const r = exec(cmd, args);
+  if (r.status !== 0) throw new Error(`${what} failed: ${cmd} ${args.join(' ')}\n${(r.stderr || r.stdout).trim().slice(0, 600)}`);
+  return r.stdout;
+}
+
+/** The apk paths `adb shell pm path <id>` prints (`package:/data/app/.../base.apk`, one per split). */
+export function parsePmPaths(out: string): string[] {
+  return out.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('package:')).map((l) => l.slice('package:'.length));
+}
+
+/** Where cached builds of a repository live: `~/.perfkit/compare/<id>/artifacts/<key>/`. */
+export const artifactDir = (base: string, key: string): string => join(base, 'artifacts', key);
+
+/** The newest `<name>.app` under Xcode's DerivedData `Release-iphoneos` built since `since` (ms) whose Info.plist says `appId`: where a phone build lands (a phone's app cannot be read back). */
+export function findDeviceApp(appId: string, since: number, exec: Exec = defaultExec, derivedData = join(homedir(), 'Library', 'Developer', 'Xcode', 'DerivedData')): string | undefined {
+  const hits: { path: string; mtime: number }[] = [];
+  let projects: string[] = [];
+  try {
+    projects = readdirSync(derivedData);
+  } catch {}
+  for (const p of projects) {
+    const products = join(derivedData, p, 'Build', 'Products', 'Release-iphoneos');
+    let apps: string[] = [];
+    try {
+      apps = readdirSync(products).filter((f) => f.endsWith('.app'));
+    } catch {}
+    for (const a of apps) {
+      const path = join(products, a);
+      const mtime = statSync(path).mtimeMs;
+      const id = exec('/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleIdentifier', join(path, 'Info.plist')]).stdout.trim();
+      if (mtime >= since && id === appId) hits.push({ path, mtime });
+    }
+  }
+  return hits.sort((a, b) => b.mtime - a.mtime)[0]?.path;
+}
+
+/** Saves what `perfkit-cli build` just installed on the device into `dir`. `since`: when that build started (ms). */
+export function captureInstalled(device: CompareDevice, appId: string, dir: string, since: number, exec: Exec = defaultExec): Artifact {
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  if (device.platform === 'android') {
+    const remote = parsePmPaths(must(exec, 'adb', ['-s', device.id, 'shell', 'pm', 'path', appId], 'reading the installed app'));
+    if (!remote.length) throw new Error(`${appId} is not installed on ${device.name}`);
+    const paths = remote.map((r, i) => {
+      const local = join(dir, `${i}-${r.split('/').pop()}`);
+      must(exec, 'adb', ['-s', device.id, 'pull', r, local], 'pulling the apk');
+      return local;
+    });
+    return { platform: 'android', paths };
+  }
+  const local = join(dir, `${appId}.app`);
+  if (device.kind === 'simulator') {
+    const container = must(exec, 'xcrun', ['simctl', 'get_app_container', device.id, appId, 'app'], 'locating the installed app').trim();
+    cpSync(container, local, { recursive: true, verbatimSymlinks: true });
+  } else {
+    const found = findDeviceApp(appId, since - 2000, exec);
+    if (!found) throw new Error(`could not find the ${appId} build for ${device.name} in Xcode's DerivedData (Release-iphoneos)`);
+    cpSync(found, local, { recursive: true, verbatimSymlinks: true });
+  }
+  return { platform: 'ios', paths: [local] };
+}
+
+export const artifactExists = (a: Artifact): boolean => a.paths.length > 0 && a.paths.every((p) => existsSync(p));
+
+/** Installs a captured build over the installed one (data container kept) and makes sure the app is not running. */
+export function installArtifact(device: CompareDevice, appId: string, art: Artifact, exec: Exec = defaultExec): void {
+  if (device.platform === 'android') {
+    exec('adb', ['-s', device.id, 'shell', 'am', 'force-stop', appId]);
+    must(exec, 'adb', ['-s', device.id, 'install-multiple', '-r', '-d', ...art.paths], 'installing the apk');
+    return;
+  }
+  if (device.kind === 'simulator') {
+    exec('xcrun', ['simctl', 'terminate', device.id, appId]);
+    must(exec, 'xcrun', ['simctl', 'install', device.id, art.paths[0]], 'installing the app');
+  } else {
+    must(exec, 'xcrun', ['devicectl', 'device', 'install', 'app', '--device', device.id, art.paths[0]], 'installing the app');
+  }
+}

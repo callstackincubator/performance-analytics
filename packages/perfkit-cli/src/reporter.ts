@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Reporter } from 'e2e';
 import { setDefaultEnvironment, type EnvironmentConfig } from './environment.ts';
-import { REPORT_DIR, latestPerTitle, type PerfReport } from './report.ts';
+import { latestPerTitle, reportDir, type PerfReport } from './report.ts';
 import { renderCliSummary, renderCompareWarnings, supportsColor } from './summary.ts';
 
 /**
@@ -19,7 +19,7 @@ export function perfReporter(opts: { environment?: EnvironmentConfig } = {}): Re
   return {
     name: 'perf',
     async onRunFinished(run) {
-      const dir = join(run.projectRoot, REPORT_DIR);
+      const dir = reportDir(run.projectRoot);
       let reports: PerfReport[] = [];
       try {
         reports = latestPerTitle(

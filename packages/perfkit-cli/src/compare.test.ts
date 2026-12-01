@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { addLaunch, classify, compareSides, conditionWarnings, MIN_ABS_DELTA, renderLines, renderSummaryLine, runsNotes, summarize, type SideSamples, type StatRow } from './compare.ts';
+import { schedule } from './compare-run.ts';
+import { parseCompareArgs } from './args.ts';
+import { validatePerfConfig } from './build.ts';
+import { aggregate } from './metrics.ts';
+import { mulberry32 } from './stats.ts';
+import type { IterationRecord, PerfReport } from './report.ts';
+import type { Metrics } from './metrics.ts';
+
+const row = (over: Partial<StatRow>): StatRow => ({ base: 100, head: 110, delta: 10, pct: 10, change: 'worse', ci: { lo: 5, hi: 15 }, ciUnit: 'pct', significant: true, ...over });
+
+test('classify: past the threshold, past the unit floor and significant is a regression', () => {
+  assert.equal(classify('fullDisplay', row({}), 5), 'regression');
+});
+
+test('classify: the same size change with an interval that includes zero is unclear, not a regression', () => {
+  assert.equal(classify('fullDisplay', row({ ci: { lo: -3, hi: 20 }, significant: false }), 5), 'inconclusive');
+});
+
+test('classify: under the percent threshold, or under the unit floor, is same', () => {
+  assert.equal(classify('fullDisplay', row({ pct: 3, delta: 3 }), 5), 'same');
+  assert.equal(classify('fullDisplay', row({ base: 4, head: 6, delta: 2, pct: 50 }), 5), 'same'); // 2 ms < 10 ms floor
+  assert.equal(classify('cpu', row({ base: 2, head: 2.8, delta: 0.8, pct: 40 }), 5), 'same'); // 0.8 pp < 1 pp floor
+  assert.ok(MIN_ABS_DELTA.cpu === 1);
+});
+
+test('classify: a significant improvement is reported but is not a regression', () => {
+  assert.equal(classify('fullDisplay', row({ head: 80, delta: -20, pct: -20, change: 'better', ci: { lo: -25, hi: -15 } }), 5), 'improvement');
+});
+
+test('classify: the threshold is configurable', () => {
+  assert.equal(classify('fullDisplay', row({ pct: 10, delta: 10 }), 15), 'same');
+  assert.equal(classify('fullDisplay', row({ pct: 10, delta: 10 }), 2), 'regression');
+});
+
+test('classify: missing numbers are n/a', () => {
+  assert.equal(classify('fullDisplay', row({ delta: null, change: null, head: null }), 5), 'n/a');
+});
+
+const iteration = (n: number, metrics: Partial<Metrics>, pass = true, phase: 'warmup' | 'measured' = 'measured'): IterationRecord => ({
+  n, phase, run: { pass, ms: 1, steps: [] }, reset: { pass: true, ms: 1, steps: [] }, ready: null,
+  metrics: { initialDisplay: null, fullDisplay: null, cpu: null, memory: null, jank: null, hitch: null, ...metrics },
+});
+const report = (title: string, its: IterationRecord[]): PerfReport => ({
+  title, startedAt: '2026-01-01T00:00:00.000Z', durationMs: 1, status: 'passed', device: 'sim', build: 'release', metricSources: [], iterations: { warmup: 0, measured: its.length },
+  setup: { steps: [] }, mocks: [], measures: [{ name: 'open', iterations: its, aggregate: aggregate([]), budgets: [] }],
+});
+
+test('addLaunch keeps measured, passed iterations per metric as one cluster per launch', () => {
+  const side: SideSamples = [];
+  addLaunch(side, [report('t', [iteration(0, { fullDisplay: 1 }, true, 'warmup'), iteration(1, { fullDisplay: 100, cpu: 10 }), iteration(2, { fullDisplay: 200 }), iteration(3, { fullDisplay: 999 }, false)])]);
+  addLaunch(side, [report('t', [iteration(1, { fullDisplay: 110, cpu: 12 })])]);
+  assert.equal(side.length, 1);
+  assert.deepEqual(side[0].metrics.fullDisplay, [[100, 200], [110]]);
+  assert.deepEqual(side[0].metrics.cpu, [[10], [12]]);
+  assert.equal(side[0].metrics.memory, undefined);
+});
+
+/** A side of `n` launches of 10 iterations of fullDisplay around `center` and cpu around 20. */
+const side = (seed: number, n: number, center: number): SideSamples => {
+  const r = mulberry32(seed);
+  const s: SideSamples = [];
+  for (let l = 0; l < n; l++) {
+    const off = (r() - 0.5) * 6;
+    addLaunch(s, [report('posts', Array.from({ length: 10 }, (_, i) => iteration(i, { fullDisplay: center + off + (r() - 0.5) * 20, cpu: 20 + (r() - 0.5) * 2 })))]);
+  }
+  return s;
+};
+
+test('a deliberately slower head is flagged, an unchanged one is not', () => {
+  const slow = compareSides(side(1, 4, 600), side(2, 4, 700));
+  const fd = slow.measures[0].metrics.find((m) => m.metric === 'fullDisplay')!;
+  assert.equal(fd.verdict, 'regression');
+  assert.equal(summarize(slow.measures).verdict, 'regression');
+  assert.equal(slow.measures[0].metrics.find((m) => m.metric === 'cpu')!.verdict, 'same');
+
+  const same = compareSides(side(3, 4, 600), side(4, 4, 600));
+  assert.equal(summarize(same.measures).verdict, 'ok');
+});
+
+test('measures only one build ran are noted, not compared', () => {
+  const r = compareSides(side(1, 2, 600), []);
+  assert.equal(r.measures.length, 0);
+  assert.match(r.notes[0], /only the base build ran it/);
+});
+
+test('one line per metric names the verdict, test, measure, metric and both percentiles', () => {
+  const r = compareSides(side(1, 4, 600), side(2, 4, 700));
+  const lines = renderLines(r.measures);
+  assert.equal(lines.length, 2);
+  assert.match(lines.find((l) => l.includes('fullDisplay'))!, /^REGRESSION\s+posts › open › fullDisplay: p50 \d+(\.\d)? → \d+(\.\d)? ms \(\+\d+(\.\d)?%, 95% CI .*\); p95 /);
+  const sum = renderSummaryLine({ ...summarize(r.measures), base: { ref: 'main', sha: 'a'.repeat(40) }, head: { ref: 'feat', sha: 'b'.repeat(40), dirty: true }, alternations: 4, platform: 'ios' });
+  assert.match(sum, /1 regression, 0 unclear.*base main@aaaaaaaaa vs head feat@bbbbbbbbb\+uncommitted.*4 launches per side interleaved \(ABAB\)/);
+});
+
+test('schedule interleaves base and head', () => {
+  assert.deepEqual(schedule(3), ['base', 'head', 'base', 'head', 'base', 'head']);
+});
+
+test('conditionWarnings reuses the report comparison: launches on different devices are flagged', () => {
+  const meta = (model: string) => ({ profile: { platform: 'ios' as const, model: { value: model }, os: { value: '27' } } }) as unknown as PerfReport['deviceMeta'];
+  const a = { ...report('t', []), deviceMeta: meta('iPhone A') };
+  const b = { ...report('t', []), deviceMeta: meta('iPhone B') };
+  assert.equal(conditionWarnings([{ label: 'base #1', reports: [a] }, { label: 'head #1', reports: [a] }]).length, 0);
+  assert.match(conditionWarnings([{ label: 'base #1', reports: [a] }, { label: 'head #1', reports: [b] }])[0], /the compared launches differ in device/);
+});
+
+test('compare args', () => {
+  assert.deepEqual(parseCompareArgs(['ios', 'posts', '--base', 'main', '--alternations=6', '--threshold', '7.5', '--json']), {
+    platform: 'ios', filters: ['posts'], base: 'main', alternations: 6, threshold: 7.5, json: true, rebuild: false, cleanup: false,
+  });
+  assert.match(parseCompareArgs(['--alternations', '1']) as string, />= 2/);
+  assert.match(parseCompareArgs(['--threshold', '0']) as string, /positive/);
+  assert.match(parseCompareArgs(['--base']) as string, /needs a value/);
+  assert.match(parseCompareArgs(['--nope']) as string, /unknown option/);
+});
+
+test('perf.config compare section is validated', () => {
+  assert.deepEqual(validatePerfConfig({ compare: { base: 'main', alternations: 5, threshold: 3 } }).compare, { base: 'main', alternations: 5, threshold: 3 });
+  assert.throws(() => validatePerfConfig({ compare: { alternations: 1 } }), /compare.alternations/);
+  assert.throws(() => validatePerfConfig({ compare: { nope: 1 } }), /compare.nope/);
+});
+
+test('runsNotes names every selected test whose perf.runs(n > 1) compare ignores', () => {
+  const notes = runsNotes([{ title: 'posts', runs: 5 }, { title: 'feed', runs: 1 }, { title: 'login' }], 4);
+  assert.deepEqual(notes, ['posts: perf.runs(5) ignored in compare; using --alternations 4 (4 launches per side)']);
+  assert.deepEqual(runsNotes([{ title: 'a' }], 4), []);
+});

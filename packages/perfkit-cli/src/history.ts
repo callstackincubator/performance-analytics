@@ -159,7 +159,7 @@ export type StatDelta = {
 export type MetricDelta = { metric: MetricKey; p50: StatDelta; p95: StatDelta };
 export type MeasureComparison = { name: string; rows: MetricDelta[] };
 
-const statDelta = (metric: MetricKey, cur: number | null, prev: number | null): StatDelta => {
+export const statDelta = (metric: MetricKey, cur: number | null, prev: number | null): StatDelta => {
   if (cur === null || prev === null) return { cur, prev, delta: null, pct: null, verdict: null };
   const delta = round(cur - prev, 2);
   const higher = HIGHER_IS_BETTER.includes(metric);

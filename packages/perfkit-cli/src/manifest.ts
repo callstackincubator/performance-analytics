@@ -23,7 +23,7 @@ export type BuildManifest = {
   filters?: string[];
 };
 
-export type ContractTest = { title: string; mocks: Record<string, MockSpec>; file?: string; device?: string; /** `perf.network({ unmocked })`; absent = `block`. */ unmocked?: UnmockedPolicy };
+export type ContractTest = { title: string; mocks: Record<string, MockSpec>; /** `perf.runs(n)`, when declared. */ runs?: number; file?: string; device?: string; /** `perf.network({ unmocked })`; absent = `block`. */ unmocked?: UnmockedPolicy };
 
 /**
  * Identity of a test's merged mocks: per-route fixture hashes (type source/description/options), order independent. A `passthrough`
