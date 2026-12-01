@@ -171,6 +171,12 @@ export function bundleIdFor(text: string, platform: 'ios' | 'android'): string |
 
 /** Source of the object literal that directly encloses the `mobile({ platform })` call (the e2e target), else undefined. */
 function targetObjectFor(text: string, platform: 'ios' | 'android'): string | undefined {
+  const r = targetRange(text, platform);
+  return r && text.slice(r.start, r.end);
+}
+
+/** Index range [start, end) of the e2e target object enclosing the `mobile({ platform })` call, else undefined. */
+function targetRange(text: string, platform: 'ios' | 'android'): { start: number; end: number } | undefined {
   for (const m of text.matchAll(/\bmobile\s*\(\s*\{/g)) {
     const open = m.index + m[0].length - 1;
     const close = matching(text, open);
@@ -181,10 +187,47 @@ function targetObjectFor(text: string, platform: 'ios' | 'android'): string | un
       if (text[i] !== '{') continue;
       const end = matching(text, i);
       if (end < close) continue;
-      return text.slice(i, end);
+      return { start: i, end };
     }
   }
   return undefined;
+}
+
+/**
+ * Replaces the literal `bundleId` of the `mobile({ platform })` target with `id`, only when it is one of `placeholders` (what
+ * `e2e init` writes: `Settings`, `com.android.settings`). Undefined when there is nothing to replace.
+ */
+export function replaceBundleId(text: string, platform: 'ios' | 'android', placeholders: readonly string[], id: string): string | undefined {
+  const r = targetRange(text, platform);
+  if (!r) return undefined;
+  const body = text.slice(r.start, r.end);
+  const m = /\bbundleId\s*:\s*(["'`])([^"'`$]+)\1/.exec(body);
+  if (!m || !placeholders.includes(m[2])) return undefined;
+  const at = r.start + m.index;
+  return text.slice(0, at) + `bundleId: ${lit(id, m[1])}` + text.slice(at + m[0].length);
+}
+
+/** Appends `targets` (object literal sources) to the config's literal `targets: [ ... ]` array, else undefined. */
+export function addTargets(text: string, targets: readonly string[]): string | undefined {
+  const m = /\btargets\s*:\s*\[/.exec(text);
+  if (!m || !targets.length) return undefined;
+  const open = m.index + m[0].length - 1;
+  const close = matching(text, open);
+  if (close === -1) return undefined;
+  const inner = text.slice(open + 1, close);
+  const head = text.slice(0, close).trimEnd();
+  const empty = head.endsWith('[');
+  const comma = empty || head.endsWith(',') ? '' : ',';
+  if (!inner.includes('\n')) return `${head}${comma}${empty ? '' : ' '}${targets.join(', ')}${text.slice(close)}`;
+  const indent = (/\n([ \t]+)\S/.exec(inner) ?? [])[1] ?? '    ';
+  const closeIndent = (/\n([ \t]*)$/.exec(text.slice(0, close)) ?? [])[1] ?? '';
+  return `${head}${comma}${targets.map((t) => `\n${indent}${t},`).join('')}\n${closeIndent}${text.slice(close)}`;
+}
+
+/** The `{ name, engine: mobile({ platform, device }), app: { bundleId } }` literal init adds for a platform the config has no target for. */
+export function targetLiteral(platform: 'ios' | 'android', device: string | undefined, bundleId: string, quote = "'"): string {
+  const dev = device ? `, device: ${lit(device, quote)}` : '';
+  return `{ name: ${lit(platform, quote)}, engine: mobile({ platform: ${lit(platform, quote)}${dev} }), app: { bundleId: ${lit(bundleId, quote)} } }`;
 }
 
 export type PermissionState = 'grant' | 'deny' | 'reset';

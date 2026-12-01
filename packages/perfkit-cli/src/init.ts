@@ -3,7 +3,8 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSyn
 import { dirname, join, posix, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUILD_ENV, isExpoProject, type Platform } from './build.ts';
-import { e2eConfigName, setDevice } from './e2e-config.ts';
+import { addTargets, e2eConfigName, findMobileCalls, replaceBundleId, setDevice, targetLiteral } from './e2e-config.ts';
+import { projectAppIds } from './app-ids.ts';
 import { targetsOf } from './device-switch.ts';
 
 /**
@@ -80,7 +81,7 @@ export function planInit(root: string, options: InitOptions = {}): InitPlan {
     const d = options.devices?.[p] ?? options.device;
     if (isLiteral(d)) devices[p] = d.trim();
   }
-  actions.push(planConfig(root, devices));
+  actions.push(planConfig(root, devices, platforms, options.platforms ?? []));
   actions.push(planExample(root));
   if (mocking) {
     actions.push(planWiring(root, wiring, options.apiUrl));
@@ -296,7 +297,11 @@ function addProps(text: string, props: string[]): string | undefined {
   return `${head}${comma}${props.map((p) => `\n${indent}${p},`).join('')}\n${closeIndent}${text.slice(obj.close)}`;
 }
 
-function planConfig(root: string, devices: Partial<Record<Platform, string>>): InitAction {
+/** What `e2e init` writes as the app under test before you replace it (its Settings demo). */
+export const E2E_PLACEHOLDER_IDS: Record<Platform, readonly string[]> = { ios: ['Settings', 'com.apple.Preferences'], android: ['com.android.settings'] };
+
+/** `chosen`: the platforms the user picked (prompt or --platforms); only those get a target added when the config has none. */
+function planConfig(root: string, devices: Partial<Record<Platform, string>>, platforms: readonly Platform[] = [], chosen: readonly Platform[] = []): InitAction {
   const name = configPath(root);
   if (!name) return { kind: 'skip', path: 'e2e.config.ts', lines: ['no e2e.config.ts found; set up e2e first (npx e2e init), then re-run perfkit-cli init'] };
   const before = read(join(root, name));
@@ -339,6 +344,30 @@ function planConfig(root: string, devices: Partial<Record<Platform, string>>): I
     lines.push(`+ ${p} target: mobile({ device: ${JSON.stringify(d)} })`);
   }
 
+  // targets: one per chosen platform the config has none for (e2e init writes a single one), with the device and the app's own id
+  const ids = projectAppIds(root);
+  const absent = chosen.filter((p) => !findMobileCalls(text).some((c) => c.platform === p));
+  if (absent.length) {
+    const literals = absent.map((p) => targetLiteral(p, devices[p], ids[p] ?? `<your ${p} app id>`, quote));
+    const next = addTargets(text, literals);
+    if (next === undefined) for (const l of literals) problems.push(`no literal \`targets: [ ... ]\` array; add ${l}`);
+    else {
+      text = next;
+      for (const p of absent) {
+        lines.push(`+ ${p} target${devices[p] ? ` on ${JSON.stringify(devices[p])}` : ''}, app ${ids[p] ?? '(id not found)'}`);
+        if (!ids[p]) problems.push(`set the ${p} target's bundleId: it could not be read from the project`);
+      }
+    }
+  }
+  // app: e2e init's placeholder (its Settings demo) → the app's own bundle id / applicationId
+  for (const p of platforms) {
+    const id = ids[p];
+    const next = id === undefined ? undefined : replaceBundleId(text, p, E2E_PLACEHOLDER_IDS[p], id);
+    if (next === undefined) continue;
+    text = next.replace(/^[ \t]*\/\/ Replace (Settings|com\.android\.settings) with your app's (bundle id|package name)\.\n/m, '');
+    lines.push(`~ ${p} target: bundleId ${id} (was e2e init's placeholder)`);
+  }
+
   if (missing.length) {
     const next = addProps(text, missing.map((m) => m.prop));
     if (next === undefined) for (const m of missing) problems.push(`no \`${m.key}\` key and no \`export default { ... }\` object to add it to; add ${m.prop}`);
@@ -360,7 +389,7 @@ function planConfig(root: string, devices: Partial<Record<Platform, string>>): I
   if (text === before) {
     return { kind: 'skip', path: name, lines: problems.length ? problems : ['already configured'] };
   }
-  const what = [lines.some((l) => /tests/.test(l)) && 'perf tests', lines.some((l) => /perfReporter\(\)|reporters/.test(l)) && 'reporter', ...Object.keys(devices).filter((p) => lines.some((l) => l.startsWith(`+ ${p} target`))).map((p) => `${p} device`)].filter(Boolean);
+  const what = [lines.some((l) => /tests/.test(l)) && 'perf tests', lines.some((l) => /perfReporter\(\)|reporters/.test(l)) && 'reporter', ...platforms.filter((p) => lines.some((l) => l.startsWith(`+ ${p} target:`))).map((p) => `${p} device`), ...platforms.filter((p) => lines.some((l) => l.startsWith(`+ ${p} target`) && !l.startsWith(`+ ${p} target:`))).map((p) => `${p} target`), lines.some((l) => l.startsWith('~ ')) && 'app ids'].filter(Boolean);
   const action: InitAction = { kind: 'modify', path: name, lines, content: text, summary: `added ${what.join(', ')}` };
   for (const p of problems) action.lines.push(`! ${p}`);
   return action;

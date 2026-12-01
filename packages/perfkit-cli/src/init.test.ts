@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { projectAppIds } from './app-ids.ts';
 import { applyInit, EXAMPLE_CONTRACT, installArgv, missingPrerequisites, ownVersion, packageManager, planInit, renderPlan, renderPrerequisites, type InitCommand } from './init.ts';
 
 const dirs: string[] = [];
@@ -237,8 +238,9 @@ test('device goes into the e2e target\'s mobile({ device }), never into the exam
   const plan = planInit(root, { platforms: ['ios', 'android'], device: 'iPhone 17 Pro', devices: { android: 'Pixel 9' } });
   const cfg = plan.actions.find((a) => a.path === 'e2e.config.ts')!;
   assert.match(cfg.content!, /mobile\(\{ platform: "ios", device: "iPhone 17 Pro" \}\)/);
-  assert.doesNotMatch(cfg.content!, /Pixel 9/, 'no android target in this config: nothing to write into');
+  assert.match(cfg.content!, /\{ name: "android", engine: mobile\(\{ platform: "android", device: "Pixel 9" \}\), app: \{ bundleId: "<your android app id>" \} \}/, 'no android target in this config: init adds one');
   assert.ok(cfg.lines.includes('+ ios target: mobile({ device: "iPhone 17 Pro" })'));
+  assert.ok(cfg.lines.some((l) => /set the android target's bundleId/.test(l)), 'an unreadable app id is flagged');
   assert.equal(plan.actions.some((a) => a.path.startsWith('perf.config')), false);
   const example = plan.actions.find((a) => a.path === EXAMPLE_CONTRACT)!.content!;
   assert.doesNotMatch(example, /^\s*(device|build)\s*:/m);
@@ -404,4 +406,60 @@ test('scripts: only the chosen platforms, with the e2e target names', () => {
   assert.equal(scripts['perf:ios'], 'perfkit-cli run --target ios-sim');
   assert.equal(scripts['perf:android'], undefined);
   assert.equal(scripts['perf:build:android'], undefined);
+});
+
+// ---- targets and app ids ----
+
+const PBXPROJ = `\t\tbuildSettings = {
+\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = "org.reactjs.native.example.$(PRODUCT_NAME:rfc1034identifier)";
+\t\t\t\tPRODUCT_NAME = BareRnDemo;
+\t\t\t};
+\t\tbuildSettings = {
+\t\t\t\tBUNDLE_LOADER = "$(TEST_HOST)";
+\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = "org.reactjs.native.example.$(PRODUCT_NAME:rfc1034identifier)Tests";
+\t\t\t};
+`;
+const E2E_INIT_CONFIG = `import type { E2EConfig } from 'e2e';
+import { mobile } from '@e2e-dev/mobile';
+
+export default {
+  // Replace Settings with your app's bundle id.
+  targets: [{ name: 'ios', engine: mobile({ platform: 'ios' }), app: { bundleId: 'Settings' } }],
+  workers: 1,
+} satisfies E2EConfig;
+`;
+const bareApp = (files: Record<string, string> = {}) =>
+  project({
+    'e2e.config.ts': E2E_INIT_CONFIG,
+    'ios/BareRnDemo.xcodeproj/project.pbxproj': PBXPROJ,
+    'android/app/build.gradle': 'android {\n    namespace "com.barerndemo"\n    defaultConfig {\n        applicationId "com.barerndemo"\n    }\n}\n',
+    ...files,
+  });
+
+test('app ids: read from the Xcode app target (test target skipped) and Gradle; Expo app.json without native folders', () => {
+  assert.deepEqual(projectAppIds(bareApp()), { ios: 'org.reactjs.native.example.BareRnDemo', android: 'com.barerndemo' });
+  const expo = project({ 'app.json': JSON.stringify({ expo: { ios: { bundleIdentifier: 'com.acme.app' }, android: { package: 'com.acme.app' } } }) });
+  assert.deepEqual(projectAppIds(expo), { ios: 'com.acme.app', android: 'com.acme.app' });
+  assert.deepEqual(projectAppIds(project()), {});
+});
+
+test("targets: a chosen platform with no target gets one (device + app id); e2e init's placeholder id becomes the app's", () => {
+  const root = bareApp();
+  const plan = planInit(root, { platforms: ['ios', 'android'], devices: { ios: "Hur's iPhone", android: 'SM S908E' } });
+  applyInit(root, plan);
+  const cfg = read(root, 'e2e.config.ts');
+  assert.match(cfg, /\{ name: 'ios', engine: mobile\(\{ platform: 'ios', device: 'Hur\\'s iPhone' \}\), app: \{ bundleId: 'org\.reactjs\.native\.example\.BareRnDemo' \} \}/);
+  assert.match(cfg, /\{ name: 'android', engine: mobile\(\{ platform: 'android', device: 'SM S908E' \}\), app: \{ bundleId: 'com\.barerndemo' \} \}\]/);
+  assert.doesNotMatch(cfg, /Replace Settings/);
+  assert.deepEqual(JSON.parse(read(root, 'package.json')).scripts['perf:android'], 'perfkit-cli run --target android');
+  const again = planInit(root, { platforms: ['ios', 'android'], devices: { ios: "Hur's iPhone", android: 'SM S908E' } });
+  assert.equal(again.actions.find((a) => a.path === 'e2e.config.ts')!.kind, 'skip', 'idempotent');
+});
+
+test('targets: a real bundle id is never replaced; platforms init only detected get no new target', () => {
+  const own = bareApp({ 'e2e.config.ts': E2E_INIT_CONFIG.replace("'Settings'", "'com.mine.app'") });
+  const cfg = planInit(own, { platforms: ['ios'] }).actions.find((a) => a.path === 'e2e.config.ts')!;
+  assert.match(cfg.content!, /bundleId: 'com\.mine\.app'/);
+  const detected = planInit(bareApp()).actions.find((a) => a.path === 'e2e.config.ts')!;
+  assert.doesNotMatch(detected.content!, /platform: 'android'/);
 });
