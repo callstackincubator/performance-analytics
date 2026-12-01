@@ -464,10 +464,12 @@ test('targets: a real bundle id is never replaced; platforms init only detected 
   assert.doesNotMatch(detected.content!, /platform: 'android'/);
 });
 
-test('example contract: runs and cpu/memory/jank budgets active, the mock line commented, nothing else commented out', () => {
+test('example contract: runs, cpu/memory budgets and per-platform jank budgets active, the mock line commented, nothing else commented out', () => {
   const example = planInit(project()).actions.find((a) => a.path === EXAMPLE_CONTRACT)!.content!;
   assert.match(example, /^perf\.runs\(3\);/m);
-  for (const m of ['cpu', 'memory', 'jank']) assert.match(example, new RegExp(`^perf\\.budget\\('${m}'`, 'm'));
+  for (const p of ['ios', 'android']) assert.match(example, new RegExp(`^perf\\.platform\\('${p}', \\(\\) => perf\\.budget\\('jank'`, 'm'));
+  assert.doesNotMatch(example, /^perf\.budget\('jank'/m);
+  for (const m of ['cpu', 'memory']) assert.match(example, new RegExp(`^perf\\.budget\\('${m}'`, 'm'));
   assert.doesNotMatch(example, /fullDisplay|initialDisplay|hitch|perf\.display/);
   assert.deepEqual(example.match(/^\/\/ perf\.\w+/gm), ['// perf.mock']);
 });

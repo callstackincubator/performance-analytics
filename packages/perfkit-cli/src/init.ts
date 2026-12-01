@@ -417,7 +417,9 @@ perf.iterations({ warmup: 1, measured: 5 }); // per run: discarded warmups, then
 perf.runs(3); // fresh app launches; budgets gate the cross-run p50/p95
 perf.budget('cpu', { p50: 30, p95: 50 }); // % of one core (100 = one full core)
 perf.budget('memory', { p50: 250, p95: 300 }); // peak MB
-perf.budget('jank', { p50: 2, p95: 10 }); // % of frames that missed their deadline
+// % of frames that missed their deadline, per platform (perf.platform overrides a shared budget for its runs)
+perf.platform('ios', () => perf.budget('jank', { p50: 2, p95: 10 }));
+perf.platform('android', () => perf.budget('jank', { p50: 5, p95: 15 }));
 
 /**
  * Mock the API responses the screen loads.
