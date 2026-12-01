@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -137,7 +138,20 @@ internal object LabDeviceState {
     return Math.round(best ?: display.refreshRate)
   }
 
-  private fun network(context: Context): String? {
+  /**
+   * ACCESS_NETWORK_STATE is merged only into lab builds (perf.init.gradle), so a build without it must not read the network at all.
+   * [read] runs only with the permission and a SecurityException (revoked or missing) is reported as unavailable (null, left off the wire).
+   */
+  fun networkOrNull(hasPermission: Boolean, read: () -> String?): String? {
+    if (!hasPermission) return null
+    return try { read() } catch (_: SecurityException) { null }
+  }
+
+  private fun network(context: Context): String? = networkOrNull(
+    context.checkSelfPermission(android.Manifest.permission.ACCESS_NETWORK_STATE) == PackageManager.PERMISSION_GRANTED
+  ) { readNetwork(context) }
+
+  private fun readNetwork(context: Context): String? {
     val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return null
     val caps = cm.getNetworkCapabilities(cm.activeNetwork ?: return networkName(false, false, false, false)) ?: return networkName(false, false, false, false)
     return networkName(

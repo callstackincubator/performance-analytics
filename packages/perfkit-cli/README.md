@@ -408,7 +408,7 @@ Ticket 4.4. The app (lab mode) reports the device state on a `snapshot` command 
 | brightness, animator scale (reduce motion) | **in-app** (`Settings`) | read only |
 | free and total memory | **in-app** (`ActivityManager.MemoryInfo`) | replaces `/proc/meminfo`; system-wide here, iOS reports what the app may still allocate |
 | display refresh rate (max fps) | **in-app** (`Display.supportedModes`) | a device constant for the profile |
-| network path | **in-app** (`ConnectivityManager`, needs `ACCESS_NETWORK_STATE`, which the SDK manifest adds) | read only; setting wifi, data and airplane stays adb |
+| network path | **in-app** (`ConnectivityManager`, needs `ACCESS_NETWORK_STATE`, which `perf.init.gradle` adds to lab builds' merged manifest if missing (the SDK manifest no longer declares it; WorkManager's own declaration still merges into every app); without it the network reads as unavailable) | read only; setting wifi, data and airplane stays adb |
 | keep screen on | **adb** (`stay_on_while_plugged_in`) | `FLAG_KEEP_SCREEN_ON` needs the foreground Activity, which the SDK does not hold; adb also restores the old value |
 | wifi, mobile data, airplane, power saver, Do Not Disturb (set) | **adb** | an app cannot change them |
 | skin, battery and AP temperatures | **adb** (`dumpsys thermalservice`) | not exposed to apps (`getThermalHeadroom` is a forecast, not °C, and has no iOS counterpart, so it is not recorded) |

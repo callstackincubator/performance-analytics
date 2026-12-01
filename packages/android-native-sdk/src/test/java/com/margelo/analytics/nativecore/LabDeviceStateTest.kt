@@ -54,6 +54,15 @@ class LabDeviceStateTest {
   }
 
   @Test
+  fun networkIsUnavailableWithoutThePermission() {
+    var read = false
+    assertNull(LabDeviceState.networkOrNull(false) { read = true; "wifi" })
+    assertFalse(read) // never touches ConnectivityManager
+    assertNull(LabDeviceState.networkOrNull(true) { throw SecurityException("no ACCESS_NETWORK_STATE") })
+    assertEquals("wifi", LabDeviceState.networkOrNull(true) { "wifi" })
+  }
+
+  @Test
   fun wireLeavesOutUnknownReadings() {
     val snap = LabDeviceStateSnapshot(
       thermal = null, lowPower = false, batteryLevel = 0.8, batteryState = "charging", brightness = null,

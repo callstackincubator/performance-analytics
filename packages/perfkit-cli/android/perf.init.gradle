@@ -3,7 +3,8 @@
 // so the consumer's android/ project needs no changes and normal builds never see it:
 //   - adds a VIEW/DEFAULT/BROWSABLE `perf` intent filter to the launcher activity (found by parsing the merged manifest)
 //   - lab mode (perfkit-sdk): `buildConfigField boolean PERFKIT_LAB = true` in the app's BuildConfig, which the SDK reads to start
-//     streaming samples to the lab sink over `adb reverse`; and `usesCleartextTraffic` so the app may reach that http://127.0.0.1 sink
+//     streaming samples to the lab sink over `adb reverse`; `usesCleartextTraffic` so the app may reach that http://127.0.0.1 sink;
+//     and `ACCESS_NETWORK_STATE` (lab mode's in-app network read), so it never merges into non-lab builds
 // Applies to every module with com.android.application, release build type (all flavors).
 import javax.xml.parsers.DocumentBuilderFactory
 import javax.xml.transform.TransformerFactory
@@ -56,6 +57,12 @@ abstract class PerfMergedManifestTask extends DefaultTask {
         launcher.appendChild(filter)
         // lab mode sink is plain http on the adb-reverse loopback; release builds block cleartext by default
         app.setAttributeNS(ANDROID, 'android:usesCleartextTraffic', 'true')
+        // skip when another library already merged it (a duplicate is harmless but noisy)
+        if (!children(doc.documentElement, 'uses-permission').any { name(it) == 'android.permission.ACCESS_NETWORK_STATE' }) {
+            def perm = doc.createElement('uses-permission')
+            perm.setAttributeNS(ANDROID, 'android:name', 'android.permission.ACCESS_NETWORK_STATE')
+            doc.documentElement.insertBefore(perm, app)
+        }
         logger.lifecycle("perfkit-cli: perf:// intent filter added to ${name(launcher)}")
         def t = TransformerFactory.newInstance().newTransformer()
         t.transform(new DOMSource(doc), new StreamResult(updatedManifest.get().asFile))
