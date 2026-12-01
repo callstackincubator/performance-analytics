@@ -3,6 +3,8 @@
  * Read-only. This file is pure (platform + probe outputs in, report out); the shell reads live in doctor-probe.ts.
  */
 
+import { CAPABILITIES, type CapId, type EnvAction, type EnvTargetKind } from './environment-capabilities.ts';
+
 export type DeviceKind = 'android' | 'ios-simulator' | 'ios-device';
 
 export type OptionId = 'network' | 'airplane' | 'lowPower' | 'screenAwake' | 'doNotDisturb' | 'otherApps' | 'install' | 'reboot' | 'cooldown' | 'chargeProtection';
@@ -39,45 +41,26 @@ const LABELS: Record<OptionId, string> = {
 };
 export const OPTION_ORDER = Object.keys(LABELS) as OptionId[];
 
-/** Status per option for each platform. Android charge protection is decided by its probe. */
-const MATRIX: Record<DeviceKind, Record<OptionId, { status: Status; note?: string }>> = {
-  android: {
-    network: { status: 'controlled' },
-    airplane: { status: 'controlled' },
-    lowPower: { status: 'controlled' },
-    screenAwake: { status: 'controlled' },
-    doNotDisturb: { status: 'controlled' },
-    otherApps: { status: 'controlled' },
-    install: { status: 'controlled' },
-    reboot: { status: 'controlled' },
-    cooldown: { status: 'in-app', note: "opt-in perf.environment({ cooldown }): waits for the app's thermal status (PowerManager) to read none before each run; skin temperature stays an adb reading" },
-    chargeProtection: { status: 'controlled' },
-  },
-  'ios-simulator': {
-    network: { status: 'not-applicable' },
-    airplane: { status: 'not-applicable' },
-    lowPower: { status: 'not-applicable' },
-    screenAwake: { status: 'not-applicable' },
-    doNotDisturb: { status: 'not-applicable' },
-    otherApps: { status: 'controlled', note: 'simctl terminate' },
-    install: { status: 'controlled', note: 'simctl install / uninstall' },
-    reboot: { status: 'not-applicable' },
-    cooldown: { status: 'not-applicable' },
-    chargeProtection: { status: 'not-applicable' },
-  },
-  'ios-device': {
-    network: { status: 'checked', note: "'online' read from the app's network path; offline and airplane are set by hand" },
-    airplane: { status: 'checklist', note: 'set by hand' },
-    lowPower: { status: 'checked', note: 'read from the app; set by hand' },
-    screenAwake: { status: 'in-app', note: "idle timer disabled by the app when perf.environment({ screen: 'awake' }) is set, read back" },
-    doNotDisturb: { status: 'checklist', note: 'set by hand' },
-    otherApps: { status: 'controlled', note: 'devicectl process terminate' },
-    install: { status: 'controlled', note: 'devicectl install / uninstall' },
-    reboot: { status: 'controlled', note: 'returns locked, needs a passcode' },
-    cooldown: { status: 'in-app', note: "opt-in perf.environment({ cooldown }): waits for the app's thermal state to read nominal before each run" },
-    chargeProtection: { status: 'unavailable', note: 'no devicectl control' },
-  },
+/** Doctor option -> the capability-table rows it shows (environment-capabilities.ts). Options with no `perf.environment` option are listed in EXTRA. */
+const CAP_OF: Partial<Record<OptionId, CapId>> = { network: 'network:online', airplane: 'network:airplane', lowPower: 'lowPower', screenAwake: 'screen', doNotDisturb: 'doNotDisturb:on', otherApps: 'otherApps', install: 'install:clear-data', cooldown: 'cooldown' };
+const KIND_OF: Record<DeviceKind, EnvTargetKind> = { android: 'android-device', 'ios-simulator': 'ios-simulator', 'ios-device': 'ios-device' };
+const STATUS_OF: Record<EnvAction, Status> = { set: 'controlled', check: 'checked', checklist: 'checklist', unsupported: 'not-applicable' };
+
+/** Controls with no `perf.environment` option: not in the capability table, so listed here. */
+const EXTRA: Record<'reboot' | 'chargeProtection', Record<DeviceKind, { status: Status; note?: string }>> = {
+  reboot: { android: { status: 'controlled' }, 'ios-simulator': { status: 'not-applicable' }, 'ios-device': { status: 'controlled', note: 'returns locked, needs a passcode' } },
+  chargeProtection: { android: { status: 'controlled' }, 'ios-simulator': { status: 'not-applicable' }, 'ios-device': { status: 'unavailable', note: 'no devicectl control' } },
 };
+
+/** Status per option for each platform kind: derived from the capability table (`set` via the app shows as `in-app`), so doctor and perf.environment cannot drift. Android charge protection is decided by its probe. */
+export function matrixCell(kind: DeviceKind, option: OptionId): { status: Status; note?: string } {
+  const cap = CAP_OF[option];
+  if (!cap) return EXTRA[option as 'reboot' | 'chargeProtection'][kind];
+  const cell = CAPABILITIES[cap][KIND_OF[kind]];
+  const status: Status = cell.action === 'set' && cell.via === 'app' ? 'in-app' : STATUS_OF[cell.action];
+  const offline = option === 'network' ? ` (offline: ${CAPABILITIES['network:offline'][KIND_OF[kind]].action}, airplane: ${CAPABILITIES['network:airplane'][KIND_OF[kind]].action})` : '';
+  return { status, note: `${cell.how}${offline}` };
+}
 
 // ---------------------------------------------------------------- parsers (pure; throw on unexpected output)
 
@@ -272,7 +255,7 @@ function androidReading(option: OptionId, probes: Probes): Reading {
 }
 
 function buildRow(kind: DeviceKind, option: OptionId, probes: Probes): Row {
-  const base = MATRIX[kind][option];
+  const base = matrixCell(kind, option);
   const row: Row = { option, label: LABELS[option], status: base.status, reading: '', note: base.note };
   if (kind === 'ios-simulator') return { ...row, reading: base.status === 'not-applicable' ? '-' : '-' };
   if (kind === 'ios-device') {

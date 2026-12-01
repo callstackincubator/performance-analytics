@@ -23,6 +23,7 @@ import { collected } from './collect.ts';
 import { getDefaultEnvironment, mergeEnvironment, type EnvironmentConfig, type EnvironmentInput } from './environment.ts';
 import { MeasuringPrep } from './measure-prep.ts';
 import { runInEnvironment, type EnvironmentOutcome } from './environment-run.ts';
+import { targetKindOf } from './environment-capabilities.ts';
 import { environmentRecord, withLabState, type DeviceMeta } from './device-meta.ts';
 import { readDeviceEnd, readDeviceStart } from './device-meta-probe.ts';
 import { enforceDevice } from './device.ts';
@@ -132,7 +133,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
   const fullTitle = r.title;
 
   if (process.env.PERF_COLLECT_ONLY) {
-    collected.push({ title: fullTitle, mocks: { ...r.mocks }, file: basename(callerFile()), ...(r.device ? { device: r.device } : {}) });
+    collected.push({ title: fullTitle, mocks: { ...r.mocks }, file: basename(callerFile()), ...(r.device ? { device: r.device } : {}), environment: { ios: r.byPlatform.ios.environment, android: r.byPlatform.android.environment } });
     return;
   }
   const iterations = r.iterations ?? { warmup: 1, measured: 5 };
@@ -226,7 +227,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
       const prepareMeasuring = async (): Promise<void> => {
         if (!labSink || !statePlatform) return;
         const sink = labSink;
-        prep ??= new MeasuringPrep({ thermal: () => sink.ingest.latestThermal(), snapshot: (tag) => sink.snapshot(tag), now: () => performance.now(), sleep: (ms) => new Promise<void>((r) => setTimeout(r, ms)), log: (m) => console.warn(m), iosDevice, platform: statePlatform, cooldownDevice: iosDevice || statePlatform === 'android', cfg: envCfg, results: envOutcome?.results });
+        prep ??= new MeasuringPrep({ thermal: () => sink.ingest.latestThermal(), snapshot: (tag) => sink.snapshot(tag), now: () => performance.now(), sleep: (ms) => new Promise<void>((r) => setTimeout(r, ms)), log: (m) => console.warn(m), iosDevice, platform: statePlatform, cooldownDevice: iosDevice || statePlatform === 'android', cfg: envCfg, kind: targetKindOf(target), results: envOutcome?.results });
         await prep.ensure();
       };
 
@@ -422,7 +423,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
           if (thermal) deviceMeta.thermal = thermal;
           if (prep?.cooldown) deviceMeta.cooldown = prep.cooldown;
         }
-        if (deviceMeta && envOutcome) deviceMeta.environment = environmentRecord(envOutcome.cfg, envOutcome.enforce, envOutcome.results, envOutcome.note);
+        if (deviceMeta && envOutcome) deviceMeta.environment = environmentRecord(envOutcome.cfg, envOutcome.enforce, envOutcome.plan, envOutcome.results, { target: envOutcome.kind, cooldown: prep?.cooldown, note: envOutcome.note });
         const report: PerfReport = {
           title: fullTitle,
           startedAt: startedAt.toISOString(),

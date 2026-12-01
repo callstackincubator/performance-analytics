@@ -6,26 +6,49 @@
 import { ENV_OPTIONS, type EnvWanted } from './env.ts';
 import type { IosWanted } from './env-ios.ts';
 import type { EnvResult } from './env-run.ts';
+import { outcomeFor, type PlanLine } from './environment-capabilities.ts';
 import { DEFAULT_COOLDOWN_TIMEOUT_MS, type LabWireState } from './core/metrics/lab/state.ts';
 
 export type Enforce = 'auto' | 'warn' | 'fail';
 
-/** What a perf suite declares about the device. Out of scope for now: reboot. iOS applies otherApps and install (devicectl), screen (the app) and cooldown (iOS devices and Android, in the app); lowPower and network 'online' are read back in the app; the rest is a printed checklist. */
+/**
+ * What a perf suite declares about the device: the state it must be in. For each option perfkit-cli does the strongest thing the
+ * target allows: `set` it (then read it back), else `check` it (and apply `enforce`), else print it as a `checklist` step, else report
+ * it `unsupported` (a warning that counts toward `enforce`). Never silent. The `▸` lines below are generated from the capability
+ * table (environment-capabilities.ts; `node scripts/sync-env-docs.ts` rewrites them); `perfkit-cli env plan` prints the same per target.
+ */
 export type EnvironmentConfig = {
+  /** The network the device must be in.
+   * ▸ 'online': set on Android; check on iPhone; unsupported on iOS simulator
+   * ▸ 'offline': set on Android; checklist on iPhone; unsupported on iOS simulator
+   * ▸ 'airplane': set on Android; checklist on iPhone; unsupported on iOS simulator */
   network?: 'online' | 'offline' | 'airplane';
+  /** Battery saver / Low Power Mode off.
+   * ▸ set on Android; check on iPhone; unsupported on iOS simulator */
   lowPower?: 'off';
+  /** Keep the screen awake while measuring.
+   * ▸ set on Android, iPhone; unsupported on iOS simulator */
   screen?: 'awake';
+  /** Do Not Disturb on (`true`) or off (`false`).
+   * ▸ true: set on Android; checklist on iPhone; unsupported on iOS simulator
+   * ▸ false: set on Android; checklist on iPhone; unsupported on iOS simulator */
   doNotDisturb?: boolean;
-  /** iOS devices and Android: before each test's measured loop (every run of `perf.runs`), wait until the thermal state reads nominal, at most `timeoutMs` (default 120000). Never waits between iterations. On timeout it measures anyway with a warning, or fails under `enforce: 'fail'`. */
+  /** Before each test's measured loop (every run of `perf.runs`), wait until the thermal state reads nominal, at most `timeoutMs` (default 120000). Never waits between iterations. On timeout it measures anyway with a warning, or fails under `enforce: 'fail'`. Android needs API 29+.
+   * ▸ set on Android, iPhone; unsupported on iOS simulator */
   cooldown?: { timeoutMs?: number };
+  /** Close other running apps (the app under test stays).
+   * ▸ set on Android, iPhone; unsupported on iOS simulator */
   otherApps?: 'closed';
-  /** Default 'clear-data'. */
+  /** Default 'clear-data' on Android, 'keep' on an iPhone (clear-data there would reset developer-profile trust). Ignored on a simulator unless declared, then unsupported (except 'keep').
+   * ▸ 'keep': set on Android, iPhone, iOS simulator
+   * ▸ 'clear-data': set on Android, iPhone; unsupported on iOS simulator
+   * ▸ 'fresh': set on Android, iPhone; unsupported on iOS simulator */
   install?: 'keep' | 'clear-data' | 'fresh';
   /** APK for `install: 'fresh'`. */
   apk?: string;
   /** Built `.app` for iOS `install` (default: the newest Release-iphoneos build whose bundle id is the app under test). */
   app?: string;
-  /** Default 'auto': 'fail' when the CI env var is set, else 'warn'. */
+  /** Default 'auto': 'fail' when the CI env var is set, else 'warn'. Failed checks, failed sets and unsupported options all count. */
   enforce?: Enforce;
 };
 
@@ -123,16 +146,6 @@ export function toIosWanted(cfg: EnvironmentConfig, appId?: string, app?: string
   return w;
 }
 
-/** Hand-confirmed steps for options neither perfkit-cli nor the app can set or read on iOS. otherApps and install (devicectl), screen, lowPower and network 'online' (in the app) are handled elsewhere, so they are not listed. */
-export function iosChecklist(cfg: EnvironmentConfig): string[] {
-  const out: string[] = [];
-  if (cfg.network === 'offline') out.push('Turn Wi-Fi and cellular data off (Settings > Wi-Fi, Settings > Cellular). Not checkable: the lab stream needs the network, so the phone must stay online while measuring.');
-  if (cfg.network === 'airplane') out.push('Turn Airplane Mode on (Control Center or Settings). Not checkable: the lab stream needs the network, so the phone must stay online while measuring.');
-  if (cfg.doNotDisturb === true) out.push('Enable Do Not Disturb (Control Center > Focus). An app cannot read Focus without a user prompt, so this is not checked.');
-  if (cfg.doNotDisturb === false) out.push('Turn Do Not Disturb off (Control Center > Focus). An app cannot read Focus without a user prompt, so this is not checked.');
-  return out;
-}
-
 /** Milliseconds a cooldown may wait; undefined when none was requested. */
 export const cooldownTimeoutMs = (cfg: EnvironmentConfig | undefined): number | undefined => (cfg?.cooldown ? (cfg.cooldown.timeoutMs ?? DEFAULT_COOLDOWN_TIMEOUT_MS) : undefined);
 
@@ -165,14 +178,19 @@ export function iosInAppResults(cfg: EnvironmentConfig, state: LabWireState | un
 
 export type Assessment = { problems: string[]; applied: string[] };
 
-/** env-run results -> problems (failed, or skipped because it could not be applied) and a one-line-each summary of what held. */
-export function assess(results: EnvResult[]): Assessment {
+/**
+ * env-run results -> problems (failed, or skipped because it could not be applied) and a one-line-each summary of what held.
+ * With the plan, a read-only option says `checked ok` where a changed one says `set`.
+ */
+export function assess(results: EnvResult[], plan?: PlanLine[]): Assessment {
   const problems: string[] = [];
   const applied: string[] = [];
   for (const r of results) {
-    if (r.status === 'failed') problems.push(`${r.option}: did not take: ${r.error ?? 'unknown error'}`);
-    else if (r.status === 'skipped') problems.push(`${r.option}: could not be applied: ${r.error ?? 'unknown reason'}`);
-    else applied.push(`${r.option}: ${r.status === 'already-set' ? 'already set' : 'applied'} (${r.after ?? r.before})`);
+    const action = plan?.find((l) => l.option === r.option)?.action ?? 'set';
+    const outcome = outcomeFor(action, r.status);
+    if (r.status === 'failed') problems.push(`${r.option}: ${action === 'check' ? 'check failed' : 'did not take'}: ${r.error ?? 'unknown error'}`);
+    else if (r.status === 'skipped') problems.push(`${r.option}: could not be ${action === 'check' ? 'checked' : 'applied'}: ${r.error ?? 'unknown reason'}`);
+    else applied.push(`${r.option}: ${outcome} (${r.after ?? r.before})`);
   }
   return { problems, applied };
 }

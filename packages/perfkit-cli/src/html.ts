@@ -1,7 +1,8 @@
 import { observerLine } from './core/metrics/lab/observer.ts';
 import { THERMAL_NAMES } from './core/metrics/lab/state.ts';
 import { budgetOp, type Aggregate, type BudgetCheck, type MetricKey } from './metrics.ts';
-import { compareWarnings, deviceLine, freqLabel, reportWarnings, runDeviceNotes, valueOf, type DeviceMeta, type DeviceState, type Reading } from './device-meta.ts';
+import { compareWarnings, deviceLine, freqLabel, outcomeLabel, reportWarnings, runDeviceNotes, valueOf, type DeviceMeta, type DeviceState, type Reading } from './device-meta.ts';
+import { isProblem } from './environment-capabilities.ts';
 import { fmt, runsOf, type MeasureRecord, type PerfReport, type PhaseRecord, type StepRecord } from './report.ts';
 
 const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -74,7 +75,7 @@ function renderDevice(m: DeviceMeta | undefined, history: string[] = [], notes =
     : `<p class="mut">state not recorded: ${esc(m.stateUnavailable ?? 'unavailable')}</p>`;
   const e = m.environment;
   const env = e
-    ? `<p class="mut">environment requested <code>${esc(JSON.stringify(e.requested))}</code>, enforce <b>${esc(e.enforce)}</b>${e.note ? ` · ${esc(e.note)}` : ''}</p>${e.options.length ? `<table class="small"><thead><tr><th>option</th><th>status</th><th>before</th><th>after</th></tr></thead><tbody>${e.options.map((o) => `<tr><td>${esc(o.option)}</td><td class="${o.status === 'failed' || o.status === 'skipped' ? 'bad' : ''}" title="${esc(o.error ?? '')}">${esc(o.status)}</td><td>${esc(o.before ?? '')}</td><td>${esc(o.after ?? '')}</td></tr>`).join('')}</tbody></table>` : ''}`
+    ? `<p class="mut">environment requested <code>${esc(JSON.stringify(e.requested))}</code>, enforce <b>${esc(e.enforce)}</b>${e.note ? ` · ${esc(e.note)}` : ''}</p>${e.options.length ? `<table class="small"><thead><tr><th>option</th><th>outcome</th><th>detail</th></tr></thead><tbody>${e.options.map((o) => { const name = outcomeLabel(o); const bad = isProblem(name); const detail = o.outcome === 'checklist' || o.outcome === 'unsupported' ? o.how : [o.before, o.after].filter(Boolean).join(' → '); return `<tr><td>${esc(o.option)}${'value' in o ? ` <code>${esc(o.value)}</code>` : ''}</td><td class="${bad ? 'bad' : ''}" title="${esc(o.error ?? '')}">${esc(name)}</td><td>${esc(detail)}${o.error ? ` · ${esc(o.error)}` : ''}</td></tr>`; }).join('')}</tbody></table>` : ''}`
     : '<p class="mut">no perf.environment() declared</p>';
   return `<div class="conditions"><p class="meta">conditions: ${esc(line ?? '')}</p>${warns}${notes ? notesHtml(m) : ''}<details><summary>Device conditions</summary><div class="scroll"><table class="small"><tbody>${profile}</tbody></table>${state}${env}</div></details></div>`;
 }

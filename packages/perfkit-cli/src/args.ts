@@ -171,13 +171,15 @@ export function parseDoctorArgs(argv: string[]): DoctorArgs | string {
   return out;
 }
 
-export const ENV_USAGE = `usage: perfkit-cli env apply --device <serial> [--options <json>] [--out <dir>]\n       perfkit-cli env restore --device <serial> [--out <dir>]\n  internal, Android only. --options: {"network":"offline","lowPower":"off","screen":"awake","doNotDisturb":true,"otherApps":"closed","install":"clear-data","appId":"com.x","apk":"/path.apk"}\n  --out: where the snapshot file (env-snapshot.json) lives (default .perfkit/env/<serial>)`;
+export const ENV_USAGE = `usage: perfkit-cli env plan <file.perf.ts> --platform ios|android [--target device|simulator|emulator]   # print what perf.environment() will do per option on that target: set, check, checklist or unsupported; runs nothing\n       perfkit-cli env apply --device <serial> [--options <json>] [--out <dir>]\n       perfkit-cli env restore --device <serial> [--out <dir>]\n  internal, Android only. --options: {"network":"offline","lowPower":"off","screen":"awake","doNotDisturb":true,"otherApps":"closed","install":"clear-data","appId":"com.x","apk":"/path.apk"}\n  --out: where the snapshot file (env-snapshot.json) lives (default .perfkit/env/<serial>)`;
 export type EnvArgs = { action: 'apply' | 'restore'; device: string; options?: string; out?: string };
+export type EnvPlanArgs = { action: 'plan'; file: string; platform: 'ios' | 'android'; target: 'device' | 'simulator' | 'emulator' };
 
-/** Parses `perfkit-cli env apply|restore` flags; returns an error message string on bad input. */
-export function parseEnvArgs(argv: string[]): EnvArgs | string {
+/** Parses `perfkit-cli env plan|apply|restore` flags; returns an error message string on bad input. */
+export function parseEnvArgs(argv: string[]): EnvArgs | EnvPlanArgs | string {
   const [action, ...rest] = argv;
-  if (action !== 'apply' && action !== 'restore') return 'expected apply or restore';
+  if (action === 'plan') return parseEnvPlanArgs(rest);
+  if (action !== 'apply' && action !== 'restore') return 'expected plan, apply or restore';
   const out: Partial<EnvArgs> = { action };
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
@@ -189,6 +191,32 @@ export function parseEnvArgs(argv: string[]): EnvArgs | string {
   }
   if (!out.device) return '--device <serial> is required';
   return out as EnvArgs;
+}
+
+const PLAN_TARGETS: Record<'ios' | 'android', readonly string[]> = { ios: ['device', 'simulator'], android: ['device', 'emulator'] };
+
+/** `env plan <file> --platform ios|android [--target device|simulator|emulator]`; the target defaults to a physical device. */
+function parseEnvPlanArgs(argv: string[]): EnvPlanArgs | string {
+  let file: string | undefined;
+  let platform: string | undefined;
+  let target: string | undefined;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const flag = a.split('=')[0];
+    if (flag === '--platform' || flag === '--target') {
+      const v = a.includes('=') ? a.slice(flag.length + 1) : argv[++i];
+      if (!v || v.startsWith('--')) return `${flag} needs a value`;
+      if (flag === '--platform') platform = v;
+      else target = v;
+    } else if (a.startsWith('-')) return `unexpected argument ${a}`;
+    else if (file) return `unexpected argument ${a}`;
+    else file = a;
+  }
+  if (!file) return 'plan needs a contract file, e.g. performance/home.perf.ts';
+  if (platform !== 'ios' && platform !== 'android') return '--platform ios|android is required';
+  const t = target ?? 'device';
+  if (!PLAN_TARGETS[platform].includes(t)) return `--target for ${platform} must be ${PLAN_TARGETS[platform].join(' or ')}, got ${t}`;
+  return { action: 'plan', file, platform, target: t as EnvPlanArgs['target'] };
 }
 
 /** `e2e run` flags that narrow the selection; the same ones `e2e list` accepts (`--flag=value` forms stay one word). */

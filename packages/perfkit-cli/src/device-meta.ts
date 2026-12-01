@@ -7,6 +7,7 @@
 import { cpuRange, parseCpu, parseIosDetails, parseSetting, parseThermal, type CpuCluster, type Probes } from './doctor.ts';
 import type { EnvironmentConfig } from './environment.ts';
 import type { EnvResult } from './env-run.ts';
+import { buildOutcomes, legacyOutcome, type EnvTargetKind, type OptionOutcome, type PlanLine } from './environment-capabilities.ts';
 import { cooldownProblem, profileExtras, THERMAL_NAMES, thermalChangeLabel, thermalNameOn, toDeviceState, type CooldownRecord, type LabPlatform, type LabWireState, type ThermalRecord } from './core/metrics/lab/state.ts';
 
 export type Reading<T> = { value: T } | { unavailable: string };
@@ -52,12 +53,18 @@ export type DeviceState = {
   screenAwake?: Reading<'on' | 'off'>;
 };
 
+/** An environment option as recorded before 3.7. */
+export type LegacyOptionOutcome = { option: string; status: EnvResult['status']; before?: string; after?: string; error?: string; outcome?: undefined };
+
 export type EnvironmentRecord = {
   requested: EnvironmentConfig;
   /** `enforce` after resolving 'auto'. */
   enforce: 'warn' | 'fail';
-  options: { option: string; status: EnvResult['status']; before?: string; after?: string; error?: string }[];
-  /** Why no option statuses exist (iOS, no device known). */
+  /** One outcome per declared option (3.7). Entries recorded before 3.7 carry `status` instead of `outcome`: read them with `outcomeLabel`. */
+  options: (OptionOutcome | LegacyOptionOutcome)[];
+  /** The target kind the plan was made for (3.7). */
+  target?: EnvTargetKind;
+  /** Why no option outcomes exist (no device known for the run). */
   note?: string;
 };
 
@@ -176,15 +183,19 @@ export function withLabState(meta: DeviceMeta, before: LabWireState | undefined,
   return { ...rest, profile, state: { before: toDeviceState(before, at, platform, keep?.before), ...(afterState ? { after: afterState } : {}) } };
 }
 
-/** Resolved environment request and the per-option outcome from the apply step. */
-export function environmentRecord(cfg: EnvironmentConfig, enforce: 'warn' | 'fail', results: EnvResult[], note?: string): EnvironmentRecord {
+/** Resolved environment request and one outcome per declared option (set / already set / checked ok / checked failed / checklist / unsupported). */
+export function environmentRecord(cfg: EnvironmentConfig, enforce: 'warn' | 'fail', plan: PlanLine[], results: EnvResult[], opts: { target?: EnvTargetKind; cooldown?: CooldownRecord; note?: string } = {}): EnvironmentRecord {
   return {
     requested: cfg,
     enforce,
-    options: results.map((r) => ({ option: r.option, status: r.status, before: r.before, after: r.after, ...(r.error ? { error: r.error } : {}) })),
-    ...(note ? { note } : {}),
+    options: buildOutcomes(plan, results, opts.cooldown),
+    ...(opts.target ? { target: opts.target } : {}),
+    ...(opts.note ? { note: opts.note } : {}),
   };
 }
+
+/** The outcome name of a recorded option, old entries included. */
+export const outcomeLabel = (o: OptionOutcome | LegacyOptionOutcome): string => o.outcome ?? legacyOutcome(o.status);
 
 // ---------------------------------------------------------------- formatting
 
@@ -243,7 +254,11 @@ export function runDeviceNotes(m: DeviceMeta | undefined): string[] {
   const c = m.cooldown;
   if (c) out.push(`cooldown (timeout ${Math.round(c.timeoutMs / 1000)} s): thermal ${c.startState} when waiting started · waited ${(c.waitedMs / 1000).toFixed(1)} s · ${c.endState} when measuring began · ${COOLDOWN_LABEL[c.outcome] ?? c.outcome}`);
   if (m.thermal) out.push(`thermal: worst ${m.thermal.worst}${m.thermal.changes.length ? `; changes: ${m.thermal.changes.map(thermalChangeLabel).join('; ')}` : '; no change during the run'}`);
-  for (const o of m.environment?.options ?? []) out.push(`environment ${o.option}: ${o.status}${o.before || o.after ? ` (${[o.before, o.after].filter(Boolean).join(' → ')})` : ''}${o.error ? ` — ${o.error}` : ''}`);
+  for (const o of m.environment?.options ?? []) {
+    const value = 'value' in o ? ` ${o.value}` : '';
+    const detail = o.outcome === undefined ? (o.before || o.after ? ` (${[o.before, o.after].filter(Boolean).join(' → ')})` : '') : o.outcome === 'checklist' || o.outcome === 'unsupported' ? ` (${o.how})` : o.before || o.after ? ` (${[o.before, o.after].filter(Boolean).join(' → ')})` : '';
+    out.push(`environment ${o.option}${value}: ${outcomeLabel(o)}${detail}${o.error ? ` — ${o.error}` : ''}`);
+  }
   return out;
 }
 

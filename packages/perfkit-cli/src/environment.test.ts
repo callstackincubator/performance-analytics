@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { assess, cooldownTimeoutMs, failureMessage, getDefaultEnvironment, iosChecklist, iosInAppResults, splitEnvironment, mergeEnvironment, resolveEnforce, setDefaultEnvironment, toIosWanted, toWanted, validateEnvironment } from './environment.ts';
+import { assess, cooldownTimeoutMs, failureMessage, getDefaultEnvironment, iosInAppResults, splitEnvironment, mergeEnvironment, resolveEnforce, setDefaultEnvironment, toIosWanted, toWanted, validateEnvironment } from './environment.ts';
 import { runInEnvironment } from './environment-run.ts';
 import { Scopes } from './scope.ts';
 import type { EnvResult } from './env-run.ts';
@@ -37,16 +37,6 @@ test('toWanted: install defaults to clear-data, enforce is not passed on', () =>
 test('toIosWanted: install defaults to clear-data, only otherApps/appId/app pass', () => {
   assert.deepEqual(toIosWanted({ network: 'offline', otherApps: 'closed' }, 'com.x', '/a.app'), { appId: 'com.x', install: 'clear-data', otherApps: 'closed', app: '/a.app' });
   assert.deepEqual(toIosWanted({ install: 'keep' }, 'com.x'), { appId: 'com.x', install: 'keep' });
-});
-
-test('iosChecklist: only what neither the app nor perfkit-cli can read or set; screen, lowPower, network online, otherApps and install are handled elsewhere', () => {
-  const l = iosChecklist({ network: 'airplane', lowPower: 'off', screen: 'awake', doNotDisturb: true, otherApps: 'closed', install: 'fresh', cooldown: {} });
-  assert.equal(l.length, 2);
-  assert.match(l.join('\n'), /Airplane Mode on/);
-  assert.match(l.join('\n'), /Do Not Disturb/);
-  assert.doesNotMatch(l.join('\n'), /Low Power|Auto-Lock/);
-  assert.deepEqual(iosChecklist({ network: 'online', lowPower: 'off', screen: 'awake' }), []);
-  assert.deepEqual(iosChecklist({}), []);
 });
 
 const res = (over: Partial<EnvResult>): EnvResult => ({ option: 'network', status: 'applied', before: 'a', after: 'b', ...over });
@@ -110,16 +100,17 @@ const iosDeps = (results: EnvResult[], seen: any[] = []) => ({
   resolveIosApp: (async () => '/b/X.app') as any,
 });
 
-test('runInEnvironment: iOS prints the checklist for the rest and applies otherApps/install over devicectl', async () => {
+test('runInEnvironment: iOS prints the plan (checklist steps included) and applies otherApps/install over devicectl', async () => {
   const logs: string[] = [];
   const seen: any[] = [];
   const v = await runInEnvironment({ lowPower: 'off', doNotDisturb: true, otherApps: 'closed', install: 'clear-data' }, iosDevice, '/x', async () => 'ran', { ...iosDeps([res({ option: 'otherApps' })], seen), withEnvironment: (() => assert.fail('no adb on iOS')) as any, log: (m) => logs.push(m), env: {} });
   assert.equal(v, 'ran');
-  assert.doesNotMatch(logs[0], /Low Power/); // read back in the app now, not a hand step
-  assert.match(logs[0], /\[ \] Enable Do Not Disturb/);
-  assert.doesNotMatch(logs[0], /otherApps|install/);
+  assert.match(logs[0], /^perfkit-cli environment plan \(iPhone\):/);
+  assert.match(logs[0], /lowPower\s+off\s+check\s+\(read from the app; turn it off in Settings > Battery/);
+  assert.match(logs[0], /doNotDisturb\s+on\s+checklist\s+\(turn it on \(Control Center > Focus\)/);
+  assert.match(logs[0], /otherApps\s+closed\s+set/);
   assert.deepEqual(seen[0], { udid: 'U', wanted: { appId: 'com.x', install: 'clear-data', otherApps: 'closed', app: '/b/X.app' } });
-  assert.match(logs[1], /otherApps: applied/);
+  assert.match(logs.join('\n'), /otherApps: set/);
 });
 
 test('runInEnvironment: iOS failed/skipped options warn, or stop before fn under fail; checklist alone never fails', async () => {
@@ -134,10 +125,28 @@ test('runInEnvironment: iOS failed/skipped options warn, or stop before fn under
   assert.equal(await runInEnvironment({ lowPower: 'off', install: 'keep', enforce: 'fail' }, iosDevice, '/x', async () => 'ok', { applyIos: (() => assert.fail('nothing to apply')) as any, log: () => {}, env: {} }), 'ok');
 });
 
-test('runInEnvironment: iOS simulators are ignored', async () => {
+test('runInEnvironment: iOS simulators list every option as unsupported: a warning, or a failure under enforce fail', async () => {
   const logs: string[] = [];
-  await runInEnvironment({ otherApps: 'closed', enforce: 'fail' }, { platform: 'ios', kind: 'simulator', id: 'S' }, '/x', async () => 0, { applyIos: (() => assert.fail('no')) as any, log: (m) => logs.push(m), env: {} });
-  assert.match(logs[0], /simulators/);
+  const seen: any[] = [];
+  const sim = { platform: 'ios', kind: 'simulator', id: 'S' };
+  let ran = 0;
+  await runInEnvironment({ otherApps: 'closed', screen: 'awake', enforce: 'warn' }, sim, '/x', async () => ran++, { applyIos: (() => assert.fail('no')) as any, log: (m) => logs.push(m), env: {}, onEnvironment: (o) => seen.push(o) });
+  assert.equal(ran, 1);
+  assert.match(logs.join('\n'), /plan \(iOS simulator\)[\s\S]*otherApps\s+closed\s+unsupported[\s\S]*warning, unsupported options are ignored[\s\S]*screen awake: unsupported on iOS simulator/);
+  assert.deepEqual(seen[0].plan.map((l: any) => l.action), ['unsupported', 'unsupported']);
+  await assert.rejects(runInEnvironment({ otherApps: 'closed', enforce: 'fail' }, sim, '/x', async () => ran++, { log: () => {}, env: {} }), /enforce: 'fail'[\s\S]*otherApps closed: unsupported on iOS simulator/);
+  assert.equal(ran, 1);
+  // CI turns auto into fail
+  await assert.rejects(runInEnvironment({ screen: 'awake' }, sim, '/x', async () => ran++, { log: () => {}, env: { CI: '1' } }), /unsupported/);
+});
+
+test('runInEnvironment: Android cooldown is supported (no warning); an emulator behaves like a device', async () => {
+  for (const kind of ['device', 'emulator']) {
+    const logs: string[] = [];
+    await runInEnvironment({ cooldown: {}, enforce: 'fail' }, { platform: 'android', kind, id: 'S1', appId: 'com.x' }, '/x', async () => 0, { withEnvironment: fakeWith([res({ option: 'install' })]), log: (m) => logs.push(m), env: {} });
+    assert.match(logs[0], new RegExp(`plan \\(Android ${kind}\\)[\\s\\S]*cooldown\\s+≤120s\\s+set`));
+    assert.doesNotMatch(logs.join('\n'), /unsupported/);
+  }
 });
 
 test('runInEnvironment: unknown platform warns and runs', async () => {
@@ -176,7 +185,8 @@ test('runInEnvironment: onEnvironment gets the resolved enforce and results, or 
   assert.deepEqual(seen[0].results, results);
   await runInEnvironment({ screen: 'awake', install: 'keep' }, iosDevice, '/x', async () => 0, { log: () => {}, env: {}, onEnvironment: (o) => seen.push(o) });
   assert.equal(seen[1].enforce, 'warn');
-  assert.match(seen[1].note, /iOS/);
+  assert.equal(seen[1].kind, 'ios-device');
+  assert.deepEqual(seen[1].plan.map((l: any) => [l.option, l.action]), [['screen', 'set'], ['install', 'set']]);
   assert.deepEqual(seen[1].results, []);
   await runInEnvironment({ otherApps: 'closed' }, iosDevice, '/x', async () => 0, { ...iosDeps(results), log: () => {}, env: {}, onEnvironment: (o) => seen.push(o) });
   assert.deepEqual(seen[2].results, results); // iOS results flow to the report like Android's

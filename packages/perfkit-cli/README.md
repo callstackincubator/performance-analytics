@@ -138,7 +138,7 @@ The device and the build are **not** in the contract: the device is the e2e targ
 | `perf.display({ initial?, full? })` | the names of the app's own `performance.measure` (or `performance.mark`) whose **end** is the screen's initial and full display, e.g. `perf.display({ full: 'posts.lcp' })`; inner scopes merge over outer ones per key. `fullDisplay` = time from the start to the end of `full`; `initialDisplay` = the same to `initial`, which defaults to the SDK's `app.fcp` on a cold launch (declare it to get one on navigation iterations). The start is `app.launchStart` on a cold launch, and on an in-app navigation the SDK's React Navigation route-change mark (stamped on the device at the interaction), see [Display metrics](#display-metrics-initialdisplay-fulldisplay). Missing event → `n/a`. `measure(name, { display })` overrides it for one measure. Both platforms |
 | `perf.timeout(ms)` | test timeout, default 20 minutes |
 | `perf.device(name)` | the device this test must run on (name, UDID or adb serial, exact match), overriding `mobile({ device })` in `e2e.config.ts`; see [Device](#device-e2econfigts) |
-| `perf.environment(config)` | device conditions for the tests in this scope (overrides `perfReporter({ environment })` per key; any option can be per platform). Options: `network` (`online` \| `offline` \| `airplane`), `lowPower: 'off'`, `screen: 'awake'`, `doNotDisturb`, `otherApps: 'closed'`, `install`, `apk`, `app`, `cooldown: { timeoutMs? }` (iOS device and Android), `enforce` (`warn` \| `fail`; default `fail` with `CI`). Android applies and restores them over adb. On an iPhone, `otherApps` and `install` go over devicectl; `screen`, `lowPower` and `network: 'online'` are applied or checked **in the app**; see [iOS device state](#ios-device-state-and-in-app-environment) |
+| `perf.environment(config)` | the state the device must be in, for the tests in this scope (overrides `perfReporter({ environment })` per key; any option can be per platform). Options: `network` (`online` \| `offline` \| `airplane`), `lowPower: 'off'`, `screen: 'awake'`, `doNotDisturb`, `otherApps: 'closed'`, `install`, `apk`, `app`, `cooldown: { timeoutMs? }`, `enforce` (`warn` \| `fail`; default `fail` with `CI`). For each option and target perfkit-cli does the strongest thing available (set, check, checklist or unsupported, never silent): see [what perf.environment does per target](#what-perfenvironment-does-per-target) |
 | `perf.platform('ios' \| 'android', body)` | `perf.budget` / `perf.environment` calls in the synchronous `body` apply to that platform's runs only and win over the same scope's platform-independent calls (e.g. display budgets on iOS only, since Android reports n/a). In `perf.environment` any option can also be per platform: `{ install: { ios: 'keep', android: 'clear-data' } }`. The device environment the report records is the effective one for the platform that ran |
 | `perf.describe(title, body)` | a scope: calls inside apply to its tests only. The body is synchronous. Reports and `perfkit-cli mocks` show `describe › test` |
 
@@ -414,7 +414,45 @@ Ticket 4.4. The app (lab mode) reports the device state on a `snapshot` command 
 | skin, battery and AP temperatures | **adb** (`dumpsys thermalservice`) | not exposed to apps (`getThermalHeadroom` is a forecast, not °C, and has no iOS counterpart, so it is not recorded) |
 | CPU frequency caps | **adb** (sysfs) | not readable by an app |
 
-Removed adb reads: `dumpsys battery`, `settings get global low_power` and `/proc/meminfo` for the state and profile. `perf.environment({ cooldown })` is the same as on iOS: one wait per run before its measured loop, never between iterations, a warning on timeout or a failure under `enforce: 'fail'`. There is no per-option capability table yet (ticket 3.7); when it lands, Android `cooldown` is supported (in-app, API 29+).
+Removed adb reads: `dumpsys battery`, `settings get global low_power` and `/proc/meminfo` for the state and profile. `perf.environment({ cooldown })` is the same as on iOS: one wait per run before its measured loop, never between iterations, a warning on timeout or a failure under `enforce: 'fail'`. Android `cooldown` is supported (in-app, API 29+); see [what perf.environment does per target](#what-perfenvironment-does-per-target).
+
+## What `perf.environment` does per target
+
+`perf.environment({...})` declares **the state the device must be in**, not settings to apply. For each option and target perfkit-cli does the strongest thing it can:
+
+- **set**: perfkit-cli (adb or devicectl from the Mac) or the app changes it, then reads it back. Android restores it after the run.
+- **check**: neither can change it; the app reads it back, and a mismatch is a warning, or a failure under `enforce: 'fail'`.
+- **checklist**: not changeable and not readable; the plan prints the manual step. Never a failure.
+- **unsupported**: the target has no such thing (e.g. every option on an iOS simulator). A warning that counts toward `enforce`, so it fails under `enforce: 'fail'` (the default with `CI`). It is listed, never dropped.
+
+<!-- env-capabilities:start (generated: node scripts/sync-env-docs.ts) -->
+| Option | Android device | Android emulator | iPhone | iOS simulator |
+|---|---|---|---|---|
+| `network: 'online'` | set (adb) | set (adb) | check (app) | unsupported |
+| `network: 'offline'` | set (adb) | set (adb) | checklist | unsupported |
+| `network: 'airplane'` | set (adb) | set (adb) | checklist | unsupported |
+| `lowPower` | set (adb) | set (adb) | check (app) | unsupported |
+| `screen` | set (adb) | set (adb) | set (app) | unsupported |
+| `doNotDisturb: true` | set (adb) | set (adb) | checklist | unsupported |
+| `doNotDisturb: false` | set (adb) | set (adb) | checklist | unsupported |
+| `cooldown` | set (app) | set (app) | set (app) | unsupported |
+| `otherApps` | set (adb) | set (adb) | set (devicectl) | unsupported |
+| `install: 'keep'` | set | set | set | set |
+| `install: 'clear-data'` | set (adb) | set (adb) | set (devicectl) | unsupported |
+| `install: 'fresh'` | set (adb) | set (adb) | set (devicectl) | unsupported |
+<!-- env-capabilities:end -->
+
+(`adb`, `devicectl` and `app` show who does it. TSDoc on every `EnvironmentConfig` option shows the same per target.) `install` defaults to `clear-data` on Android and `keep` on an iPhone; `apk`, `app` and `enforce` are parameters, not state.
+
+**See it before running**: `perfkit-cli env plan performance/home.perf.ts --platform ios --target device` prints one line per declared option, from the same table, and runs nothing (`--target` is `device` (default), `simulator` or `emulator`):
+
+```
+perfkit-cli environment plan (iPhone):
+  network  online  check  (read from the app's network path; connect to Wi-Fi or cellular and turn Airplane Mode off if it fails)
+  lowPower off     check  (read from the app; turn it off in Settings > Battery (no app or Mac control))
+```
+
+The same plan is printed at the start of every run. **In the report** (`report.md`, `index.html`, the JSON `deviceMeta.environment` and the history) each option has one outcome: `set`, `already set`, `set failed`, `checked ok`, `checked failed`, `checklist`, `unsupported` or `skipped` (a set or check that never ran, such as the app sending no state). Runs recorded before this carry `status` (`applied`, `already-set`, `failed`, `skipped`) and still render.
 
 ## iOS device state and in-app environment
 
@@ -423,7 +461,7 @@ On an iPhone (and the simulator, for the state) the app reports its own device s
 - **State before and after** each run fills `deviceMeta.state` (so `reportWarnings` and `compareWarnings` work as on Android: thermal not nominal or changed, Low Power Mode on, a different device or thermal state than the previous run). *Before* is read right before the first measured loop (after any cooldown); *after* when the run ends. Temperatures and CPU caps have no iOS reading and say so.
 - **`perf.environment({ screen: 'awake' })`**: perfkit-cli launches the app with `-PERFKIT_LAB_SCREEN_AWAKE 1`, the app sets `isIdleTimerDisabled`, and the run reads it back: the report shows `screen` as applied, or failed (honoring `enforce` and the per-platform form `{ screen: { ios: 'awake' } }`). Without the option the app leaves its idle timer alone. The app clears it when it exits.
 - **Checked, not printed**: `lowPower: 'off'` and `network: 'online'` are read back in the app, with the same warn/fail `enforce` rule (neither can be set from the app or the Mac). `network: 'offline' | 'airplane'` and `doNotDisturb` stay on the printed checklist: the lab stream needs the network, and an app cannot read Focus without a user prompt.
-- **`perf.environment({ cooldown: { timeoutMs } })`** (opt-in, default `timeoutMs` 120000, iOS devices only): before each run's measured loop (every run of `perf.runs(n)` / `--runs n`, so 3 runs wait up to 3 times, each skipped when the phone is already nominal) perfkit-cli polls the app's thermal state until it reads `nominal`. It never waits between iterations. On timeout it measures anyway with a report warning (starting thermal state, state when measuring began), or fails the test under `enforce: 'fail'`. Without the option nothing waits and the thermal state is still recorded. A phone warm from a build or a previous test throttles CPU/GPU, which skews the iterations. On Android the same wait reads `PowerManager`'s thermal status (API 29+) and waits for `none`; on an older device it cannot read it, so it warns and does not wait.
+- **`perf.environment({ cooldown: { timeoutMs } })`** (opt-in, default `timeoutMs` 120000; iOS devices and Android): before each run's measured loop (every run of `perf.runs(n)` / `--runs n`, so 3 runs wait up to 3 times, each skipped when the phone is already nominal) perfkit-cli polls the app's thermal state until it reads `nominal`. It never waits between iterations. On timeout it measures anyway with a report warning (starting thermal state, state when measuring began), or fails the test under `enforce: 'fail'`. Without the option nothing waits and the thermal state is still recorded. A phone warm from a build or a previous test throttles CPU/GPU, which skews the iterations. On Android the same wait reads `PowerManager`'s thermal status (API 29+) and waits for `none`; on an older device it cannot read it, so it warns and does not wait.
 - **In the report** (`report.md`, `index.html`, the JSON `deviceMeta` of each run, and the run history): the state before/after on the device line and as a full block (`deviceMeta.state`), each run's cooldown (state when waiting started, time waited, state when measuring began, outcome: `deviceMeta.cooldown`), thermal changes with the iteration they fell in and the worst state reached (`deviceMeta.thermal`), and the outcome of every environment option (`deviceMeta.environment`).
 
 ## Limitations

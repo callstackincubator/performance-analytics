@@ -87,24 +87,31 @@ PERFKIT_IOS_DEVICE="<iPhone>" npx perfkit-cli run --target ios
 
 You can name the phone with `perf.device('<iPhone>')` in the test instead of the env var.
 
-Optional device conditions, set in the test file (all read back from the app and shown in the report):
+Optional device conditions, set in the test file. `perf.environment` declares the state the device must be in; perfkit-cli does the strongest thing it can per option (set, check, checklist, or unsupported) and never drops one silently:
 
 ```ts
 perf.environment({
-  screen: 'awake',                 // the app keeps the screen on during the run
-  lowPower: 'off',                 // checked, not set: turn Low Power Mode off yourself
-  network: 'online',               // checked
-  cooldown: { timeoutMs: 120000 }, // opt-in: before each run, wait until the thermal state is nominal
+  screen: 'awake',                 // set: the app keeps the screen on during the run, read back
+  lowPower: 'off',                 // check only: turn Low Power Mode off yourself (Settings > Battery)
+  network: 'online',               // check only (offline/airplane are a manual checklist on an iPhone)
+  cooldown: { timeoutMs: 120000 }, // set: before each run, wait until the thermal state is nominal
 });
 ```
 
-On a check or timeout that fails, the run warns, or fails the test under `enforce: 'fail'` (the default when `CI` is set). Airplane mode and Do Not Disturb stay a manual checklist.
+See what will happen before building anything, for either platform or target (`--target device|simulator|emulator`):
+
+```bash
+npx perfkit-cli env plan performance/posts.perf.ts --platform ios --target device
+npx perfkit-cli env plan performance/posts.perf.ts --platform android
+```
+
+The same plan is printed at the start of each run, and the report shows one outcome per option: `set`, `already set`, `set failed`, `checked ok`, `checked failed`, `checklist`, `unsupported` or `skipped`. A failed check or set, a timeout, or an `unsupported` option (every option on an iOS simulator) warns, or fails the test under `enforce: 'fail'` (the default when `CI` is set). Airplane mode, offline and Do Not Disturb stay a manual checklist on an iPhone; the plan prints each step.
 
 Stay near the phone for the run: it must stay unlocked, and you may need to enter the device passcode when iOS asks to allow UI automation (XCUITest automation for the agent-device runner).
 
 ## Notes
 
-- Reports go to `performance/reports/` (`report.md`, `index.html`, one JSON per test). On iOS and Android they also show the device state before and after each run, plus each run's cooldown, any thermal changes and the outcome of every `perf.environment` option. The device state covers thermal, Low Power Mode, battery, brightness, memory, network and Reduce Motion. In the JSON these are `deviceMeta.state`, `cooldown`, `thermal` and `environment`.
+- Reports go to `performance/reports/` (`report.md`, `index.html`, one JSON per test). On iOS and Android they also show the device state before and after each run, plus each run's cooldown, any thermal changes and the outcome of every `perf.environment` option (`set` / `checked ok` / `checklist` / `unsupported`, so a set and a check read differently). The device state covers thermal, Low Power Mode, battery, brightness, memory, network and Reduce Motion. In the JSON these are `deviceMeta.state`, `cooldown`, `thermal` and `environment`.
 - `fps` is `n/a` on iOS. On a simulator, CPU, memory and jank/hitch come from the simulated device, not real hardware.
 - Rebuild the app (step 5 or 6) after changing mocks or native code; run `yarn build:cli` after any CLI change.
 - Expo: the posts test is still flaky when its reset taps back.

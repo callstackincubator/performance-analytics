@@ -6,6 +6,7 @@
  */
 import { assess, cooldownTimeoutMs, failureMessage, iosInAppResults, resolveEnforce, type EnvironmentConfig } from './environment.ts';
 import type { EnvResult } from './env-run.ts';
+import { planEnvironment, type EnvTargetKind } from './environment-capabilities.ts';
 import { cooldownProblem, thermalNameOn, waitForNominal, type CooldownRecord, type LabPlatform, type LabWireState } from './core/metrics/lab/state.ts';
 
 export type PrepDeps = {
@@ -21,6 +22,8 @@ export type PrepDeps = {
   /** Cooldown applies: a physical iPhone or any Android target (not an iOS simulator). Defaults to `iosDevice`. */
   cooldownDevice?: boolean;
   cfg: EnvironmentConfig | undefined;
+  /** The target kind, so `assess` names a read-only option `checked ok` instead of `set`. */
+  kind?: EnvTargetKind;
   /** The environment results the report records; the in-app results are appended. Undefined without a perf.environment(). */
   results: EnvResult[] | undefined;
   env?: Record<string, string | undefined>;
@@ -55,7 +58,7 @@ export class MeasuringPrep {
       const results = iosInAppResults(d.cfg, this.before);
       if (!results.length) return;
       d.results.push(...results);
-      const { problems, applied } = assess(results);
+      const { problems, applied } = assess(results, d.kind ? planEnvironment(d.cfg, d.kind) : undefined);
       if (applied.length) d.log(`perfkit-cli environment: ${applied.join('; ')}`);
       if (problems.length) {
         if (enforce === 'fail') throw new Error(failureMessage(problems));

@@ -164,7 +164,7 @@ test('restore after a crash mid-apply: the file already lists the option being a
 test('parseEnvArgs', () => {
   assert.deepEqual(parseEnvArgs(['apply', '--device', 'S', '--options', '{"a":1}']), { action: 'apply', device: 'S', options: '{"a":1}' });
   assert.equal(parseEnvArgs(['restore']), '--device <serial> is required');
-  assert.equal(parseEnvArgs(['nope']), 'expected apply or restore');
+  assert.equal(parseEnvArgs(['nope']), 'expected plan, apply or restore');
 });
 
 test('apply: install fresh with a missing apk file is skipped and never uninstalls', async () => {

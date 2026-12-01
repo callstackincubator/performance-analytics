@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { planEnvironment } from './environment-capabilities.ts';
 import { test } from 'node:test';
 import { androidProfileMeta, androidStateMeta, compareWarnings, deviceLine, environmentRecord, iosProfileMeta, reportWarnings, runDeviceNotes, valueOf, withLabState, type DeviceMeta } from './device-meta.ts';
 import type { LabWireState } from './core/metrics/lab/state.ts';
@@ -123,12 +124,13 @@ test('compareWarnings: device, saver, thermal and caps differences name the test
 });
 
 test('environmentRecord keeps requested options, statuses and the resolved enforce', () => {
-  const e = environmentRecord({ lowPower: 'off', screen: 'awake' }, 'fail', [
+  const cfg = { lowPower: 'off', screen: 'awake' } as const;
+  const e = environmentRecord(cfg, 'fail', planEnvironment(cfg, 'android-device'), [
     { option: 'lowPower', status: 'applied', before: 'on', after: 'off' },
     { option: 'screen', status: 'failed', before: 'x', error: 'did not take' },
-  ]);
+  ], { target: 'android-device' });
   assert.equal(e.enforce, 'fail');
-  assert.deepEqual(e.options.map((o) => [o.option, o.status]), [['lowPower', 'applied'], ['screen', 'failed']]);
+  assert.deepEqual(e.options.map((o) => [o.option, o.outcome]), [['lowPower', 'set'], ['screen', 'set failed'], ['install', 'skipped']]); // install clear-data (Android default) with no result: never silently missing
   assert.equal(e.options[1].error, 'did not take');
 });
 
@@ -173,7 +175,7 @@ const base = (title: string, deviceMeta?: DeviceMeta) =>
     measures: [{ name: 'm', iterations: [{ n: 0, phase: 'measured', run: phase, reset: phase, ready: null, mockRequests: 0, mockItemsServed: 0, metrics: { initialDisplay: 1, fullDisplay: 2, cpu: 3, memory: 4 } }], aggregate: {}, budgets: [] }] }) as unknown as PerfReport;
 
 test('CLI, markdown and HTML show the device line and warnings; old reports still render', () => {
-  const m = { ...meta(probes(), probes({ status: 1, skin: 38.4 }), { lowPower: true }, { thermal: 1 }), environment: environmentRecord({ lowPower: 'off' }, 'warn', [{ option: 'lowPower', status: 'failed', before: 'on', error: 'did not take' }]) };
+  const m = { ...meta(probes(), probes({ status: 1, skin: 38.4 }), { lowPower: true }, { thermal: 1 }), environment: environmentRecord({ lowPower: 'off' }, 'warn', planEnvironment({ lowPower: 'off' }, 'android-device'), [{ option: 'lowPower', status: 'failed', before: 'on', error: 'did not take' }]) };
   const r = base('t1', m);
   const cli = renderCliSummary(r, { color: false });
   assert.match(cli, /conditions: SM-S908E · Android 15 · saver on→off · thermal 0→1 · skin 36\.1→38\.4 °C/);
@@ -238,7 +240,7 @@ test('runDeviceNotes lists state before/after, cooldown, thermal changes and eac
   assert.match(n[1], /^state after: .*thermal fair/);
   assert.equal(n[2], 'cooldown (timeout 120 s): thermal fair when waiting started · waited 41.2 s · nominal when measuring began · cooled to nominal');
   assert.equal(n[3], 'thermal: worst fair; no change during the run');
-  assert.equal(n[4], 'environment screen: applied (auto-lock → idle timer disabled)');
+  assert.equal(n[4], 'environment screen: set (auto-lock → idle timer disabled)'); // an entry recorded before 3.7 (status) still reads
   assert.equal(n[5], 'environment lowPower: failed (on) — Low Power Mode is on');
   // Android: the same lines, thermal by Android name, plus the adb-only skin temperature and CPU caps
   const an = runDeviceNotes({ ...meta(probes(), probes({ status: 1 }), {}, { thermal: 1 }), cooldown: { timeoutMs: 1000, outcome: 'cooled', startState: 'light', endState: 'none', waitedMs: 500 }, thermal: { worst: 'light', changes: [] } });
@@ -255,9 +257,9 @@ const iosReport = (dm: DeviceMeta, over: object = {}): PerfReport => ({ title: '
 test('iOS state, cooldown, thermal changes and environment outcomes reach report.md, index.html and the history entry', () => {
   const dm: DeviceMeta = { ...withLabState(iosBase, lw(), lw({ tag: 'after', thermal: 1 })), cooldown: { timeoutMs: 120000, outcome: 'cooled', startState: 'fair', endState: 'nominal', waitedMs: 41200 }, thermal: { worst: 'fair', changes: [{ from: 'nominal', to: 'fair', measure: 'm', iteration: 2, phase: 'measured', during: 'iteration' }] }, environment: { requested: { screen: 'awake', cooldown: { timeoutMs: 120000 } }, enforce: 'warn', options: [{ option: 'screen', status: 'applied', before: 'auto-lock', after: 'idle timer disabled' }] } };
   const md = renderMarkdown([iosReport(dm)]);
-  for (const re of [/conditions: iPhone 17 Pro Max .*thermal nominal→fair/, /> \*\*warning:\*\* thermal status nominal→fair/, /> \*\*warning:\*\* thermal state changed nominal→fair in measure `m` iteration 2/, /- state before: /, /- state after: /, /- cooldown \(timeout 120 s\).*cooled to nominal/, /- thermal: worst fair; changes: nominal→fair/, /- environment screen: applied/]) assert.match(md, re);
+  for (const re of [/conditions: iPhone 17 Pro Max .*thermal nominal→fair/, /> \*\*warning:\*\* thermal status nominal→fair/, /> \*\*warning:\*\* thermal state changed nominal→fair in measure `m` iteration 2/, /- state before: /, /- state after: /, /- cooldown \(timeout 120 s\).*cooled to nominal/, /- thermal: worst fair; changes: nominal→fair/, /- environment screen: set/]) assert.match(md, re);
   const html = renderHtml([iosReport(dm)]);
-  for (const re of [/<th>screen awake<\/th>/, /<th>free memory<\/th>/, /state before: /, /cooldown \(timeout 120 s\)/, /thermal: worst fair/, /environment screen: applied/, /max fps/, /\{&quot;screen&quot;:&quot;awake&quot;,&quot;cooldown&quot;:\{&quot;timeoutMs&quot;:120000\}\}/]) assert.match(html, re);
+  for (const re of [/<th>screen awake<\/th>/, /<th>free memory<\/th>/, /state before: /, /cooldown \(timeout 120 s\)/, /thermal: worst fair/, /environment screen: set/, /max fps/, /\{&quot;screen&quot;:&quot;awake&quot;,&quot;cooldown&quot;:\{&quot;timeoutMs&quot;:120000\}\}/]) assert.match(html, re);
   assert.doesNotMatch(html, /skin °C|AP °C/);
   assert.equal(JSON.parse(JSON.stringify(iosReport(dm))).deviceMeta.cooldown.waitedMs, 41200, 'in the JSON');
 });

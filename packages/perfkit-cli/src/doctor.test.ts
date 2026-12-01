@@ -78,10 +78,9 @@ test('android: a failed or unparsable read is unknown with the error, never a th
   assert.equal(androidProfile({}).length, 9);
 });
 
-test('ios simulator: only otherApps and install are controlled', () => {
+test('ios simulator: nothing perf.environment declares is applied, so every row is not-applicable (derived from the capability table)', () => {
   const r = buildRows('ios-simulator', {});
-  assert.deepEqual(r.filter((x) => x.status === 'controlled').map((x) => x.option), ['otherApps', 'install']);
-  assert.ok(r.filter((x) => x.status !== 'controlled').every((x) => x.status === 'not-applicable'));
+  assert.ok(r.every((x) => x.status === 'not-applicable'));
 });
 
 test('ios device: matrix from the doc', () => {
@@ -92,7 +91,7 @@ test('ios device: matrix from the doc', () => {
   // 3.6: read back from the app during a run
   assert.deepEqual(['lowPower', 'network'].map((o) => r[o].status), ['checked', 'checked']);
   assert.equal(r.screenAwake.status, 'in-app');
-  assert.match(r.screenAwake.note ?? '', /idle timer disabled by the app.*read back/);
+  assert.match(r.screenAwake.note ?? '', /idle timer.*read back/);
   assert.equal(r.cooldown.status, 'in-app');
   assert.deepEqual(['lowPower', 'network', 'screenAwake', 'cooldown'].map((o) => r[o].reading), Array(4).fill('in-app only'));
 });

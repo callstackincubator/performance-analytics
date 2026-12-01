@@ -86,13 +86,23 @@ if (cmd === 'init') {
   process.exit(0);
 }
 if (cmd === 'env') {
-  // Internal, Android only: drives the environment lifecycle by hand. The public API is perf.environment() (later).
+  // `env plan` prints what perf.environment() will do (public); `env apply|restore` drive the Android lifecycle by hand (internal).
   const { ENV_USAGE, parseEnvArgs } = await import('./args.ts');
   const { applyEnvironment, armSignals, restoreFromFile, SNAPSHOT_NAME } = await import('./env-run.ts');
   const args = parseEnvArgs(rest);
   if (typeof args === 'string') {
     console.error(`perfkit-cli env: ${args}\n${ENV_USAGE}`);
     process.exit(2);
+  }
+  if (args.action === 'plan') {
+    const { envPlanFromFile } = await import('./env-plan.ts');
+    try {
+      console.log(await envPlanFromFile(resolve(args.file), args.platform, args.target));
+    } catch (e) {
+      console.error(`perfkit-cli env plan: ${(e as Error).message}`);
+      process.exit(1);
+    }
+    process.exit(0);
   }
   const outDir = resolve(args.out ?? join('.perfkit', 'env', args.device));
   const file = join(outDir, SNAPSHOT_NAME);
