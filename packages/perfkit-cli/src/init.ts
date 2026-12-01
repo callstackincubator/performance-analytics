@@ -137,23 +137,54 @@ export function ownVersion(): string {
 
 /**
  * What `init` needs in the app before it writes anything: the e2e runner (config + `e2e` devDependency) and the perfkit-sdk
- * (`margelo-analytics-sdk` dependency). One message per missing item, each with the fix; empty when all is there.
+ * (`margelo-analytics-sdk` dependency). One entry per missing item, each with its fix; empty when all is there. A missing config
+ * and a missing `e2e` dependency are one entry, since `npx e2e init` fixes both.
  */
-export function missingPrerequisites(root: string): string[] {
-  const out: string[] = [];
+export type Prerequisite = {
+  /** What is missing, as a short name. */
+  name: string;
+  /** Why it counts as missing. */
+  problem: string;
+  /** The command that fixes it, when there is one. */
+  fix?: string;
+  /** Plain-text advice after (or instead of) the command. */
+  hint?: string;
+};
+
+export function missingPrerequisites(root: string): Prerequisite[] {
+  const out: Prerequisite[] = [];
   const pm = packageManager(root);
   let pkg: Record<string, any> | undefined;
   try {
     pkg = JSON.parse(read(join(root, 'package.json')));
   } catch {}
-  if (!pkg) out.push(`no readable package.json in ${root}: run perfkit-cli init from the app's root`);
-  if (!e2eConfigName(root)) out.push('e2e is not set up: no e2e.config.ts (or e2e.config.mts) found. Run `npx e2e init`, then re-run perfkit-cli init');
-  if (pkg && !pkg.devDependencies?.e2e) out.push(`\`e2e\` is not in devDependencies. Run \`${installArgv(pm, 'e2e').join(' ')}\` (or \`npx e2e init\`)`);
+  if (!pkg) out.push({ name: 'package.json', problem: `no readable package.json in ${root}`, hint: "run perfkit-cli init from the app's root" });
+  const noConfig = !e2eConfigName(root);
+  const noE2e = pkg !== undefined && !pkg.devDependencies?.e2e;
+  if (noConfig) {
+    out.push({ name: 'e2e test runner', problem: `no e2e.config.ts (or e2e.config.mts)${noE2e ? ', and `e2e` is not in devDependencies' : ''}`, fix: 'npx e2e init' });
+  } else if (noE2e) {
+    out.push({ name: 'e2e test runner', problem: '`e2e` is not in devDependencies', fix: installArgv(pm, 'e2e').join(' ') });
+  }
   if (pkg && !pkg.dependencies?.['margelo-analytics-sdk']) {
     const add = installArgv(pm, 'margelo-analytics-sdk').filter((a) => !['-D', '-d', '-E', '--exact'].includes(a));
-    out.push(`the perfkit-sdk (\`margelo-analytics-sdk\`) is not in dependencies. Run \`${add.join(' ')}\`, then rebuild the app's native code`);
+    out.push({ name: 'perfkit-sdk', problem: '`margelo-analytics-sdk` is not in dependencies', fix: add.join(' '), hint: "then rebuild the app's native code" });
   }
   return out;
+}
+
+/** The prerequisites as a note body: a bold name per item, its problem, then the fix command (cyan) and hint (dim) under an arrow. */
+export function renderPrerequisites(items: readonly Prerequisite[], color = false): string {
+  const c = (code: string, s: string) => (color ? `\x1b[${code}m${s}\x1b[0m` : s);
+  const code = (s: string) => s.replace(/`([^`]+)`/g, (_, x: string) => c('36', x));
+  return items
+    .map((p) => {
+      const lines = [`${c('31', '✖')} ${c('1', p.name)}`, `  ${code(p.problem)}`];
+      if (p.fix) lines.push(`  ${c('2', '→')} ${c('36', p.fix)}${p.hint ? c('2', `  (${p.hint})`) : ''}`);
+      else if (p.hint) lines.push(`  ${c('2', `→ ${p.hint}`)}`);
+      return lines.join('\n');
+    })
+    .join('\n\n');
 }
 
 export type InitRunner = (cmd: InitCommand) => { ok: boolean; error?: string };

@@ -37,7 +37,7 @@ const USAGE = `usage: perfkit-cli init [--yes] [--dry-run] [--api-url <url>] [--
  */
 if (cmd === 'init') {
   const clack = await import('@clack/prompts');
-  const { applyInit, missingPrerequisites, planInit, renderPlan, renderSummary } = await import('./init.ts');
+  const { applyInit, missingPrerequisites, planInit, renderPlan, renderPrerequisites, renderSummary } = await import('./init.ts');
   const { INIT_USAGE, parseInitArgs } = await import('./args.ts');
   const { clackPrompter, resolveInitOptions } = await import('./prompts.ts');
   const { logoBanner } = await import('./logo.ts');
@@ -53,14 +53,16 @@ if (cmd === 'init') {
   const root = projectRoot();
   // before any prompt or file: the e2e runner and the perfkit-sdk must already be in the app
   const missing = missingPrerequisites(root);
-  if (missing.length) {
-    console.error(`perfkit-cli init: the project is missing ${missing.length} prerequisite${missing.length === 1 ? '' : 's'}; nothing was written.\n${missing.map((m) => `  - ${m}`).join('\n')}\nFix ${missing.length === 1 ? 'it' : 'them'}, then re-run perfkit-cli init.`);
-    process.exit(1);
-  }
   const tty = Boolean(process.stdin.isTTY && process.stdout.isTTY);
   const interactive = !args.yes && tty;
   process.stdout.write(logoBanner(process.stdout));
   clack.intro(args.dryRun ? 'perfkit-cli init --dry-run' : 'perfkit-cli init');
+  if (missing.length) {
+    const color = Boolean(process.stdout.isTTY) && !process.env.NO_COLOR;
+    clack.note(renderPrerequisites(missing, color), `Missing ${missing.length} prerequisite${missing.length === 1 ? '' : 's'}`);
+    clack.cancel(`Nothing was written. Fix ${missing.length === 1 ? 'it' : 'them'}, then re-run perfkit-cli init.`);
+    process.exit(1);
+  }
   const options = await resolveInitOptions(args, root, interactive, interactive ? clackPrompter() : undefined);
   if (options === null) {
     clack.cancel('Cancelled; no changes were made');

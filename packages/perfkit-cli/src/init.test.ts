@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { applyInit, EXAMPLE_CONTRACT, installArgv, missingPrerequisites, ownVersion, packageManager, planInit, renderPlan, type InitCommand } from './init.ts';
+import { applyInit, EXAMPLE_CONTRACT, installArgv, missingPrerequisites, ownVersion, packageManager, planInit, renderPlan, renderPrerequisites, type InitCommand } from './init.ts';
 
 const dirs: string[] = [];
 after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -325,18 +325,23 @@ test('prerequisites: every missing item is listed, each with its fix', () => {
   dirs.push(root);
   writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'app', dependencies: {} }));
   const missing = missingPrerequisites(root);
-  assert.equal(missing.length, 3);
-  assert.match(missing[0], /no e2e\.config\.ts.*npx e2e init/);
-  assert.match(missing[1], /`e2e` is not in devDependencies.*npm install -D -E e2e/);
-  assert.match(missing[2], /margelo-analytics-sdk.*npm install margelo-analytics-sdk/);
+  assert.equal(missing.length, 2);
+  assert.match(missing[0].problem, /no e2e\.config\.ts.*`e2e` is not in devDependencies/);
+  assert.equal(missing[0].fix, 'npx e2e init');
+  assert.match(missing[1].problem, /margelo-analytics-sdk/);
+  assert.equal(missing[1].fix, 'npm install margelo-analytics-sdk');
+  const text = renderPrerequisites(missing);
+  assert.match(text, /✖ e2e test runner\n {2}.*\n {2}→ npx e2e init/);
+  assert.match(text, /✖ perfkit-sdk\n {2}.*\n {2}→ npm install margelo-analytics-sdk {2}\(then rebuild/);
+  assert.doesNotMatch(text, /\x1b\[/);
 });
 
 test('prerequisites: e2e only counts in devDependencies, the sdk only in dependencies; the fix follows the lockfile', () => {
   const root = project({ 'package.json': JSON.stringify({ dependencies: { e2e: '*' }, devDependencies: { 'margelo-analytics-sdk': '*' } }), 'yarn.lock': '' });
   const missing = missingPrerequisites(root);
   assert.equal(missing.length, 2);
-  assert.match(missing[0], /yarn add -D -E e2e/);
-  assert.match(missing[1], /yarn add margelo-analytics-sdk/);
+  assert.equal(missing[0].fix, 'yarn add -D -E e2e');
+  assert.equal(missing[1].fix, 'yarn add margelo-analytics-sdk');
 });
 
 test('prerequisites: a config with .mts counts', () => {
