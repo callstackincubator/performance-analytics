@@ -463,3 +463,11 @@ test('targets: a real bundle id is never replaced; platforms init only detected 
   const detected = planInit(bareApp()).actions.find((a) => a.path === 'e2e.config.ts')!;
   assert.doesNotMatch(detected.content!, /platform: 'android'/);
 });
+
+test('example contract: runs and cpu/memory/jank budgets active, the mock line commented, nothing else commented out', () => {
+  const example = planInit(project()).actions.find((a) => a.path === EXAMPLE_CONTRACT)!.content!;
+  assert.match(example, /^perf\.runs\(3\);/m);
+  for (const m of ['cpu', 'memory', 'jank']) assert.match(example, new RegExp(`^perf\\.budget\\('${m}'`, 'm'));
+  assert.doesNotMatch(example, /fullDisplay|initialDisplay|hitch|perf\.display/);
+  assert.deepEqual(example.match(/^\/\/ perf\.\w+/gm), ['// perf.mock']);
+});

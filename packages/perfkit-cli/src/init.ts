@@ -413,21 +413,16 @@ import { perf } from 'perfkit-cli'; // add mock here to use mock.generate / mock
 /**
  * Configure the performance test.
  */
-perf.iterations({ warmup: 1, measured: 5 });
-// the app's own performance.measure names that end the screen (an event that never fires gives n/a)
-// perf.display({ initial: 'example.fcp', full: 'example.lcp' });
-perf.budget('fullDisplay', { p50: 500, p95: 800 }); // ms, from perf.display
-// perf.budget('initialDisplay', { p50: 200, p95: 350 }); // ms, from perf.display
-// perf.budget('cpu', { p50: 30, p95: 50 }); // % of one core, measured (100 = one full core)
-// perf.budget('memory', { p50: 250, p95: 300 }); // peak MB, measured
-// perf.budget('jank', { p50: 2, p95: 10 }); // % of frames that missed their deadline (from perfkit-sdk lab mode; iOS 18+)
-// perf.budget('hitch', { p95: 5 }); // ms lost to missed frames per second
+perf.iterations({ warmup: 1, measured: 5 }); // per run: discarded warmups, then measured iterations
+perf.runs(3); // fresh app launches; budgets gate the cross-run p50/p95
+perf.budget('cpu', { p50: 30, p95: 50 }); // % of one core (100 = one full core)
+perf.budget('memory', { p50: 250, p95: 300 }); // peak MB
+perf.budget('jank', { p50: 2, p95: 10 }); // % of frames that missed their deadline
 
 /**
- * Mock the API response for the users list screen.
+ * Mock the API responses the screen loads.
  */
 // perf.mock('GET /items', mock.generate('Item', { items: 500, seed: 1 })); // needs \`type Item = {...}\` under src/
-// perf.mock('GET /items', mock.describe('500 items, each with a title and a price', { seed: 1 })); // or describe the data in words
 
 /**
  * The performance test.
