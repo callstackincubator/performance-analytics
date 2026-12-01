@@ -30,7 +30,7 @@ test('signing: a physical iPhone matches by name (any case) or phone UDID', () =
 test('signing: team from the built app wins over the project; bundle id defaults per team', () => {
   const p = planRunnerSigning({ env: {}, device: phone, physical, appTeam: '256PKG3W2C', projectTeam: 'OTHER' });
   assert.deepEqual(p.env, { [TEAM_VAR]: '256PKG3W2C', [BUNDLE_VAR]: 'com.perfkit.runner.256pkg3w2c' });
-  assert.match(p.notes[0], /team 256PKG3W2C \(from the built app\)/);
+  assert.match(p.notes[0], /Team +256PKG3W2C \(from the built app\)/);
   assert.equal(p.problem, undefined);
   assert.equal(planRunnerSigning({ env: {}, device: phone, physical, projectTeam: 'PROJ' }).env[TEAM_VAR], 'PROJ');
 });
@@ -88,12 +88,21 @@ test('signing: reuses an installed runner instead of adding an app', async () =>
   assert.equal(findInstalledRunner(['x', 'com.hurali.agentdevice.runner.uitests.xctrunner']), 'com.hurali.agentdevice.runner');
   const p = planRunnerSigning({ env: {}, device: phone, physical, appTeam: 'T1', installed });
   assert.equal(p.env[BUNDLE_VAR], 'com.hur.agentdevice.runner');
-  assert.match(p.notes.join('\n'), /reusing the runner/);
+  assert.match(p.notes.join('\n'), /already on the phone/);
   const none = planRunnerSigning({ env: {}, device: phone, physical, appTeam: 'T1', installed: ['com.apple.mobilesafari'] });
   assert.equal(none.env[BUNDLE_VAR], 'com.perfkit.runner.t1');
-  assert.match(none.notes.join('\n'), /only 3 apps/);
+  assert.match(none.notes.join('\n'), /3 apps per device/);
   assert.equal(planRunnerSigning({ env: { [BUNDLE_VAR]: 'com.me.r' }, device: phone, physical, appTeam: 'T1', installed }).env[BUNDLE_VAR], undefined);
   assert.deepEqual(parseInstalledApps('{"result":{"apps":[{"bundleIdentifier":"a.b"},{}]}}'), ['a.b']);
   assert.deepEqual(parseInstalledApps('nope'), []);
   assert.equal(isMaxAppsError('MIInstallerErrorDomain 13: This device has reached the maximum number of installed apps using a free developer profile'), true);
+});
+
+test('signing notes: a short block, the 3-app warning only when a runner must be added', () => {
+  const add = planRunnerSigning({ env: {}, device: phone, physical, appTeam: 'T1', installed: ['com.apple.mobilesafari'] }).notes;
+  assert.deepEqual(add.slice(0, 3), ['Team    T1 (from the built app)', 'Runner  com.perfkit.runner.t1', `Override with ${TEAM_VAR} / ${BUNDLE_VAR}`]);
+  assert.match(add[3], /3 apps per device/);
+  const reuse = planRunnerSigning({ env: {}, device: phone, physical, appTeam: 'T1', installed: ['com.hur.agentdevice.runner'] }).notes;
+  assert.equal(reuse.length, 3);
+  assert.match(reuse[1], /already on the phone/);
 });

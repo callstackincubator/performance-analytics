@@ -22,19 +22,35 @@ export function parseMocksArgs(argv: string[]): MocksArgs | string {
 export type BuildArgs = { /** `--device <name|UDID|serial|AVD>`: the device to build for and install on. */ device?: string; dryRun: boolean; filters: string[]; rest: string[] };
 
 /** Parses `perfkit-cli build <platform>` flags; anything unrecognised is passed through to the build command. */
+const DEVICE_FLAG = /^--(device|udid)(=|$)/;
+
+/**
+ * `--device <name|udid|serial>` and its alias `--udid` name the device to build for (looked up like perf.device). Either spelling is
+ * also lifted out of the passthrough after `--`, so `yarn perf:build -- --udid <id>` is the same as `--device <id>`: the raw flag
+ * would otherwise reach `react-native run-ios`, whose `--udid` only matches simulators.
+ */
 export function parseBuildArgs(argv: string[]): BuildArgs | string {
   const out: BuildArgs = { dryRun: false, filters: [], rest: [] };
+  const take = (a: string, next: string | undefined): { value?: string; used: boolean } => {
+    if (a.includes('=')) return { value: a.slice(a.indexOf('=') + 1), used: false };
+    return next?.startsWith('-') || next === undefined ? { used: false } : { value: next, used: true };
+  };
+  const needs = (flag: string) => `${flag} needs the device to build for: a name, UDID, adb serial or AVD name (e.g. ${flag} "iPhone 17 Pro", ${flag} emulator-5554)`;
+  let passthrough = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--') {
-      out.rest.push(...argv.slice(i + 1));
-      break;
+    if (a === '--' && !passthrough) {
+      passthrough = true;
+      continue;
     }
-    if (a === '--device' || a.startsWith('--device=')) {
-      const v = a.includes('=') ? a.slice('--device='.length) : argv[i + 1]?.startsWith('-') ? undefined : argv[++i];
-      if (!v?.trim()) return `--device needs the device to build for: a name, UDID, adb serial or AVD name (e.g. --device "iPhone 17 Pro", --device emulator-5554)`;
-      out.device = v.trim();
-    } else if (a === '--dry-run') out.dryRun = true;
+    const m = DEVICE_FLAG.exec(a);
+    if (m) {
+      const { value, used } = take(a, argv[i + 1]);
+      if (!value?.trim()) return needs(`--${m[1]}`);
+      if (used) i++;
+      out.device = value.trim();
+    } else if (passthrough) out.rest.push(a);
+    else if (a === '--dry-run') out.dryRun = true;
     else if (a.startsWith('-')) out.rest.push(a);
     else out.filters.push(a);
   }

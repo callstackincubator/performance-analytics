@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { LAB_INTERVAL_ARG } from './core/metrics/lab/observer.ts';
 import { LAB_HOST_ARG } from './core/metrics/lab/support.ts';
 import { LAB_SCREEN_ARG } from './core/metrics/lab/state.ts';
+import { explainDeviceFailure } from './core/metrics/lab/first-run.ts';
 import { CONTRACT_ARG, contractLink } from './native/contract.ts';
 
 /** The slice of the e2e `device` the launch needs (`@e2e-dev/mobile`). */
@@ -37,7 +38,13 @@ export type LaunchTarget = {
  */
 export async function launchApp(device: LaunchDevice, target: LaunchTarget, id: string): Promise<void> {
   if (target.platform === 'ios') {
-    await device.openApp(target.appId, { relaunch: true, launchArguments: [`-${CONTRACT_ARG}`, id, ...(target.labHost ? [`-${LAB_HOST_ARG}`, target.labHost] : []), ...(target.labHost && target.labIntervalMs ? [`-${LAB_INTERVAL_ARG}`, String(target.labIntervalMs)] : []), ...(target.labHost && target.labScreenAwake ? [`-${LAB_SCREEN_ARG}`, '1'] : [])] });
+    try {
+      await device.openApp(target.appId, { relaunch: true, launchArguments: [`-${CONTRACT_ARG}`, id, ...(target.labHost ? [`-${LAB_HOST_ARG}`, target.labHost] : []), ...(target.labHost && target.labIntervalMs ? [`-${LAB_INTERVAL_ARG}`, String(target.labIntervalMs)] : []), ...(target.labHost && target.labScreenAwake ? [`-${LAB_SCREEN_ARG}`, '1'] : [])] });
+    } catch (e) {
+      const hint = explainDeviceFailure((e as Error).message ?? '');
+      if (hint) throw new Error(`${(e as Error).message}\n${hint}`, { cause: e });
+      throw e;
+    }
     return;
   }
   if (target.platform === 'android') {

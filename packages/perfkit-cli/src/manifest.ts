@@ -101,16 +101,23 @@ export function unbundledProblem(selected: readonly string[], manifest: BuildMan
  */
 export function mocksProblem(root: string, selected: readonly ContractTest[], manifest: BuildManifest | undefined): string | undefined {
   const bad: string[] = [];
+  const policy: string[] = [];
   for (const t of selected) {
     const missing = Object.entries(t.mocks).filter(([route, spec]) => !fixtureCurrent(root, route, spec)).map(([route]) => route);
     if (missing.length) bad.push(`  - ${t.title}: no current fixture for ${missing.join(', ')}`);
     else {
       const entry = manifest?.tests.find((m) => m.id === t.title);
-      if (entry && entry.mocksHash !== mocksHash(t.mocks, root, t.unmocked)) bad.push(`  - ${t.title}: mocks changed since the last build`);
+      if (!entry || entry.mocksHash === mocksHash(t.mocks, root, t.unmocked)) continue;
+      // the recorded hash folds in the network policy: if it matches the mocks under the other policy, only the policy changed
+      const other = (t.unmocked ?? 'block') === 'block' ? 'passthrough' : 'block';
+      if (entry.mocksHash === mocksHash(t.mocks, root, other)) policy.push(`  - ${t.title}`);
+      else bad.push(`  - ${t.title}: mocks changed since the last build`);
     }
   }
-  if (!bad.length) return undefined;
-  return `perfkit-cli run: ${bad.length} selected test${bad.length === 1 ? ' has' : 's have'} no up-to-date mocks:\n${bad.join('\n')}\nGenerate them and rebuild: perfkit-cli mocks, then perfkit-cli build <ios|android>, then run again.`;
+  const parts: string[] = [];
+  if (bad.length) parts.push(`perfkit-cli run: ${bad.length} selected test${bad.length === 1 ? ' has' : 's have'} no up-to-date mocks:\n${bad.join('\n')}\nGenerate them and rebuild: perfkit-cli mocks, then perfkit-cli build <ios|android>, then run again.`);
+  if (policy.length) parts.push(`perfkit-cli run: perf.network({ unmocked }) changed since the last build for ${policy.length} selected test${policy.length === 1 ? '' : 's'}:\n${policy.join('\n')}\nThe mocks are unchanged, but the policy is compiled into the app's bundle. Rebuild (no mocks are regenerated): perfkit-cli build <ios|android>, then run again.`);
+  return parts.length ? parts.join('\n') : undefined;
 }
 
 export type SyncOptions = {

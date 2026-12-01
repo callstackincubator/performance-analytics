@@ -201,3 +201,20 @@ test('mocksProblem: flags a test with no current fixture; fine once the fixture 
   assert.equal(mocksProblem(root, [t], undefined), undefined);
   assert.match(mocksProblem(root, [t], { version: 1, builtAt: '', tests: [{ id: 'home', mocksHash: 'old' }] })!, /mocks changed since the last build/);
 });
+
+test('mocksProblem: a network policy change is a rebuild, never "no up-to-date mocks"', () => {
+  const root = project();
+  writeFixture(root, 'GET /users');
+  const mocks = { 'GET /users': spec() };
+  for (const [was, now] of [['passthrough', 'block'], ['block', 'passthrough']] as const) {
+    const manifest = { version: 1 as const, builtAt: '', tests: [{ id: 'home', mocksHash: mocksHash(mocks, root, was) }] };
+    const msg = mocksProblem(root, [{ title: 'home', mocks, unmocked: now }], manifest)!;
+    assert.match(msg, /perf\.network\(\{ unmocked \}\) changed[\s\S]*home[\s\S]*Rebuild/);
+    assert.doesNotMatch(msg, /no up-to-date mocks|perfkit-cli mocks|mocks changed/);
+  }
+  // same policy: nothing to report; a policy flip together with a mock change is still a mocks problem
+  const same = { version: 1 as const, builtAt: '', tests: [{ id: 'home', mocksHash: mocksHash(mocks, root, 'passthrough') }] };
+  assert.equal(mocksProblem(root, [{ title: 'home', mocks, unmocked: 'passthrough' }], same), undefined);
+  const edited = { version: 1 as const, builtAt: '', tests: [{ id: 'home', mocksHash: 'old' }] };
+  assert.match(mocksProblem(root, [{ title: 'home', mocks, unmocked: 'block' }], edited)!, /home: mocks changed since the last build/);
+});

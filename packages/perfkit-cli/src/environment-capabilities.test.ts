@@ -64,13 +64,13 @@ test('planEnvironment: install default is shown where it is applied (Android cle
   assert.deepEqual(planEnvironment({ enforce: 'fail', apk: 'a.apk', app: 'x.app' }, 'ios-simulator'), []); // parameters are not state
 });
 
-test('renderPlan: option, value, action and how, one line each', () => {
+test('renderPlan: aligned option, value, status and short note, one line each', () => {
   const text = renderPlan(planEnvironment({ lowPower: 'off', network: 'airplane', cooldown: { timeoutMs: 60000 } }, 'ios-device'), 'ios-device');
   const lines = text.split('\n');
-  assert.equal(lines[0], 'perfkit-cli environment plan (iPhone):');
-  assert.match(lines[1], /^ {2}network\s+airplane\s+checklist\s+\(turn Airplane Mode on/);
-  assert.match(lines[2], /^ {2}lowPower\s+off\s+check\s+\(read from the app; turn it off in Settings > Battery/);
-  assert.match(lines[3], /^ {2}cooldown\s+≤60s\s+set\s+\(the app's thermal state/);
+  assert.equal(lines[0], 'Environment (iPhone)');
+  assert.match(lines[1], /^ {2}network\s+airplane\s+checklist\s+turn Airplane Mode on/);
+  assert.match(lines[2], /^ {2}lowPower\s+off\s+check\s+battery saver off/);
+  assert.match(lines[3], /^ {2}cooldown\s+≤60s\s+set\s+waits for the thermal state/);
   assert.match(renderPlan([], 'ios-simulator'), /nothing declared/);
 });
 
@@ -172,7 +172,7 @@ test('parseEnvArgs: env plan needs a file and --platform; target defaults to dev
 
 test('env plan: renders each test, folds identical plans, notes layering', () => {
   const text = renderEnvPlans([{ title: 'a', environment: { lowPower: 'off' } }, { title: 'b', environment: { lowPower: 'off' } }, { title: 'c', environment: undefined }], 'ios-device');
-  assert.match(text, /# a\n# b\nperfkit-cli environment plan \(iPhone\):\n {2}lowPower/);
+  assert.match(text, /# a\n# b\nEnvironment \(iPhone\)\n {2}lowPower/);
   assert.match(text, /# c\n.*no perf\.environment\(\) declared/);
   assert.match(text, /perfReporter/);
   assert.match(renderEnvPlans([{ title: 'a', environment: { screen: 'awake' } }], 'ios-simulator'), /screen\s+awake\s+unsupported/);

@@ -142,7 +142,7 @@ test('lab checks: flag, sdk and sink problems are reported separately', async ()
   assert.match((await sinkProblem(undefined))!, /no network address/);
   assert.equal(await sinkProblem('127.0.0.1'), undefined);
   const checks = await labChecks(root, 'ios-simulator');
-  assert.deepEqual(checks.map((c) => c.ok), [false, true, true]); // sdk not installed in the temp dir
+  assert.deepEqual(checks.map((c) => c.ok), [false, true, true, false]); // sdk not installed and no init call in the temp dir
 });
 
 test('android lab checks: the APK flag, the adb reverse and the end-to-end ping are separate checks, and the reverse is removed', async () => {
@@ -187,6 +187,21 @@ test('android lab checks: the APK flag, the adb reverse and the end-to-end ping 
   assert.match(noNc.detail, /needs `nc`/);
 
   const checks = await androidLabChecks(root, 'R5CT', { adb: good, shell: goodShell, hasFlag: () => true });
-  assert.deepEqual(checks.map((c) => c.label), ['lab: SDK installed', 'lab: flag in build', 'lab: sink + adb reverse']);
-  assert.deepEqual(checks.map((c) => c.ok), [false, true, true]); // sdk not installed in the temp dir
+  assert.deepEqual(checks.map((c) => c.label), ['lab: SDK installed', 'lab: flag in build', 'lab: sink + adb reverse', 'lab: SDK init call']);
+  assert.deepEqual(checks.map((c) => c.ok), [false, true, true, false]); // sdk not installed and no init call in the temp dir
+});
+
+test('callsAnalyticsInit finds PerformanceAnalytics.init in app sources and skips node_modules', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { callsAnalyticsInit, initCheck } = await import('./doctor-lab.ts');
+  const root = mkdtempSync(join(tmpdir(), 'pk-init-'));
+  mkdirSync(join(root, 'node_modules', 'x'), { recursive: true });
+  writeFileSync(join(root, 'node_modules', 'x', 'i.js'), 'PerformanceAnalytics.init({})');
+  assert.equal(callsAnalyticsInit(root), false);
+  assert.match(initCheck(root).detail, /PerformanceAnalytics\.init/);
+  writeFileSync(join(root, 'index.js'), "import { PerformanceAnalytics } from 'margelo-analytics-sdk';\nPerformanceAnalytics.init({});");
+  assert.equal(callsAnalyticsInit(root), true);
+  assert.equal(initCheck(root).ok, true);
 });

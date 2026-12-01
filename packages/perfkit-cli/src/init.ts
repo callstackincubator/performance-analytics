@@ -417,9 +417,10 @@ perf.iterations({ warmup: 1, measured: 10 }); // per run: discarded warmups, the
 perf.runs(1); // fresh app launches; with more than 1, budgets gate the cross-run p50/p95
 perf.budget('cpu', { p50: 30, p95: 50 }); // % of one core (100 = one full core)
 perf.budget('memory', { p50: 250, p95: 300 }); // peak MB
-// % of frames that missed their deadline, per platform (perf.platform overrides a shared budget for its runs)
-perf.platform('ios', () => perf.budget('jank', { p50: 2, p95: 10 }));
-perf.platform('android', () => perf.budget('jank', { p50: 5, p95: 15 }));
+// % of frames that missed their deadline, per platform
+perf.budget('jank', { ios: { p50: 2, p95: 10 }, android: { p50: 5, p95: 15 } });
+// Steady device for comparable runs: battery saver off, screen awake, Do Not Disturb on, wait for the device to cool, other apps closed
+perf.environment({ lowPower: 'off', screen: 'awake', doNotDisturb: true, cooldown: {}, otherApps: 'closed' });
 
 /**
  * Mock the API responses the screen loads.
@@ -438,7 +439,7 @@ perf('open the list screen', async ({ screen, measure }) => {
   await measure('open-list', {
     run: async () => {
       await screen.getByText('Items').tap(); // TODO: the interaction to measure
-      await expect(screen.getByText('Loaded')).toBeVisible(); // TODO: the "fully displayed" signal
+      await expect(screen.getByText('Loaded')).toBeVisible(); // TODO: wait until the screen has finished loading (this ends the measured window)
     },
     reset: () => screen.getByTestId('BackButton').tap(), // TODO: return to the starting point
     ready: screen.getByText('Home'),

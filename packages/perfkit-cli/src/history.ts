@@ -6,6 +6,8 @@
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { compareWarnings, type DeviceMeta } from './device-meta.ts';
+import { HIGHER_IS_BETTER, METRIC_KEYS, round, type Aggregate, type MetricKey } from './metrics.ts';
+import type { PerfReport } from './report.ts';
 
 export const HISTORY_DIR = 'history';
 /** Retention: the newest N invocations per test+target; older entries are deleted on each write. `PERFKIT_HISTORY_KEEP` overrides (0 disables history). */
@@ -107,4 +109,102 @@ export function clearHistory(reportDir: string, filter?: string): string[] {
   const hit = keys.filter((k) => !f || k.includes(f));
   for (const k of hit) rmSync(join(root, k), { recursive: true, force: true });
   return hit;
+}
+
+/** What one earlier run contributes to a comparison: its identity and the p50/p95 of each measure (pooled across runs when the file holds several). */
+export type RunSnapshot = {
+  /** Report file name, `<test-slug>-<timestamp>.json`. */
+  file: string;
+  title: string;
+  /** Platform (or device name when unknown), as in the history key. */
+  target: string;
+  device: string;
+  startedAt: string;
+  status: 'passed' | 'failed';
+  measures: { name: string; aggregate: Aggregate }[];
+};
+
+export const targetOf = (r: Pick<PerfReport, 'platform' | 'deviceMeta' | 'device'>): string => r.platform ?? r.deviceMeta?.profile?.platform ?? r.device;
+
+export function snapshotOf(file: string, r: PerfReport): RunSnapshot {
+  const pooled = new Map((r.crossRun ?? []).map((c) => [c.name, c.pooled]));
+  return {
+    file,
+    title: r.title,
+    target: targetOf(r),
+    device: r.device,
+    startedAt: r.startedAt,
+    status: r.status,
+    measures: r.measures.filter((m) => m.aggregate || pooled.has(m.name)).map((m) => ({ name: m.name, aggregate: pooled.get(m.name) ?? m.aggregate })),
+  };
+}
+
+/** Runs of the same test that started before `cur`, newest first (every platform; the same platform and device are what compare cleanly, see `compareRuns().notes`). */
+export function earlierRuns(cur: RunSnapshot, all: RunSnapshot[]): RunSnapshot[] {
+  return all.filter((s) => s.title === cur.title && s.startedAt < cur.startedAt && s.file !== cur.file).sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+}
+
+/** The run to compare against by default: the newest earlier run on the same platform that has numbers (a failed run may have none), else none. */
+export const defaultCompare = (cur: RunSnapshot, earlier: RunSnapshot[]): RunSnapshot | undefined => earlier.find((s) => s.target === cur.target && s.measures.length > 0);
+
+export type StatDelta = {
+  cur: number | null;
+  prev: number | null;
+  /** cur - prev; null when either side is missing. */
+  delta: number | null;
+  /** Relative change in percent; null when prev is 0 or missing. */
+  pct: number | null;
+  verdict: 'better' | 'worse' | 'same' | null;
+};
+export type MetricDelta = { metric: MetricKey; p50: StatDelta; p95: StatDelta };
+export type MeasureComparison = { name: string; rows: MetricDelta[] };
+
+const statDelta = (metric: MetricKey, cur: number | null, prev: number | null): StatDelta => {
+  if (cur === null || prev === null) return { cur, prev, delta: null, pct: null, verdict: null };
+  const delta = round(cur - prev, 2);
+  const higher = HIGHER_IS_BETTER.includes(metric);
+  return { cur, prev, delta, pct: prev === 0 ? null : round(((cur - prev) / Math.abs(prev)) * 100, 1), verdict: delta === 0 ? 'same' : (delta > 0) === higher ? 'better' : 'worse' };
+};
+
+/** Per measure present in both runs, per metric: p50 and p95 now, before and the delta. Metrics reported by neither run are left out. */
+export function compareRuns(cur: RunSnapshot, prev: RunSnapshot): MeasureComparison[] {
+  return cur.measures.flatMap((m) => {
+    const pm = prev.measures.find((x) => x.name === m.name);
+    if (!pm) return [];
+    const rows = METRIC_KEYS.filter((k) => m.aggregate[k] && (m.aggregate[k].p50 !== null || m.aggregate[k].p95 !== null || pm.aggregate[k]?.p50 != null || pm.aggregate[k]?.p95 != null)).map((k) => ({
+      metric: k,
+      p50: statDelta(k, m.aggregate[k].p50, pm.aggregate[k]?.p50 ?? null),
+      p95: statDelta(k, m.aggregate[k].p95, pm.aggregate[k]?.p95 ?? null),
+    }));
+    return [{ name: m.name, rows }];
+  });
+}
+
+/** Caveats on comparing two runs: another platform or device. */
+export function compareNotes(cur: RunSnapshot, prev: RunSnapshot): string[] {
+  if (cur.target !== prev.target) return [`different platform (${prev.target}, now ${cur.target})`];
+  return cur.device !== prev.device ? [`different device (${prev.device}, now ${cur.device})`] : [];
+}
+
+/** "+1.2 (+3.1%)", "0", "n/a". */
+export function fmtDelta(d: StatDelta): string {
+  if (d.delta === null) return 'n/a';
+  if (d.delta === 0) return '0';
+  return `${d.delta > 0 ? '+' : ''}${d.delta}${d.pct === null ? '' : ` (${d.pct > 0 ? '+' : ''}${d.pct}%)`}`;
+}
+
+/** Reads every report file in a directory as a snapshot (unreadable files skipped). */
+export function readSnapshots(dir: string): RunSnapshot[] {
+  let files: string[] = [];
+  try {
+    files = readdirSync(dir).filter((f) => f.endsWith('.json'));
+  } catch {}
+  const out: RunSnapshot[] = [];
+  for (const f of files) {
+    try {
+      const r = JSON.parse(readFileSync(join(dir, f), 'utf8')) as PerfReport;
+      if (r.title && r.startedAt && Array.isArray(r.measures)) out.push(snapshotOf(f, r));
+    } catch {}
+  }
+  return out;
 }

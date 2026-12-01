@@ -16,7 +16,7 @@ export function renderEnvPlans(tests: PlannedTest[], kind: EnvTargetKind): strin
   if (!tests.length) return 'no perf() tests in this file';
   const groups = new Map<string, string[]>();
   for (const t of tests) {
-    const text = t.environment ? renderPlan(planEnvironment(t.environment, kind), kind) : `perfkit-cli environment plan (${kind}): no perf.environment() declared`;
+    const text = t.environment ? renderPlan(planEnvironment(t.environment, kind), kind) : `Environment (${kind}): no perf.environment() declared`;
     groups.set(text, [...(groups.get(text) ?? []), t.title]);
   }
   const notes = ["Scopes only: defaults from perfReporter({ environment }) in e2e.config.ts are layered on top at run time.", "Unsupported options warn, and fail under enforce: 'fail' (the default with CI)."];

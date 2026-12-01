@@ -201,6 +201,67 @@ test('perf.device: inner scope replaces outer, tests outside keep none, invalid 
   scopes.end();
 });
 
+test('perf.device: { ios, android } sets one per platform, the plain name reaches both, inner wins', () => {
+  const file = '/p/a.perf.ts';
+  const s = new Scopes();
+  s.device({ ios: ' iPhone 16 ', android: 'Pixel 8' }, file);
+  let r: ReturnType<Scopes['resolve']> | undefined;
+  s.describe('only ios', () => { s.device({ ios: 'iPhone SE' }, file); r = s.resolve(file, 't'); }, file);
+  assert.equal(r?.byPlatform.ios.device, 'iPhone SE');
+  assert.equal(r?.byPlatform.android.device, 'Pixel 8');
+  s.describe('plain', () => { s.device('Galaxy', file); r = s.resolve(file, 't'); }, file);
+  assert.equal(r?.byPlatform.ios.device, 'Galaxy');
+  assert.equal(r?.byPlatform.android.device, 'Galaxy');
+  assert.equal(r?.device, 'Galaxy');
+  const o = s.resolve(file, 'outer');
+  assert.deepEqual([o.byPlatform.ios.device, o.byPlatform.android.device, o.device], ['iPhone 16', 'Pixel 8', undefined]);
+  for (const bad of [{}, { ios: '' }, { ios: 3 }, { windows: 'x' }, { ios: 'a', web: 'b' }]) assert.throws(() => s.device(bad as never, file), /perf\.device\(\{ ios\?, android\? \}\)/);
+});
+
+test('perf.budget: { ios, android } behaves like perf.platform, merges per scope and over a shared budget', () => {
+  const file = '/p/a.perf.ts';
+  const s = new Scopes();
+  s.budget('jank', { p50: 9, p95: 99 }, file);
+  s.budget('jank', { ios: { p50: 2, p95: 10 }, android: { p50: 5, p95: 15 } }, file);
+  s.budget('cpu', { android: { p95: 60 } }, file);
+  let r: ReturnType<Scopes['resolve']> | undefined;
+  s.describe('d', () => {
+    s.budget('jank', { ios: { p95: 20 } }, file);
+    r = s.resolve(file, 't');
+  }, file);
+  assert.deepEqual(r?.byPlatform.ios.budgets.jank, { p95: 20 });
+  assert.deepEqual(r?.byPlatform.android.budgets.jank, { p50: 5, p95: 15 });
+  assert.deepEqual(r?.byPlatform.android.budgets.cpu, { p95: 60 });
+  assert.equal(r?.byPlatform.ios.budgets.cpu, undefined);
+  assert.deepEqual(r?.budgets.jank, { p50: 9, p95: 99 });
+  // same result as the perf.platform spelling
+  const t = new Scopes();
+  t.budget('jank', { p50: 9, p95: 99 }, file);
+  t.platform('ios', () => t.budget('jank', { p50: 2, p95: 10 }, file), file);
+  t.platform('android', () => t.budget('jank', { p50: 5, p95: 15 }, file), file);
+  const o = s.resolve(file, 'o'), q = t.resolve(file, 'o');
+  assert.deepEqual(o.byPlatform.ios.budgets.jank, q.byPlatform.ios.budgets.jank);
+  assert.deepEqual(o.byPlatform.android.budgets.jank, q.byPlatform.android.budgets.jank);
+  // inside perf.platform: own platform ok, other platform rejected
+  t.platform('ios', () => t.budget('hitch', { ios: { p50: 1 } }, file), file);
+  assert.deepEqual(t.resolve(file, 'o').byPlatform.ios.budgets.hitch, { p50: 1 });
+  assert.throws(() => t.platform('ios', () => t.budget('hitch', { android: { p50: 1 } }, file), file), /'android' value inside perf\.platform\('ios'/);
+});
+
+test('perf.budget: clear errors for unknown platform keys and malformed limits', () => {
+  const s = new Scopes();
+  const f = '/p/a.perf.ts';
+  assert.throws(() => s.budget('jank', { ios: { p50: 1 }, windows: { p50: 1 } } as never, f), /unknown platform 'windows'/);
+  assert.throws(() => s.budget('jank', { web: { p50: 1 } } as never, f), /unknown key 'web'/);
+  assert.throws(() => s.budget('jank', { p50: 1, ios: { p50: 1 } } as never, f), /can't be mixed with platform keys/);
+  assert.throws(() => s.budget('jank', { ios: {} } as never, f), /'ios' limits are/);
+  assert.throws(() => s.budget('jank', { ios: { p99: 1 } } as never, f), /'ios' limits are/);
+  assert.throws(() => s.budget('jank', { ios: 5 } as never, f), /'ios' limits are/);
+  assert.throws(() => s.budget('jank', {} as never, f), /plain limits are/);
+  assert.throws(() => s.budget('jank', null as never, f), /limits are/);
+  assert.throws(() => s.budget('jank', { p50: 'x' } as never, f), /plain limits are/);
+});
+
 test('perf.display: merges per key through the scopes, validates names, throws inside a running test', () => {
   const file = '/p/a.perf.ts';
   const s = new Scopes();

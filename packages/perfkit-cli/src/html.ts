@@ -4,7 +4,8 @@ import { THERMAL_NAMES } from './core/metrics/lab/state.ts';
 import { budgetOp, type Aggregate, type BudgetCheck, type MetricKey } from './metrics.ts';
 import { compareWarnings, deviceLine, freqLabel, outcomeLabel, reportWarnings, runDeviceNotes, valueOf, type DeviceMeta, type DeviceState, type Reading } from './device-meta.ts';
 import { isProblem } from './environment-capabilities.ts';
-import { fmt, networkWarnings, runsOf, type MeasureRecord, type NetworkRecord, type PerfReport, type PhaseRecord, type StepRecord } from './report.ts';
+import { compareNotes, compareRuns, defaultCompare, earlierRuns, fmtDelta, snapshotOf, type RunSnapshot, type StatDelta } from './history.ts';
+import { LEGEND, METRIC_INFO, fmt, networkWarnings, planLine, runsOf, type MeasureRecord, type NetworkRecord, type PerfReport, type PhaseRecord, type StepRecord } from './report.ts';
 
 const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -16,6 +17,40 @@ const cacheOf = (p: PhaseRecord | null) => {
   if (!acts.length) return '';
   return acts.every((s) => s.source === 'cache-replay') ? 'hit' : 'miss';
 };
+
+/** p50/p95 per metric with the budget verdict and limit beside each value: one table per measure. Metric names carry their definition as a tooltip. */
+const metricsTable = (a: Aggregate | undefined, budgets: BudgetCheck[]): string => {
+  const cell = (k: MetricKey, stat: 'p50' | 'p95') => {
+    const v = (a as Aggregate)[k][stat];
+    const b = budgets.find((x) => x.metric === k && x.stat === stat);
+    if (!b) return `<td class="n">${esc(fmt(v))}</td>`;
+    const mark = b.skipped ? `<span class="badge skip" title="${esc(b.skipped)}">skipped</span>` : badge(b.pass, b.pass ? '✓' : '✗');
+    return `<td class="n ${b.skipped ? '' : b.pass ? 'ok' : 'bad'}"><b>${esc(fmt(v))}</b> ${mark} <span class="mut">${budgetOp(k) === '>=' ? '≥' : '≤'} ${b.limit}</span></td>`;
+  };
+  const keys = Object.keys(a ?? {}) as MetricKey[];
+  return `<table class="small metrics"><thead><tr><th>metric</th><th>p50</th><th>p95</th></tr></thead><tbody>${keys.map((k) => `<tr><td title="${esc(METRIC_INFO[k]?.def ?? '')}">${esc(k)} <span class="mut">${esc(METRIC_INFO[k]?.unit ?? '')}</span></td>${cell(k, 'p50')}${cell(k, 'p95')}</tr>`).join('')}</tbody></table>`;
+};
+
+const deltaCell = (d: StatDelta) => `<td class="n ${d.verdict === 'better' ? 'ok' : d.verdict === 'worse' ? 'bad' : 'mut'}">${esc(fmtDelta(d))}</td>`;
+
+/** Compare block: pick an earlier run of this test; each choice has its table pre-rendered, so it works as a static file. */
+function renderCompare(r: PerfReport, history: RunSnapshot[]): string {
+  const cur = snapshotOf('', r);
+  const earlier = earlierRuns(cur, history);
+  if (!earlier.length) return '';
+  const dflt = defaultCompare(cur, earlier);
+  const label = (e: RunSnapshot) => `${e.file} · ${e.startedAt.slice(0, 16).replace('T', ' ')} · ${e.device}${e.status === 'failed' ? ' · FAILED' : ''}`;
+  const tables = earlier
+    .map((e, i) => {
+      const notes = compareNotes(cur, e);
+      const body = compareRuns(cur, e)
+        .map((m) => `<h5>${esc(m.name)}</h5><table class="small"><thead><tr><th>metric</th><th>p50 now</th><th>p50 before</th><th>Δ</th><th>p95 now</th><th>p95 before</th><th>Δ</th></tr></thead><tbody>${m.rows.map((x) => `<tr><td>${esc(x.metric)}</td><td class="n">${esc(fmt(x.p50.cur))}</td><td class="n">${esc(fmt(x.p50.prev))}</td>${deltaCell(x.p50)}<td class="n">${esc(fmt(x.p95.cur))}</td><td class="n">${esc(fmt(x.p95.prev))}</td>${deltaCell(x.p95)}</tr>`).join('')}</tbody></table>`)
+        .join('');
+      return `<div class="cmp" data-prev="${i}"${e === dflt ? '' : ' hidden'}>${notes.map((n) => `<p class="warn">⚠ ${esc(n)}</p>`).join('')}${body || '<p class="mut">no measure in common</p>'}</div>`;
+    })
+    .join('');
+  return `<div class="compare"><h3>Compare <label class="aggpick">with <select class="f-prev"><option value="">none</option>${earlier.map((e, i) => `<option value="${i}"${e === dflt ? ' selected' : ''}>${esc(label(e))}</option>`).join('')}</select></label></h3>${tables}</div>`;
+}
 
 const badge = (pass: boolean, text?: string) => `<span class="badge ${pass ? 'ok' : 'bad'}">${text ?? (pass ? 'PASS' : 'FAIL')}</span>`;
 
@@ -63,7 +98,7 @@ const notesHtml = (m: DeviceMeta | undefined): string => {
   return n.length ? `<ul class="devnotes">${n.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
 };
 
-function renderDevice(m: DeviceMeta | undefined, history: string[] = [], notes = true): string {
+function renderDevice(m: DeviceMeta | undefined, history: string[] = [], notes = true, observer?: PerfReport['labObserver']): string {
   if (!m) return '';
   const cols = m.profile.platform === 'ios' ? iosStateCols : stateCols;
   const p = m.profile;
@@ -78,10 +113,10 @@ function renderDevice(m: DeviceMeta | undefined, history: string[] = [], notes =
   const env = e
     ? `<p class="mut">environment requested <code>${esc(JSON.stringify(e.requested))}</code>, enforce <b>${esc(e.enforce)}</b>${e.note ? ` · ${esc(e.note)}` : ''}</p>${e.options.length ? `<table class="small"><thead><tr><th>option</th><th>outcome</th><th>detail</th></tr></thead><tbody>${e.options.map((o) => { const name = outcomeLabel(o); const bad = isProblem(name); const detail = o.outcome === 'checklist' || o.outcome === 'unsupported' ? o.how : [o.before, o.after].filter(Boolean).join(' → '); return `<tr><td>${esc(o.option)}${'value' in o ? ` <code>${esc(o.value)}</code>` : ''}</td><td class="${bad ? 'bad' : ''}" title="${esc(o.error ?? '')}">${esc(name)}</td><td>${esc(detail)}${o.error ? ` · ${esc(o.error)}` : ''}</td></tr>`; }).join('')}</tbody></table>` : ''}`
     : '<p class="mut">no perf.environment() declared</p>';
-  return `<div class="conditions"><p class="meta">conditions: ${esc(line ?? '')}</p>${warns}${notes ? notesHtml(m) : ''}<details><summary>Device conditions</summary><div class="scroll"><table class="small"><tbody>${profile}</tbody></table>${state}${env}</div></details></div>`;
+  return `<div class="conditions"><p class="meta">conditions: ${esc(line ?? '')}</p>${warns}${notes ? notesHtml(m) : ''}<details><summary>Device conditions</summary>${observer ? `<p class="mut">observer: ${esc(observerLine(observer))}</p>` : ''}<div class="scroll"><table class="small"><tbody>${profile}</tbody></table>${state}${env}</div></details></div>`;
 }
 
-function renderCard(r: PerfReport): string {
+function renderCard(r: PerfReport, history: RunSnapshot[]): string {
   const passed = r.status === 'passed';
   const budgetsTotal = r.measures.reduce((n, m) => n + m.budgets.length, 0);
   const budgetsFailed = r.measures.reduce((n, m) => n + m.budgets.filter((b) => !b.pass).length, 0);
@@ -102,15 +137,8 @@ function renderCard(r: PerfReport): string {
             `<tr class="iter ${it.phase}" data-phase="${it.phase}"><td class="n">${it.n}</td><td>${it.phase}</td><td>${phaseCell(it.run)}</td><td>${phaseCell(it.reset)}</td><td>${phaseCell(it.ready)}</td><td>${[cacheOf(it.run) && `run:${cacheOf(it.run)}`, cacheOf(it.reset) && `reset:${cacheOf(it.reset)}`].filter(Boolean).join(' ') || '–'}</td><td class="n" title="${esc(it.displayNote ?? (it.displayStart ? `from ${it.displayStart}` : ''))}">${fmt(it.metrics.initialDisplay)}</td><td class="n" title="${esc(it.displayNote ?? '')}">${fmt(it.metrics.fullDisplay)}</td><td class="n">${fmt(it.metrics.cpu)}</td><td class="n">${fmt(it.metrics.memory)}</td><td class="n">${fmt(it.metrics.jank)}</td><td class="n">${fmt(it.metrics.hitch)}</td><td class="n" title="${esc(it.metricsGap ?? '')}">${fmt(it.windowMs)}${it.metricsGap ? ' <b>gap</b>' : ''}${it.unmocked?.length ? ` <b title="${esc(it.unmocked.map(describeUnmocked).join('; '))}">unmocked</b>` : ''}</td><td class="n">${fmt(it.sampleCount)}</td></tr>`,
         )
         .join('');
-      const agg = m.aggregate ? Object.entries(m.aggregate).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${esc(fmt(v.p50))}</td><td class="n">${esc(fmt(v.p95))}</td></tr>`).join('') : '';
-      const budgets = m.budgets.length
-        ? `<table class="small"><thead><tr><th></th><th>budget</th><th>limit</th><th>actual</th></tr></thead><tbody>${m.budgets
-            .map((b) => `<tr><td>${b.skipped ? `<span class="badge skip" title="${esc(b.skipped)}">skipped</span>` : badge(b.pass, b.pass ? '✓' : '✗')}</td><td>${esc(b.metric)}.${esc(b.stat)}</td><td class="n">${budgetOp(b.metric) === ">=" ? "≥" : "≤"} ${b.limit}</td><td class="n ${b.skipped ? 'mut' : b.pass ? 'ok' : 'bad'}">${fmt(b.actual)}</td></tr>`)
-            .join('')}</tbody></table>`
-        : '<p class="mut">no budgets</p>';
       return `<div class="measure"><h4>measure <code>${esc(m.name)}</code></h4>
-<div class="cols"><div><h5>Aggregate <span class="mut">(measured only)</span></h5><table class="small"><thead><tr><th>metric</th><th>p50</th><th>p95</th></tr></thead><tbody>${agg}</tbody></table></div>
-<div><h5>Budgets</h5>${budgets}</div></div>
+${metricsTable(m.aggregate, m.budgets)}
 <details class="iters" open><summary>Iterations (<span class="shown">${m.iterations.length}</span>/${m.iterations.length})</summary><div class="scroll"><table><thead><tr><th>#</th><th>phase</th><th>run</th><th>reset</th><th>ready</th><th>cache</th><th>initialDisplay ms</th><th>fullDisplay ms</th><th title="% of one core over the samples bracketing the run">cpu %</th><th title="peak, MB">mem MB</th><th title="% of frames that missed their deadline">jank %</th><th title="time lost to missed frames, ms per second">hitch ms/s</th><th title="wall time the cpu figure covers">window ms</th><th>samples</th></tr></thead><tbody>${rows}</tbody></table></div></details></div>`;
   };
   const allRuns = runsOf(r);
@@ -123,18 +151,12 @@ function renderCard(r: PerfReport): string {
         : inner;
     })
     .join('');
-  const aggTable = (a: Aggregate) =>
-    `<table class="small"><thead><tr><th>metric</th><th>p50</th><th>p95</th></tr></thead><tbody>${(Object.entries(a) as [MetricKey, { p50: number | null; p95: number | null }][]).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${esc(fmt(v.p50))}</td><td class="n">${esc(fmt(v.p95))}</td></tr>`).join('')}</tbody></table>`;
-  const budgetTable = (bs: BudgetCheck[]) =>
-    bs.length
-      ? `<table class="small"><thead><tr><th></th><th>budget</th><th>limit</th><th>actual</th></tr></thead><tbody>${bs.map((b) => `<tr><td>${b.skipped ? `<span class="badge skip" title="${esc(b.skipped)}">skipped</span>` : badge(b.pass, b.pass ? '✓' : '✗')}</td><td>${esc(b.metric)}.${esc(b.stat)}</td><td class="n">${budgetOp(b.metric) === ">=" ? "≥" : "≤"} ${b.limit}</td><td class="n ${b.skipped ? 'mut' : b.pass ? 'ok' : 'bad'}">${fmt(b.actual)}</td></tr>`).join('')}</tbody></table>`
-      : '<p class="mut">no budgets</p>';
   const crossHtml = (r.crossRun ?? [])
     .map(
       (cm) =>
         `<div class="measure cross"><h4>measure <code>${esc(cm.name)}</code> across ${cm.runs} runs</h4>
-<div class="cols"><div data-agg="pooled"><h5>Pooled <span class="mut">(every measured iteration of every run)</span></h5>${aggTable(cm.pooled)}<h5>Budgets</h5>${budgetTable(cm.budgets.pooled)}</div>
-<div data-agg="median" hidden><h5>Median of runs <span class="mut">(median of per-run p50 / p95)</span></h5>${aggTable(cm.median)}<h5>Budgets</h5>${budgetTable(cm.budgets.median)}</div></div></div>`,
+<div data-agg="pooled"><h5>Pooled <span class="mut">(all measured iterations; gates the budgets)</span></h5>${metricsTable(cm.pooled, cm.budgets.pooled)}</div>
+<div data-agg="median" hidden><h5>Median of runs <span class="mut">(of per-run p50 / p95)</span></h5>${metricsTable(cm.median, cm.budgets.median)}</div></div>`,
     )
     .join('');
   const crossBlock = crossHtml
@@ -142,18 +164,19 @@ function renderCard(r: PerfReport): string {
     : '';
   return `<section class="card" data-title="${esc(r.title)}" data-status="${r.status}">
 <header><h2>${esc(r.title)}</h2>${badge(passed, r.status.toUpperCase())}</header>
-<p class="meta">device <b>${esc(r.device)}</b> · build ${esc(r.build)} · ${r.iterations.warmup} warmup + ${r.iterations.measured} measured · ${(r.durationMs / 1000).toFixed(1)}s · ${esc(r.startedAt)}${r.metricSources?.length ? ` · real: ${esc(r.metricSources.join(', '))}` : ''}${budgetsTotal ? ` · budgets ${budgetsTotal - budgetsFailed}/${budgetsTotal} pass` : ''}</p>
-${r.labObserver ? `<p class="meta observer">observer: ${esc(observerLine(r.labObserver))}</p>` : ''}${renderNetwork(r.network)}${renderDevice(r.deviceMeta, r.previousRun?.warnings, runsOf(r).length < 2)}${r.error ? `<p class="err">error: ${esc(r.error)}</p>` : ''}
-<details class="mocks" open><summary>Mocks (${r.mocks.length})</summary><div class="scroll"><table><thead><tr><th>route</th><th>kind</th><th>input</th><th>fixture</th><th>hash</th><th>status</th><th>items</th></tr></thead><tbody>${mocks}</tbody></table></div></details>
-${crossBlock}${runsHtml}</section>`;
+<p class="meta"><b>${esc(planLine(r))}</b>${r.metricSources?.length ? ` · ${esc(r.metricSources.join(', '))}` : ''}${budgetsTotal ? ` · budgets <b class="${budgetsFailed ? 'bad' : 'ok'}">${budgetsTotal - budgetsFailed}/${budgetsTotal}</b>` : ''}</p>
+${r.error ? `<p class="err">error: ${esc(r.error)}</p>` : ''}${renderNetwork(r.network)}${renderDevice(r.deviceMeta, r.previousRun?.warnings, runsOf(r).length < 2, r.labObserver)}
+${r.mocks.length ? `<details class="mocks" open><summary>Mocks (${r.mocks.length})</summary><div class="scroll"><table><thead><tr><th>route</th><th>kind</th><th>input</th><th>fixture</th><th>hash</th><th>status</th><th>items</th></tr></thead><tbody>${mocks}</tbody></table></div></details>` : ''}
+${crossBlock}${runsHtml}${renderCompare(r, history)}</section>`;
 }
 
 /** Unmocked requests of the run: the policy, a warning when one touched a measured window, and every request seen. */
 function renderNetwork(n: NetworkRecord | undefined): string {
   if (!n) return '';
   const warns = networkWarnings(n).map((w) => `<p class="warn">⚠ ${esc(w)}</p>`).join('');
-  const rows = n.requests.map((q) => `<tr${q.inMeasuredWindow ? ' class="bad"' : ''}><td>${esc(q.time)}</td><td>${esc(`${q.method} ${q.url}`)}</td><td>${q.policy}</td><td class="n">${q.inFlightMs === undefined ? 'still in flight' : `${q.inFlightMs} ms`}</td><td>${q.inMeasuredWindow ? '<b>yes</b>' : 'no'}</td></tr>`).join('');
-  return `<p class="meta">network: unmocked requests are ${n.unmocked === 'passthrough' ? 'passed through to the real network' : 'blocked (503)'}</p>${warns}${rows ? `<details class="mocks"${n.flaggedIterations ? ' open' : ''}><summary>Unmocked requests (${n.requests.length})</summary><div class="scroll"><table><thead><tr><th>time</th><th>request</th><th>policy</th><th>in flight</th><th>in a measured window</th></tr></thead><tbody>${rows}</tbody></table></div></details>` : ''}`;
+  const rows = n.requests.map((q) => `<tr${q.inMeasuredWindow ? ' class="bad"' : ''}><td>${esc(q.time)}</td><td>${esc(`${q.method} ${q.url}`)}</td><td class="n">${q.inFlightMs === undefined ? 'still in flight' : `${q.inFlightMs} ms`}</td><td>${q.inMeasuredWindow ? '<b>yes</b>' : 'no'}</td></tr>`).join('');
+  const inside = n.requests.filter((q) => q.inMeasuredWindow).length;
+  return `${warns}${rows ? `<details class="mocks"${n.flaggedIterations ? ' open' : ''}><summary>Unmocked requests: ${n.unmocked === 'passthrough' ? 'passed through' : 'blocked (503)'} · ${n.requests.length} seen, ${inside} in a measured window</summary><div class="scroll"><table><thead><tr><th>time</th><th>request</th><th>in flight</th><th>in a measured window</th></tr></thead><tbody>${rows}</tbody></table></div></details>` : `<p class="meta">unmocked requests: ${n.unmocked === 'passthrough' ? 'passed through' : 'blocked (503)'} · none seen</p>`}`;
 }
 
 const CSS = `:root{color-scheme:light dark;--bg:#fff;--card:#f6f8fa;--fg:#1b1f24;--mut:#6a737d;--line:#d0d7de;--ok:#1a7f37;--bad:#cf222e;--okbg:#dafbe1;--badbg:#ffebe9}
@@ -168,7 +191,7 @@ h1{margin:0 0 4px}h2{margin:0;font-size:18px}h4{margin:16px 0 4px}h5{margin:8px 
 .warn{color:var(--bad);font-size:13px}.devnotes{font-size:12px;margin:4px 0 4px 18px;padding:0}.conditions .meta{margin:0}.ok{color:var(--ok)}.bad,.err{color:var(--bad)}.step{font-size:12px}
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;margin:6px 0}th,td{border:1px solid var(--line);padding:3px 8px;text-align:left;vertical-align:top;white-space:nowrap}th{background:rgba(127,127,127,.08)}td.n{text-align:right;font-variant-numeric:tabular-nums}
 table.small{width:auto}td .err{white-space:normal;max-width:360px}tr.warmup{opacity:.65}.cols{display:flex;gap:32px;flex-wrap:wrap}
-.run{border-top:2px solid var(--line);margin-top:16px;padding-top:4px}.run h3,.crossruns h3{font-size:15px;margin:8px 0}.aggpick{font-size:12px;font-weight:400;margin-left:12px}[data-agg][hidden]{display:none}
+.compare{border-top:2px solid var(--line);margin-top:16px;padding-top:4px}.compare h3{font-size:15px;margin:8px 0}[data-prev][hidden]{display:none}.legend{font-size:12px;color:var(--mut);margin:4px 0 8px}th[title],td[title]{cursor:help}.run{border-top:2px solid var(--line);margin-top:16px;padding-top:4px}.run h3,.crossruns h3{font-size:15px;margin:8px 0}.aggpick{font-size:12px;font-weight:400;margin-left:12px}[data-agg][hidden]{display:none}
 summary{cursor:pointer;font-weight:600;margin:6px 0}code{background:rgba(127,127,127,.15);padding:0 4px;border-radius:3px}.empty{color:var(--mut);display:none}`;
 
 const SCRIPT = `(function(){
@@ -188,20 +211,24 @@ function apply(){
   document.getElementById('count').textContent=shown+'/'+titles.length+' tests';
 }
 [t,s,p].forEach(function(e){e.addEventListener('change',apply)});apply();
+$('.f-prev').forEach(function(sel){sel.addEventListener('change',function(){
+  $('[data-prev]',sel.closest('.compare')).forEach(function(d){d.hidden=d.dataset.prev!==sel.value})
+})});
 $('.f-agg').forEach(function(sel){sel.addEventListener('change',function(){
   $('[data-agg]',sel.closest('.crossruns')).forEach(function(d){d.hidden=d.dataset.agg!==sel.value});
 })});
 })();`;
 
-export function renderHtml(reports: PerfReport[]): string {
+export function renderHtml(reports: PerfReport[], history: RunSnapshot[] = []): string {
   const failed = reports.filter((r) => r.status === 'failed').length;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Perf report</title><style>${CSS}</style></head><body>
-<h1>Perf report</h1><p class="banner">${reports.length} test${reports.length === 1 ? '' : 's'}, ${failed ? `<span class="bad">${failed} failed</span>` : '<span class="ok">all passed</span>'}. CPU, memory, jank and hitch are measured on the device; initialDisplay and fullDisplay come from the app's own paint events. Machinery columns (cache, mocks, reset/ready) are real. Warmup rows are dimmed and excluded from p50/p95.</p>
+<h1>Perf report <span class="meta">${reports.length} test${reports.length === 1 ? '' : 's'}, ${failed ? `<span class="bad">${failed} failed</span>` : '<span class="ok">all passed</span>'}</span></h1>
+<p class="legend">${esc(LEGEND)}</p>
 ${compareWarnings(reports).map((w) => `<p class="warn">⚠ ${esc(w)}</p>`).join('')}
 <div class="filters"><label>Test <select id="f-test"><option value="">all</option></select></label>
 <label>Status <select id="f-status"><option value="">all</option><option value="passed">passed</option><option value="failed">failed</option></select></label>
 <label>Iteration phase <select id="f-phase"><option value="">all</option><option value="warmup">warmup</option><option value="measured">measured</option></select></label>
 <span class="mut" id="count"></span></div>
-${reports.map(renderCard).join('')}<p class="empty" id="empty">No tests match the filters.</p>
+${reports.map((r) => renderCard(r, history)).join('')}<p class="empty" id="empty">No tests match the filters.</p>
 <script>${SCRIPT}</script></body></html>`;
 }

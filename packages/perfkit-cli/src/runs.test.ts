@@ -82,7 +82,8 @@ test('markdown and html show each run as its own table plus the cross-run aggreg
   assert.match(md, /### Run 1\/2/);
   assert.match(md, /### Run 2\/2/);
   assert.match(md, /### Across 2 runs/);
-  assert.match(md, /pooled p50 \| pooled p95 \| median-of-runs p50/);
+  assert.match(md, /pooled over every measured iteration of every run/);
+  assert.match(md, /Median of the per-run p50/);
   const html = renderHtml([merged]);
   assert.match(html, /Run 2\/2/);
   assert.match(html, /data-agg="pooled"/);

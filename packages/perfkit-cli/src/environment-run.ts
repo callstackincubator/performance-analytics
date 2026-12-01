@@ -3,6 +3,7 @@
  * or the iOS device controls (env-ios-run.ts) plus a printed checklist for what perfkit-cli cannot set. Decisions live in environment.ts.
  */
 import { join } from 'node:path';
+import * as clack from '@clack/prompts';
 import type { EnvResult } from './env-run.ts';
 import { withEnvironment } from './env-run.ts';
 import { applyIosEnvironment, resolveIosApp } from './env-ios-run.ts';
@@ -15,7 +16,7 @@ export type EnvTarget = { platform?: string; kind?: string; id?: string; appId?:
 export type EnvironmentOutcome = { cfg: EnvironmentConfig; enforce: 'warn' | 'fail'; kind?: EnvTargetKind; plan: PlanLine[]; results: EnvResult[]; note?: string };
 
 type Deps = { withEnvironment: typeof withEnvironment; applyIos: typeof applyIosEnvironment; resolveIosApp: typeof resolveIosApp; log: (m: string) => void; env: Record<string, string | undefined>; onEnvironment?: (o: EnvironmentOutcome) => void };
-const defaults = (): Deps => ({ withEnvironment, applyIos: applyIosEnvironment, resolveIosApp, log: (m) => console.warn(m), env: process.env });
+const defaults = (): Deps => ({ withEnvironment, applyIos: applyIosEnvironment, resolveIosApp, log: (m) => clack.log.message(m), env: process.env });
 
 /**
  * Runs `fn` inside the declared environment. No config -> just `fn`. Otherwise prints the plan (environment-capabilities.ts) first, and
@@ -35,12 +36,12 @@ export async function runInEnvironment<T>(cfg: EnvironmentConfig | undefined, ta
     return fn();
   }
   const plan = planEnvironment(cfg, kind);
-  d.log(renderPlan(plan, kind));
+  d.log(renderPlan(plan, kind, Boolean(process.stdout.isTTY) && !process.env.NO_COLOR));
   const unsupported = unsupportedProblems(plan, kind);
   if (unsupported.length) {
     d.onEnvironment?.({ cfg, enforce, kind, plan, results: [] });
     if (enforce === 'fail') throw new Error(failureMessage(unsupported));
-    d.log(`perfkit-cli environment: warning, unsupported options are ignored (enforce: 'warn'):\n${unsupported.map((p) => `  - ${p}`).join('\n')}`);
+    d.log(`Environment warning, unsupported options are ignored (enforce: 'warn'):\n${unsupported.map((p) => `  - ${p}`).join('\n')}`);
   }
   if (kind === 'ios-simulator') {
     d.onEnvironment?.({ cfg, enforce, kind, plan, results: [] });
@@ -49,10 +50,10 @@ export async function runInEnvironment<T>(cfg: EnvironmentConfig | undefined, ta
   const report = (results: EnvResult[]) => {
     d.onEnvironment?.({ cfg, enforce, kind, plan, results });
     const { problems, applied } = assess(results, plan);
-    if (applied.length) d.log(`perfkit-cli environment: ${applied.join('; ')}`);
+    if (applied.length && !problems.length) d.log(`Environment ready: ${applied.length} setting${applied.length === 1 ? '' : 's'} applied or verified`);
     if (problems.length) {
       if (enforce === 'fail') throw new Error(failureMessage(problems));
-      d.log(`perfkit-cli environment: warning, measuring anyway (enforce: 'warn'):\n${problems.map((p) => `  - ${p}`).join('\n')}`);
+      d.log(`Environment warning, measuring anyway (enforce: 'warn'):\n${problems.map((p) => `  - ${p}`).join('\n')}`);
     }
   };
   if (kind === 'ios-device') {

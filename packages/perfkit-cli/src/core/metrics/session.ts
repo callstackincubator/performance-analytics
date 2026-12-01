@@ -4,6 +4,7 @@ import type { LabSink } from './lab/sink.ts';
 import { computeFrames } from './lab/frames.ts';
 import { unmockedInWindow, unmockedRequests } from './lab/unmocked.ts';
 import { computeDisplay, DISPLAY_GRACE_MS, type DisplaySpec } from './lab/display.ts';
+import { awaitFirstSamples } from './lab/first-run.ts';
 import { errorMessage } from './types.ts';
 import type { IterationMetrics, MetricsTarget } from './types.ts';
 
@@ -58,6 +59,10 @@ export type StartOptions = {
   lab: LabSink;
   /** Max wait for the app's first sample (default 15 s). */
   firstSampleMs?: number;
+  /** On a first-run miss: show what to accept on the device and keep waiting (default: when stdin/stdout are a TTY); false fails at once. */
+  interactive?: boolean;
+  /** How long to keep waiting after the first-run note (default 5 min). */
+  patienceMs?: number;
 };
 
 const PID_ATTEMPTS = 20;
@@ -77,11 +82,7 @@ export async function startMetrics(options: StartOptions): Promise<MetricsSessio
   let labControlled = false;
 
   const startLab = async (sink: LabSink) => {
-    try {
-      await sink.waitForSamples(options.firstSampleMs ?? LAB_FIRST_SAMPLE_MS);
-    } catch (e) {
-      throw new Error(`${errorMessage(e)}. ${labHint(target)}`);
-    }
+    await awaitFirstSamples(sink, { platform: target.platform === 'android' ? 'android' : 'ios', timeoutMs: options.firstSampleMs ?? LAB_FIRST_SAMPLE_MS, interactive: options.interactive, patienceMs: options.patienceMs });
   };
 
   try {
@@ -151,7 +152,3 @@ export async function startMetrics(options: StartOptions): Promise<MetricsSessio
   };
 }
 
-function labHint(target: MetricsTarget): string {
-  if (target.platform === 'android') return 'The app must be built with perfkit-cli build android (lab mode) and launched by this run; the sink is reached over adb reverse, so check `adb devices`.';
-  return 'The app must be built with perfkit-cli build ios (lab mode), launched by this run, on the same network as this Mac, with Local Network allowed.';
-}

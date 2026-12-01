@@ -105,12 +105,12 @@ test('runInEnvironment: iOS prints the plan (checklist steps included) and appli
   const seen: any[] = [];
   const v = await runInEnvironment({ lowPower: 'off', doNotDisturb: true, otherApps: 'closed', install: 'clear-data' }, iosDevice, '/x', async () => 'ran', { ...iosDeps([res({ option: 'otherApps' })], seen), withEnvironment: (() => assert.fail('no adb on iOS')) as any, log: (m) => logs.push(m), env: {} });
   assert.equal(v, 'ran');
-  assert.match(logs[0], /^perfkit-cli environment plan \(iPhone\):/);
-  assert.match(logs[0], /lowPower\s+off\s+check\s+\(read from the app; turn it off in Settings > Battery/);
-  assert.match(logs[0], /doNotDisturb\s+on\s+checklist\s+\(turn it on \(Control Center > Focus\)/);
+  assert.match(logs[0], /^Environment \(iPhone\)/);
+  assert.match(logs[0], /lowPower\s+off\s+check\s+battery saver off/);
+  assert.match(logs[0], /doNotDisturb\s+on\s+checklist\s+turn it on \(Control Center > Focus\)/);
   assert.match(logs[0], /otherApps\s+closed\s+set/);
   assert.deepEqual(seen[0], { udid: 'U', wanted: { appId: 'com.x', install: 'clear-data', otherApps: 'closed', app: '/b/X.app' } });
-  assert.match(logs.join('\n'), /otherApps: set/);
+  assert.match(logs.join('\n'), /Environment ready: 1 setting/);
 });
 
 test('runInEnvironment: iOS failed/skipped options warn, or stop before fn under fail; checklist alone never fails', async () => {
@@ -132,7 +132,7 @@ test('runInEnvironment: iOS simulators list every option as unsupported: a warni
   let ran = 0;
   await runInEnvironment({ otherApps: 'closed', screen: 'awake', enforce: 'warn' }, sim, '/x', async () => ran++, { applyIos: (() => assert.fail('no')) as any, log: (m) => logs.push(m), env: {}, onEnvironment: (o) => seen.push(o) });
   assert.equal(ran, 1);
-  assert.match(logs.join('\n'), /plan \(iOS simulator\)[\s\S]*otherApps\s+closed\s+unsupported[\s\S]*warning, unsupported options are ignored[\s\S]*screen awake: unsupported on iOS simulator/);
+  assert.match(logs.join('\n'), /Environment \(iOS simulator\)[\s\S]*otherApps\s+closed\s+unsupported[\s\S]*Environment warning, unsupported options are ignored[\s\S]*screen awake: unsupported on iOS simulator/);
   assert.deepEqual(seen[0].plan.map((l: any) => l.action), ['unsupported', 'unsupported']);
   await assert.rejects(runInEnvironment({ otherApps: 'closed', enforce: 'fail' }, sim, '/x', async () => ran++, { log: () => {}, env: {} }), /enforce: 'fail'[\s\S]*otherApps closed: unsupported on iOS simulator/);
   assert.equal(ran, 1);
@@ -144,7 +144,7 @@ test('runInEnvironment: Android cooldown is supported (no warning); an emulator 
   for (const kind of ['device', 'emulator']) {
     const logs: string[] = [];
     await runInEnvironment({ cooldown: {}, enforce: 'fail' }, { platform: 'android', kind, id: 'S1', appId: 'com.x' }, '/x', async () => 0, { withEnvironment: fakeWith([res({ option: 'install' })]), log: (m) => logs.push(m), env: {} });
-    assert.match(logs[0], new RegExp(`plan \\(Android ${kind}\\)[\\s\\S]*cooldown\\s+≤120s\\s+set`));
+    assert.match(logs[0], new RegExp(`Environment \\(Android ${kind}\\)[\\s\\S]*cooldown\\s+≤120s\\s+set`));
     assert.doesNotMatch(logs.join('\n'), /unsupported/);
   }
 });

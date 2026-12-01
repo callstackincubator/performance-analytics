@@ -56,6 +56,7 @@ export class LabSink {
   private controlEver = false;
   private controlWaited = false;
   private windowOpen = false;
+  private requestCount = 0;
   private readonly listeners = new Set<() => void>();
   private readonly epochNow: () => number;
   private readonly origin: number;
@@ -80,6 +81,7 @@ export class LabSink {
   /** Handles one request. Pure of sockets so it is testable with recorded bodies. */
   handle(path: string, body: string): { status: number; body?: string } {
     const recv = this.hostNow();
+    this.requestCount++;
     if (path.startsWith('/lab/ping')) {
       const reply: { th: number; hold?: number } = { th: this.epochNow() };
       if (this.holdMs > 0) reply.hold = this.holdMs;
@@ -129,6 +131,7 @@ export class LabSink {
   /** One `GET /lab/control` arrived (`url` carries `ack`); `respond` answers it when there is something to say. */
   control(url: string, respond: Responder): void {
     const recv = this.hostNow();
+    this.requestCount++;
     this.ingest.ping(recv); // control traffic is network I/O too: inside (t0, t1) it is a leak
     this.lastControl = recv;
     this.controlEver = true;
@@ -245,10 +248,16 @@ export class LabSink {
     return typeof addr === 'object' && addr ? addr.port : port;
   }
 
+  /** Requests of any kind the sink has served: nonzero means the app reached it (the SDK runs and the network path works), zero means nothing got through. */
+  get requests(): number {
+    return this.requestCount;
+  }
+
   /** Resolves with the host time the first sample has arrived; rejects after `timeoutMs`. */
-  async waitForSamples(timeoutMs: number): Promise<void> {
+  async waitForSamples(timeoutMs: number, signal?: AbortSignal): Promise<void> {
     const until = this.hostNow() + timeoutMs;
     while (this.ingest.sampleCount === 0) {
+      if (signal?.aborted) throw new Error('wait aborted');
       if (this.hostNow() > until) throw new Error(`no lab samples arrived within ${Math.round(timeoutMs / 1000)} s`);
       await sleep(50);
     }

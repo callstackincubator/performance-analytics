@@ -257,3 +257,10 @@ test('runBuildCommand: expo run:ios ends as success once it only streams device 
   assert.equal(r.status, 0);
   assert.ok(Date.now() - t0 < 10_000);
 });
+
+test('parseBuildArgs: --udid is --device, also after `--`, so it never reaches run-ios', () => {
+  assert.deepEqual(parseBuildArgs(['--udid', '00008150-000A5C3421B8C01C']), { device: '00008150-000A5C3421B8C01C', dryRun: false, filters: [], rest: [] });
+  assert.deepEqual(parseBuildArgs(['--', '--udid', 'U1', '--mode', 'Debug']), { device: 'U1', dryRun: false, filters: [], rest: ['--mode', 'Debug'] });
+  assert.deepEqual(parseBuildArgs(['--', '--device=Hur iPhone']), { device: 'Hur iPhone', dryRun: false, filters: [], rest: [] });
+  assert.match(parseBuildArgs(['--udid']) as string, /--udid needs the device/);
+});

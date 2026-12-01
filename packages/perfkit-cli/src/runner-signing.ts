@@ -92,16 +92,16 @@ agent-device installs a runner app on the iPhone, and iOS only installs apps sig
   if (!i.env[BUNDLE_VAR]?.trim()) env[BUNDLE_VAR] = bundle;
   if (Object.keys(env).length) {
     const from = shellTeam ? TEAM_VAR : i.appTeam ? 'the built app' : 'the Xcode project';
-    notes.push(`perfkit-cli run: signing the agent-device UI runner with team ${team} (from ${from}) as ${bundle}; set ${TEAM_VAR} / ${BUNDLE_VAR} to override.`);
-    if (!i.env[BUNDLE_VAR]?.trim() && reused) notes.push(`perfkit-cli run: reusing the runner already installed on the phone (${reused}), so no app is added.`);
-    else if (!i.env[BUNDLE_VAR]?.trim() && i.installed?.length) notes.push(`perfkit-cli run: no agent-device runner is installed on the phone, so ${bundle} will be added. A free developer team allows only 3 apps per device: delete one first if the install fails.`);
+    const free = !i.env[BUNDLE_VAR]?.trim() && !reused && !!i.installed?.length;
+    notes.push(`Team    ${team} (from ${from})`, `Runner  ${bundle}${!i.env[BUNDLE_VAR]?.trim() && reused ? ' (already on the phone, nothing added)' : ''}`, `Override with ${TEAM_VAR} / ${BUNDLE_VAR}`);
+    if (free) notes.push('Not on the phone yet: a free developer team allows 3 apps per device, so delete one if the install fails.');
   }
   if (i.daemon) {
     const dTeam = i.daemon.env?.[TEAM_VAR] ?? '';
     const dBundle = i.daemon.env?.[BUNDLE_VAR] || DEFAULT_RUNNER_ID;
     const stop = `npx agent-device daemon stop --state-dir ${i.daemon.stateDir}`;
     if (!i.daemon.env) {
-      notes.push(`perfkit-cli run: an agent-device daemon (pid ${i.daemon.pid}) is running and its signing could not be read; it keeps the environment it started with. If the runner fails to sign, run: ${stop}`);
+      notes.push(`The agent-device daemon (pid ${i.daemon.pid}) is running and its signing could not be read. If the runner fails to sign, run: ${stop}`);
     } else if (dTeam !== team || dBundle !== bundle) {
       return {
         env,

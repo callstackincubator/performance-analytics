@@ -468,8 +468,11 @@ test('example contract: runs, cpu/memory budgets and per-platform jank budgets a
   const example = planInit(project()).actions.find((a) => a.path === EXAMPLE_CONTRACT)!.content!;
   assert.match(example, /^perf\.runs\(1\);/m);
   assert.match(example, /^perf\.iterations\(\{ warmup: 1, measured: 10 \}\);/m);
-  for (const p of ['ios', 'android']) assert.match(example, new RegExp(`^perf\\.platform\\('${p}', \\(\\) => perf\\.budget\\('jank'`, 'm'));
-  assert.doesNotMatch(example, /^perf\.budget\('jank'/m);
+  assert.match(example, /^perf\.budget\('jank', \{ ios: \{ p50: 2, p95: 10 \}, android: \{ p50: 5, p95: 15 \} \}\);/m);
+  assert.doesNotMatch(example, /perf\.platform/);
+  assert.match(example, /^perf\.environment\(\{ lowPower: 'off', screen: 'awake', doNotDisturb: true, cooldown: \{\}, otherApps: 'closed' \}\);/m);
+  assert.match(example, /\/\/ TODO: wait until the screen has finished loading \(this ends the measured window\)/);
+  assert.doesNotMatch(example, /fully displayed/);
   for (const m of ['cpu', 'memory']) assert.match(example, new RegExp(`^perf\\.budget\\('${m}'`, 'm'));
   assert.doesNotMatch(example, /fullDisplay|initialDisplay|hitch|perf\.display/);
   assert.deepEqual(example.match(/^\/\/ perf\.\w+/gm), ['// perf.mock', '// perf.mock']);

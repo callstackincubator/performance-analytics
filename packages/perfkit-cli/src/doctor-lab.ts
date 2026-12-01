@@ -116,8 +116,40 @@ export async function androidLabChecks(root: string, serial: string, deps: { adb
     { label: 'lab: SDK installed', ok: !sdk, detail: sdk ?? 'margelo-analytics-sdk with lab mode' },
     { label: 'lab: flag in build', ok: !flag, detail: flag ?? 'PERFKIT_LAB compiled into the release APK' },
     { label: 'lab: sink + adb reverse', ok: !sink.problem, detail: sink.problem ?? sink.detail },
+    initCheck(root),
   ];
 }
+
+const SKIP_DIRS = new Set(['node_modules', 'ios', 'android', '.git', '.perfkit', 'dist', 'build', 'Pods', '.expo']);
+
+/** True when some app source file calls `PerformanceAnalytics.init(`: without it the SDK never starts and no lab samples arrive. */
+export function callsAnalyticsInit(root: string, depth = 4): boolean {
+  const walk = (dir: string, d: number): boolean => {
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return false;
+    }
+    for (const e of entries) {
+      const p = join(dir, e.name);
+      if (e.isDirectory()) {
+        if (d > 0 && !SKIP_DIRS.has(e.name) && !e.name.startsWith('.') && walk(p, d - 1)) return true;
+      } else if (/\.(tsx?|jsx?|mjs|cjs)$/.test(e.name) && !/\.(test|spec|perf)\./.test(e.name)) {
+        try {
+          if (/PerformanceAnalytics\s*\.\s*init\s*\(/.test(readFileSync(p, 'utf8'))) return true;
+        } catch {
+          // unreadable file: skip
+        }
+      }
+    }
+    return false;
+  };
+  return walk(root, depth);
+}
+
+const INIT_FIX = "no source file calls PerformanceAnalytics.init(...): the SDK never starts and no lab samples arrive. Add to the app's entry file: import { PerformanceAnalytics } from 'margelo-analytics-sdk'; PerformanceAnalytics.init({ ... });";
+export const initCheck = (root: string, has: (root: string) => boolean = callsAnalyticsInit): LabCheck => ({ label: 'lab: SDK init call', ok: has(root), detail: has(root) ? 'PerformanceAnalytics.init(...) found in the app sources' : INIT_FIX });
 
 export async function labChecks(root: string, kind: 'ios-device' | 'ios-simulator'): Promise<LabCheck[]> {
   const sdk = labSupportProblem(root);
@@ -127,6 +159,7 @@ export async function labChecks(root: string, kind: 'ios-device' | 'ios-simulato
     { label: 'lab: SDK installed', ok: !sdk, detail: sdk ?? 'margelo-analytics-sdk with lab mode' },
     { label: 'lab: flag in build', ok: !flag, detail: flag ?? 'PERFKIT_LAB compiled in' },
     { label: 'lab: sink reachable', ok: !sink, detail: sink ?? (kind === 'ios-device' ? 'answers on this Mac\'s LAN address (the phone must be on the same network)' : 'answers on localhost') },
+    initCheck(root),
   ];
 }
 

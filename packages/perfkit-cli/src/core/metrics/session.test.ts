@@ -116,8 +116,8 @@ test('an app that sent no events at all is told to rebuild for its own platform'
 });
 
 test('no lab samples from the app: the error names the Android lab build and adb reverse', async () => {
-  await assert.rejects(startMetrics({ target: phone, appId: 'a.b', starters: fake(), lab: new LabSink(), firstSampleMs: 30 }), /perfkit-cli build android.*adb reverse/s);
-  await assert.rejects(startMetrics({ target: sim, appId: 'a.b', starters: fake(), lab: new LabSink(), firstSampleMs: 30 }), /perfkit-cli build ios/);
+  await assert.rejects(startMetrics({ target: phone, appId: 'a.b', starters: fake(), lab: new LabSink(), firstSampleMs: 30, interactive: false }), /PerformanceAnalytics\.init.*perfkit-cli build android.*adb devices/s);
+  await assert.rejects(startMetrics({ target: sim, appId: 'a.b', starters: fake(), lab: new LabSink(), firstSampleMs: 30, interactive: false }), /perfkit-cli build ios/);
 });
 
 test('settled is a no-op without a frame counter (iOS) and waits for quiet with one (Android)', async () => {

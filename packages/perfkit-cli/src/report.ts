@@ -2,7 +2,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DeviceMeta } from './device-meta.ts';
 import { compareWarnings, deviceLine, reportWarnings, runDeviceNotes } from './device-meta.ts';
-import { recordRun, type PreviousRun } from './history.ts';
+import { compareNotes, compareRuns, defaultCompare, earlierRuns, fmtDelta, readSnapshots, recordRun, snapshotOf, targetOf, type PreviousRun, type RunSnapshot } from './history.ts';
 import { renderHtml } from './html.ts';
 import { observerLine, type LabObserver } from './core/metrics/lab/observer.ts';
 import { describeUnmocked, type UnmockedHit } from './core/metrics/lab/unmocked.ts';
@@ -226,19 +226,22 @@ export function writeReport(root: string, report: PerfReport, opts: { run?: numb
   const stamp = opts.stamp ?? stampOf();
   let merged = mergeRun(prev, report, opts.run ?? 0, opts.planned ?? 1);
   // keyed by platform, not device name: a run on another device must compare with the last one, so the device change is flagged
-  const historyTarget = report.platform ?? report.deviceMeta?.profile?.platform ?? report.device;
+  const historyTarget = targetOf(report);
   const previousRun = recordRun(dir, { title: report.title, target: historyTarget, stamp, startedAt: merged.startedAt, status: merged.status, deviceMeta: report.deviceMeta });
   if (previousRun) merged = { ...merged, previousRun };
   writeFileSync(file, JSON.stringify(merged, null, 2) + '\n');
-  const all = latestPerTitle(
-    readdirSync(dir)
-      .filter((f) => f.endsWith('.json'))
-      .map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')) as PerfReport),
-  );
-  writeFileSync(join(dir, 'report.md'), renderMarkdown(all));
-  writeFileSync(join(dir, 'index.html'), renderHtml(all));
-  writeFileSync(join(dir, '.gitignore'), '*\n');
+  writeReportFiles(dir);
   return merged;
+}
+
+/** Rewrites report.md and index.html from the JSON files in a reports directory (`perfkit-cli report`). Returns the number of tests shown. */
+export function writeReportFiles(dir: string): number {
+  const reports = latestPerTitle(readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')) as PerfReport));
+  const history = readSnapshots(dir);
+  writeFileSync(join(dir, 'report.md'), renderMarkdown(reports, history));
+  writeFileSync(join(dir, 'index.html'), renderHtml(reports, history));
+  writeFileSync(join(dir, '.gitignore'), '*\n');
+  return reports.length;
 }
 
 const src = (s: StepRecord) =>
@@ -247,38 +250,74 @@ const src = (s: StepRecord) =>
 const phaseCell = (p: PhaseRecord | null) =>
   p === null ? '-' : `${p.pass ? 'pass' : 'FAIL'} ${p.ms}ms${p.steps.map((s) => ` [${s.instruction.slice(0, 28)}: ${src(s)}]`).join('')}`;
 
-export function renderMarkdown(reports: PerfReport[]): string {
-  const out: string[] = ['# Perf report', '', ...compareWarnings(reports).map((w) => `> **warning:** ${w}`), ...(compareWarnings(reports).length ? [''] : []), '> CPU, memory, jank and hitch are measured on the device (cpu = % of one core, memory = peak MB, jank = % of frames that missed their deadline and hitch = ms lost to those misses per second; iOS needs 18+). initialDisplay and fullDisplay are read from events the app reports in the same window (ms; n/a where the app reported none). Machinery columns (cache, mocks, reset/ready) are real.', ''];
+/** Unit and one-line definition of each metric, stated once per report (legend in the Markdown, tooltips in the HTML). */
+export const METRIC_INFO: Record<MetricKey, { unit: string; def: string }> = {
+  initialDisplay: { unit: 'ms', def: "time to the first screen, from the app's own paint events (n/a where the app reported none)" },
+  fullDisplay: { unit: 'ms', def: "time until the screen is fully drawn, from the app's own paint events (n/a where the app reported none)" },
+  cpu: { unit: '%', def: '% of one core over the samples bracketing the run' },
+  memory: { unit: 'MB', def: 'peak memory' },
+  jank: { unit: '%', def: '% of frames that missed their deadline (iOS needs 18+)' },
+  hitch: { unit: 'ms/s', def: 'ms lost to missed frames per second' },
+};
+
+export const LEGEND = 'Measured on the device: ' + (Object.keys(METRIC_INFO) as MetricKey[]).map((k) => `${k} (${METRIC_INFO[k].unit}) = ${METRIC_INFO[k].def}`).join('; ') + '. p50/p95 cover measured iterations only (warmup excluded).';
+
+export const planLine = (r: PerfReport) => `${r.device} · ${r.build} · ${r.iterations.warmup} warmup + ${r.iterations.measured} measured · ${(r.durationMs / 1000).toFixed(1)}s · ${r.startedAt.slice(0, 16).replace('T', ' ')}`;
+
+/** p50/p95 per metric with the budget (verdict and limit) beside each, so a measure is one table. */
+function metricsMd(out: string[], agg: Aggregate | undefined, budgets: BudgetCheck[], lead: string): void {
+  const cell = (k: MetricKey, stat: 'p50' | 'p95') => {
+    const v = fmt(agg?.[k]?.[stat]);
+    const b = budgets.find((x) => x.metric === k && x.stat === stat);
+    return b ? `${v} ${b.skipped ? `skipped (${b.skipped})` : b.pass ? '✓' : '✗'} ${budgetOp(k)} ${b.limit}` : v;
+  };
+  out.push(lead, '| metric | p50 | p95 |', '|---|---|---|', ...Object.keys(agg ?? {}).map((k) => `| ${k} (${METRIC_INFO[k as MetricKey]?.unit ?? ''}) | ${cell(k as MetricKey, 'p50')} | ${cell(k as MetricKey, 'p95')} |`));
+}
+
+/** Latest run against the previous one: a small table of p50/p95 and deltas per measure. */
+function compareMd(out: string[], r: PerfReport, history: RunSnapshot[]): void {
+  const cur = snapshotOf('', r);
+  const prev = defaultCompare(cur, earlierRuns(cur, history));
+  if (!prev) return;
+  const notes = compareNotes(cur, prev);
+  out.push('', `### Compared with the previous run (${prev.file}, ${prev.startedAt.slice(0, 16).replace('T', ' ')}${notes.length ? ` — ${notes.join(', ')}` : ''})`);
+  for (const m of compareRuns(cur, prev)) {
+    out.push('', `\`${m.name}\``, '', '| metric | p50 now | p50 before | Δ | p95 now | p95 before | Δ |', '|---|---|---|---|---|---|---|', ...m.rows.map((x) => `| ${x.metric} | ${fmt(x.p50.cur)} | ${fmt(x.p50.prev)} | ${fmtDelta(x.p50)} | ${fmt(x.p95.cur)} | ${fmt(x.p95.prev)} | ${fmtDelta(x.p95)} |`));
+  }
+}
+
+export function renderMarkdown(reports: PerfReport[], history: RunSnapshot[] = []): string {
+  const cw = compareWarnings(reports);
+  const out: string[] = ['# Perf report', '', ...cw.map((w) => `> **warning:** ${w}`), ...(cw.length ? [''] : []), `> ${LEGEND}`, ''];
   for (const r of reports) {
-    out.push(`## ${r.title} — ${r.status.toUpperCase()}`, '');
-    out.push(`device: ${r.device} · build: ${r.build} · iterations: ${r.iterations.warmup} warmup + ${r.iterations.measured} measured · ${(r.durationMs / 1000).toFixed(1)}s`, `sources: ${(r.metricSources ?? []).join(', ') || 'none'}`, '');
+    out.push(`## ${r.title} — ${r.status.toUpperCase()}`, '', planLine(r) + (r.metricSources?.length ? ` · sources: ${r.metricSources.join(', ')}` : ''), '');
     const dl = deviceLine(r.deviceMeta);
     const warns = [...reportWarnings(r.deviceMeta), ...(r.previousRun?.warnings ?? [])];
+    if (r.error) out.push(`error: \`${r.error}\``, '');
+    out.push(...warns.map((w) => `> **warning:** ${w}`), ...(warns.length ? [''] : []));
     out.push(...networkMd(r.network));
     if (r.labObserver) out.push(`observer: ${observerLine(r.labObserver)}`, '');
-    if (dl) out.push(`conditions: ${dl}`, '', ...warns.map((w) => `> **warning:** ${w}`), ...(warns.length ? [''] : []));
-    if (r.error) out.push(`error: \`${r.error}\``, '');
-    out.push('### Mocks', '', '| route | kind | input | fixture file | hash | status | items |', '|---|---|---|---|---|---|---|');
-    for (const m of r.mocks) {
-      out.push(`| ${m.route} | ${m.kind} | ${m.input.slice(0, 50)} | ${m.file} | ${m.hash.slice(0, 10)} | ${m.status === 'generated' ? `GENERATED (${(m.generateMs / 1000).toFixed(1)}s)` : 'reused'} | ${m.items} |`);
-    }
+    if (dl) out.push(`conditions: ${dl}`, '');
+    if (r.mocks.length) {
+      out.push('### Mocks', '', '| route | kind | input | fixture file | hash | status | items |', '|---|---|---|---|---|---|---|');
+      for (const m of r.mocks) {
+        out.push(`| ${m.route} | ${m.kind} | ${m.input.slice(0, 50)} | ${m.file} | ${m.hash.slice(0, 10)} | ${m.status === 'generated' ? `GENERATED (${(m.generateMs / 1000).toFixed(1)}s)` : 'reused'} | ${m.items} |`);
+      }
+    } else out.push('Mocks: none');
     const runs = runsOf(r);
     const multi = runs.length > 1;
-    for (const run of runs) {
-      if (multi) out.push('', `### Run ${run.run + 1}/${r.plannedRuns ?? runs.length} — ${run.status.toUpperCase()}`, '', `${run.startedAt} · ${(run.durationMs / 1000).toFixed(1)}s`, ...(run.error ? ['', `error: \`${run.error}\``] : []));
-      mdRun(out, r, run, multi ? '####' : '###');
-    }
     if (r.crossRun?.length) {
-      out.push('', `### Across ${runs.length} runs`, '', '> pooled = p50/p95 over every measured iteration of every run; median of runs = median of the per-run p50 / p95.');
+      out.push('', `### Across ${runs.length} runs`);
       for (const cm of r.crossRun) {
-        const keys = Object.keys(cm.pooled) as MetricKey[];
-        const cell = (a: Aggregate, k: MetricKey, s: 'p50' | 'p95') => fmt(a[k][s]);
-        out.push('', `#### measure \`${cm.name}\``, '', '| metric | pooled p50 | pooled p95 | median-of-runs p50 | median-of-runs p95 |', '|---|---|---|---|---|', ...keys.map((k) => `| ${k} | ${cell(cm.pooled, k, 'p50')} | ${cell(cm.pooled, k, 'p95')} | ${cell(cm.median, k, 'p50')} | ${cell(cm.median, k, 'p95')} |`));
-        for (const [label, bs] of [['pooled', cm.budgets.pooled], ['median of runs', cm.budgets.median]] as const) {
-          if (bs.length) out.push('', ...bs.map((b) => `- budget (${label}) ${b.metric}.${b.stat} ${budgetOp(b.metric)} ${b.limit}: actual ${fmt(b.actual)} → ${b.skipped ? `SKIPPED (${b.skipped})` : b.pass ? 'PASS' : 'FAIL'}`));
-        }
+        metricsMd(out, cm.pooled, cm.budgets.pooled, `\n\`${cm.name}\` pooled over every measured iteration of every run (budgets gate this):\n`);
+        metricsMd(out, cm.median, cm.budgets.median, '\nMedian of the per-run p50 / p95:\n');
       }
     }
+    for (const run of runs) {
+      if (multi) out.push('', `### Run ${run.run + 1}/${r.plannedRuns ?? runs.length} — ${run.status.toUpperCase()}`, '', `${run.startedAt} · ${(run.durationMs / 1000).toFixed(1)}s`, ...(run.error ? ['', `error: \`${run.error}\``] : []));
+      mdRun(out, run, multi ? '####' : '###');
+    }
+    compareMd(out, r, history);
     out.push('');
   }
   return out.join('\n');
@@ -286,30 +325,28 @@ export function renderMarkdown(reports: PerfReport[]): string {
 
 function networkMd(n: NetworkRecord | undefined): string[] {
   if (!n) return [];
-  const lines = [`network: unmocked requests are ${n.unmocked === 'passthrough' ? 'passed through to the real network' : 'blocked (503)'}`, ''];
+  const lines = [`unmocked requests: ${n.unmocked === 'passthrough' ? 'passed through' : 'blocked (503)'} · ${n.requests.length} seen, ${n.requests.filter((q) => q.inMeasuredWindow).length} in a measured window`, ''];
   for (const w of networkWarnings(n)) lines.push(`> **warning:** ${w}`, '');
   if (n.requests.length) {
-    lines.push('| time | request | policy | in flight | in a measured window |', '|---|---|---|---|---|');
-    for (const q of n.requests) lines.push(`| ${q.time} | ${q.method} ${q.url} | ${q.policy} | ${q.inFlightMs === undefined ? 'still in flight' : `${q.inFlightMs} ms`} | ${q.inMeasuredWindow ? 'YES' : 'no'} |`);
+    lines.push('| time | request | in flight | in a measured window |', '|---|---|---|---|');
+    for (const q of n.requests) lines.push(`| ${q.time} | ${q.method} ${q.url} | ${q.inFlightMs === undefined ? 'still in flight' : `${q.inFlightMs} ms`} | ${q.inMeasuredWindow ? 'YES' : 'no'} |`);
     lines.push('');
   }
   return lines;
 }
 
-function mdRun(out: string[], r: PerfReport, run: RunRecord, h: string): void {
-  {
-    const notes = runDeviceNotes(run.deviceMeta);
-    if (notes.length) out.push('', `${h} Device state`, '', ...notes.map((n) => `- ${n}`));
-    if (run.setup.steps.length) {
-      out.push('', `${h} Setup steps (run once)`, '', ...run.setup.steps.map((s) => `- ${s.kind} "${s.instruction}" ${s.ms}ms — ${src(s)}`));
-    }
-    for (const m of run.measures) {
-      out.push('', `${h} measure \`${m.name}\``, '', '| # | phase | run | reset | ready | initialDisplay | fullDisplay | cpu% | memMB | jank% | hitch ms/s | window ms | samples |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|');
-      for (const it of m.iterations) {
-        out.push(`| ${it.n} | ${it.phase} | ${phaseCell(it.run)} | ${phaseCell(it.reset)} | ${phaseCell(it.ready)} | ${fmt(it.metrics.initialDisplay)} | ${fmt(it.metrics.fullDisplay)} | ${fmt(it.metrics.cpu)} | ${fmt(it.metrics.memory)} | ${fmt(it.metrics.jank)} | ${fmt(it.metrics.hitch)} | ${fmt(it.windowMs)} | ${fmt(it.sampleCount)}${it.metricsGap ? ` GAP: ${it.metricsGap}` : ''}${it.displayNote ? ` DISPLAY: ${it.displayNote}` : ''}${it.unmocked?.length ? ` UNMOCKED: ${it.unmocked.map(describeUnmocked).join('; ')}` : ''} |`);
-      }
-      out.push('', '| metric (measured only) | p50 | p95 |', '|---|---|---|', ...Object.entries(m.aggregate ?? {}).map(([k, v]) => `| ${k} | ${fmt(v.p50)} | ${fmt(v.p95)} |`));
-      if (m.budgets.length) out.push('', ...m.budgets.map((b) => `- budget ${b.metric}.${b.stat} ${budgetOp(b.metric)} ${b.limit}: actual ${fmt(b.actual)} → ${b.skipped ? `SKIPPED (${b.skipped})` : b.pass ? 'PASS' : 'FAIL'}`));
+function mdRun(out: string[], run: RunRecord, h: string): void {
+  const notes = runDeviceNotes(run.deviceMeta);
+  if (notes.length) out.push('', `${h} Device state`, '', ...notes.map((n) => `- ${n}`));
+  if (run.setup.steps.length) {
+    out.push('', `${h} Setup steps (run once)`, '', ...run.setup.steps.map((s) => `- ${s.kind} "${s.instruction}" ${s.ms}ms — ${src(s)}`));
+  }
+  for (const m of run.measures) {
+    out.push('', `${h} measure \`${m.name}\``);
+    metricsMd(out, m.aggregate, m.budgets, '');
+    out.push('', '| # | phase | run | reset | ready | initialDisplay | fullDisplay | cpu% | memMB | jank% | hitch ms/s | window ms | samples |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+    for (const it of m.iterations) {
+      out.push(`| ${it.n} | ${it.phase} | ${phaseCell(it.run)} | ${phaseCell(it.reset)} | ${phaseCell(it.ready)} | ${fmt(it.metrics.initialDisplay)} | ${fmt(it.metrics.fullDisplay)} | ${fmt(it.metrics.cpu)} | ${fmt(it.metrics.memory)} | ${fmt(it.metrics.jank)} | ${fmt(it.metrics.hitch)} | ${fmt(it.windowMs)} | ${fmt(it.sampleCount)}${it.metricsGap ? ` GAP: ${it.metricsGap}` : ''}${it.displayNote ? ` DISPLAY: ${it.displayNote}` : ''}${it.unmocked?.length ? ` UNMOCKED: ${it.unmocked.map(describeUnmocked).join('; ')}` : ''} |`);
     }
   }
 }

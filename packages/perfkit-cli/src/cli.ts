@@ -284,7 +284,7 @@ if (cmd === 'run') {
     stopAgentDevice(agentDeviceStateDir(root));
     signing = planRunnerSigning(probeRunnerSigning(root, iosDevice));
   }
-  signing.notes.forEach((n) => console.log(n));
+  if (signing.notes.length) (await import('@clack/prompts')).note(signing.notes.join('\n'), 'iOS runner signing');
   // Every agent-device call from here on (device listing below starts the daemon, which keeps the env it started with) must see the signing,
   // not only the final e2e spawn: otherwise the runner is built with agent-device's default team.
   Object.assign(process.env, signing.env);
@@ -448,27 +448,36 @@ if (cmd === 'build') {
   // --device: the device to build for and install on, looked up like perf.device (name, UDID, adb serial, AVD name).
   // ANDROID_SERIAL from the shell still works as a fallback for Android.
   let target: import('./build.ts').BuildTarget | undefined;
-  const wantDevice = parsed.device ?? (platform === 'android' ? process.env.ANDROID_SERIAL?.trim() || undefined : undefined);
+  // Default: the device the e2e target configures (mobile({ device })), so the build goes where the run will.
+  const { readConfiguredDevices: readDevices } = await import('./e2e-config.ts');
+  const configuredDevice = readDevices(root)[platform];
+  const explicit = parsed.device ?? (platform === 'android' ? process.env.ANDROID_SERIAL?.trim() || undefined : undefined);
+  const wantDevice = explicit ?? configuredDevice;
   if (wantDevice) {
     const { listDevices } = await import('./device.ts');
     const { findDevice } = await import('./device-switch.ts');
     const list = (await listDevices(root, true)).filter((d) => d.platform === platform);
     const hit = findDevice(list, wantDevice);
-    if (!hit) {
+    // the config's device is a default, not a request: when it is not up, build as before (a named device stays an error)
+    const skip = (why: string) => console.warn(`perfkit-cli build ${platform}: the e2e target's device '${wantDevice}' ${why}; building without naming a device.`);
+    const down = platform === 'android' && hit !== undefined && !hit.booted;
+    if (!hit && !explicit) skip('is not connected');
+    else if (down && !explicit) skip('is an emulator that is not running');
+    else if (!hit) {
       console.error(`perfkit-cli build ${platform}: no ${platform} device '${wantDevice}' (a name, UDID, adb serial or AVD name; exact). Available: ${list.map((d) => d.label).join(', ') || 'none found'}`);
       process.exit(2);
-    }
-    if (platform === 'android' && !hit.booted) {
+    } else if (down) {
       console.error(`perfkit-cli build android: '${wantDevice}' is an emulator that is not running, and the build can only install on a running one. Start it (emulator -avd ${hit.value}), then build again.`);
       process.exit(2);
+    } else {
+      const id = platform === 'android' ? (hit.id ?? hit.value) : hit.id;
+      if (!id) {
+        console.error(`perfkit-cli build ios: could not tell the UDID of '${wantDevice}'; pass the UDID itself (xcrun simctl list devices, xcrun devicectl list devices).`);
+        process.exit(2);
+      }
+      target = { platform, kind: hit.kind, id, name: hit.name ?? hit.value };
     }
-    const id = platform === 'android' ? (hit.id ?? hit.value) : hit.id;
-    if (!id) {
-      console.error(`perfkit-cli build ios: could not tell the UDID of '${wantDevice}'; pass the UDID itself (xcrun simctl list devices, xcrun devicectl list devices).`);
-      process.exit(2);
-    }
-    target = { platform, kind: hit.kind, id, name: hit.name ?? hit.value };
-    if (config?.build?.[platform] !== undefined) console.warn(`perfkit-cli build: perf.config.ts sets its own ${platform} build command, which perfkit-cli does not point at ${target.name}${platform === 'android' ? ' (it only sets ANDROID_SERIAL)' : ''}: make it install there.`);
+    if (target && config?.build?.[platform] !== undefined) console.warn(`perfkit-cli build: perf.config.ts sets its own ${platform} build command, which perfkit-cli does not point at ${target.name}${platform === 'android' ? ' (it only sets ANDROID_SERIAL)' : ''}: make it install there.`);
   }
   let resolved;
   try {

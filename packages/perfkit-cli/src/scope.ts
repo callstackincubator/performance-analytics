@@ -18,6 +18,10 @@ export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 
 /** `GET /posts` (default origin), `GET api:/posts` (alias from the app's `origins`), `GET https://cdn.example.com/feed` (literal origin); `:id` segments match any value. */
 export type Route = `${HttpMethod} ${string}`;
 export type BudgetLimits = { p50?: number; p95?: number };
+/** `perf.budget(metric, …)` takes one set of limits or one per platform (either key optional). */
+export type BudgetInput = BudgetLimits | { ios?: BudgetLimits; android?: BudgetLimits };
+/** `perf.device(…)` takes one name or one per platform (either key optional). */
+export type DeviceInput = string | { ios?: string; android?: string };
 
 /** What one scope (or the merge of a chain of them) declares. */
 export type ScopeConfig = {
@@ -39,8 +43,8 @@ export type ScopeConfig = {
   platforms?: Partial<Record<EnvPlatform, PlatformConfig>>;
 };
 
-/** What can differ per platform: budgets and the environment. */
-export type PlatformConfig = { budgets: Budgets; environment?: EnvironmentConfig };
+/** What can differ per platform: budgets, the environment and the device. */
+export type PlatformConfig = { budgets: Budgets; environment?: EnvironmentConfig; /** `perf.device({ ios, android })` of this scope. */ device?: string };
 
 /** A test's resolved config plus its identity. */
 export type Resolved = ScopeConfig & {
@@ -139,14 +143,40 @@ export class Scopes {
     this.current(file).runs = n;
   }
 
-  budget(metric: MetricKey, limits: BudgetLimits, file: string): void {
+  budget(metric: MetricKey, limits: BudgetInput, file: string): void {
     this.guard('perf.budget', true);
     if (!(METRIC_KEYS as readonly string[]).includes(metric)) throw new Error(`perf.budget('${metric}'): metric must be one of ${METRIC_KEYS.join(', ')}`);
-    const keys = Object.keys(limits ?? {});
-    if (!keys.length || keys.some((k) => (k !== 'p50' && k !== 'p95') || typeof (limits as Record<string, unknown>)[k] !== 'number')) {
-      throw new Error(`perf.budget('${metric}', …): limits are { p50?: number, p95?: number } with at least one`);
+    const shape = `limits are { p50?: number, p95?: number } with at least one, or per platform { ios?: { p50?, p95? }, android?: { p50?, p95? } }`;
+    const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+    if (!isObj(limits)) throw new Error(`perf.budget('${metric}', …): ${shape}`);
+    const keys = Object.keys(limits);
+    const checkLimits = (l: unknown, where: string): BudgetLimits => {
+      const k = isObj(l) ? Object.keys(l) : [];
+      if (!k.length || k.some((x) => (x !== 'p50' && x !== 'p95') || typeof (l as Record<string, unknown>)[x] !== 'number')) throw new Error(`perf.budget('${metric}', …): ${where} limits are { p50?: number, p95?: number } with at least one`);
+      return { ...(l as BudgetLimits) };
+    };
+    const platformKeys = keys.filter((k) => k === 'ios' || k === 'android');
+    if (!platformKeys.length) {
+      if (keys.some((k) => k === 'p50' || k === 'p95') || !keys.length) {
+        this.current(file).budgets[metric] = checkLimits(limits, 'plain');
+        return;
+      }
+      throw new Error(`perf.budget('${metric}', …): unknown key '${keys[0]}'; ${shape}`);
     }
-    this.current(file).budgets[metric] = { ...limits };
+    const bad = keys.find((k) => k !== 'ios' && k !== 'android');
+    if (bad) throw new Error(`perf.budget('${metric}', …): ${bad === 'p50' || bad === 'p95' ? `'${bad}' can't be mixed with platform keys` : `unknown platform '${bad}' (use 'ios' or 'android')`}; ${shape}`);
+    const inside = this.stack[this.stack.length - 1]?.platform;
+    const c = this.current(file);
+    for (const pl of platformKeys as EnvPlatform[]) {
+      const l = checkLimits((limits as Record<string, unknown>)[pl], `'${pl}'`);
+      if (inside) {
+        if (inside !== pl) throw new Error(`perf.budget('${metric}', …): a '${pl}' value inside perf.platform('${inside}', …)`);
+        c.budgets[metric] = l;
+      } else {
+        const cur = (c.platforms ??= {});
+        (cur[pl] ??= emptyPlatform()).budgets[metric] = l;
+      }
+    }
   }
 
   display(spec: DisplaySpec, file: string): void {
@@ -176,10 +206,23 @@ export class Scopes {
     this.current(file).timeout = ms;
   }
 
-  device(name: string, file: string): void {
+  device(device: DeviceInput, file: string): void {
     this.guard('perf.device');
-    if (typeof name !== 'string' || !name.trim()) throw new Error("perf.device(name): name is a non-empty string, a simulator/emulator/phone name or id like 'iPhone 17' (exact match, as in mobile({ device }))");
-    this.current(file).device = name.trim();
+    const name = (v: unknown) => typeof v === 'string' && v.trim().length > 0;
+    const c = this.current(file);
+    if (device && typeof device === 'object' && !Array.isArray(device)) {
+      const keys = Object.keys(device);
+      const bad = keys.find((k) => k !== 'ios' && k !== 'android');
+      if (bad) throw new Error(`perf.device({ ios?, android? }): unknown platform '${bad}' (use 'ios' or 'android')`);
+      if (!keys.length || keys.some((k) => !name((device as Record<string, unknown>)[k]))) throw new Error("perf.device({ ios?, android? }): each is a non-empty device name or id, e.g. { ios: 'iPhone 16', android: 'Pixel 8' }; at least one");
+      const cur = (c.platforms ??= {});
+      for (const pl of keys as EnvPlatform[]) cur[pl] = { ...emptyPlatform(), ...cur[pl], device: (device as Record<string, string>)[pl].trim() };
+      return;
+    }
+    if (!name(device)) throw new Error("perf.device(name): name is a non-empty string, a simulator/emulator/phone name or id like 'iPhone 17' (exact match, as in mobile({ device })), or { ios?, android? } with one per platform");
+    c.device = (device as string).trim();
+    // a plain name in this scope replaces this scope's earlier per-platform ones
+    if (c.platforms) for (const pl of Object.values(c.platforms)) delete pl.device;
   }
 
   environment(cfg: EnvironmentInput, file: string): void {
@@ -255,6 +298,10 @@ export class Scopes {
         const eff = out.byPlatform[pl];
         Object.assign(eff.budgets, s.budgets, s.platforms?.[pl]?.budgets);
         eff.environment = mergeEnvironment(eff.environment, s.environment, s.platforms?.[pl]?.environment);
+        // a scope's plain perf.device reaches both platforms; its per-platform one wins for that platform (inner scopes still win)
+        if (s.device !== undefined) eff.device = s.device;
+        const d = s.platforms?.[pl]?.device;
+        if (d !== undefined) eff.device = d;
       }
     }
     return out;

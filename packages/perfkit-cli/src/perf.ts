@@ -30,7 +30,7 @@ import { readDeviceEnd, readDeviceStart } from './device-meta-probe.ts';
 import { enforceDevice } from './device.ts';
 import { configuredBundleId, configuredPermissions, configuredTransitionMs, DEFAULT_TRANSITION_MS } from './e2e-config.ts';
 import { remainingMs } from './core/wait.ts';
-import { callerFile, scopes, type BudgetLimits, type Iterations, type Route } from './scope.ts';
+import { callerFile, scopes, type BudgetInput, type DeviceInput, type Iterations, type Route } from './scope.ts';
 import { breachOp, type MetricKey } from './metrics.ts';
 import { LabSink } from './core/metrics/lab/sink.ts';
 import { summarizeThermal, type IterationWindow, type LabWireState } from './core/metrics/lab/state.ts';
@@ -121,6 +121,10 @@ type Session = {
   app: App;
 };
 
+/** The device `perf.device` names for this platform: its per-platform value, else the plain one. */
+const deviceFor = (r: { device?: string; byPlatform: Record<'ios' | 'android', { device?: string }> }, platform: string | undefined): string | undefined =>
+  (platform === 'ios' || platform === 'android' ? r.byPlatform[platform].device : undefined) ?? r.device;
+
 /** Registers a perf test. Config comes from the scopes around it (`perf.mock`, `perf.iterations`, …) and perf.config.ts. */
 function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void {
   const body = typeof a === 'function' ? a : b;
@@ -136,7 +140,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
   const fullTitle = r.title;
 
   if (process.env.PERF_COLLECT_ONLY) {
-    collected.push({ title: fullTitle, mocks: { ...r.mocks }, ...(r.unmocked ? { unmocked: r.unmocked } : {}), file: basename(callerFile()), ...(r.device ? { device: r.device } : {}), environment: { ios: r.byPlatform.ios.environment, android: r.byPlatform.android.environment } });
+    collected.push({ title: fullTitle, mocks: { ...r.mocks }, ...(r.unmocked ? { unmocked: r.unmocked } : {}), file: basename(callerFile()), ...(r.device ? { device: r.device } : {}), ...(r.byPlatform.ios.device || r.byPlatform.android.device ? { devices: { ...(r.byPlatform.ios.device ? { ios: r.byPlatform.ios.device } : {}), ...(r.byPlatform.android.device ? { android: r.byPlatform.android.device } : {}) } } : {}), environment: { ios: r.byPlatform.ios.environment, android: r.byPlatform.android.environment } });
     return;
   }
   const iterations = r.iterations ?? { warmup: 1, measured: 5 };
@@ -166,7 +170,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
       if (stale) throw new Error(stale);
       const resolved: ResolvedMock[] = Object.entries(r.mocks).map(([route, spec]) => loadMock(route, spec, root));
       // the adb serial of an Android target (launch force-stops by serial; metrics read the same device)
-      const target = readTargetDevice(root) ?? (await targetFromConfig(root, platform, undefined, undefined, r.device));
+      const target = readTargetDevice(root) ?? (await targetFromConfig(root, platform, undefined, undefined, deviceFor(r, platform)));
       if (target?.platform === 'android' && !target.id) {
         const serials = adbSerials();
         if (serials.length === 1) target.id = serials[0];
@@ -368,7 +372,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
           await runInEnvironment(envCfg, target ? { platform: target.platform, kind: target.kind, id: target.id, appId: envAppId } : undefined, root, async () => {
             await launchWithContract(fullTitle);
             try {
-              const checked = enforceDevice(root, target?.platform, r.device);
+              const checked = enforceDevice(root, target?.platform, deviceFor(r, target?.platform));
               if (checked) actualDevice = checked;
             } catch (e) {
               state.error = errMsg(e);
@@ -509,14 +513,14 @@ type Perf = {
   runs(runs: number): void;
   /** The app's own `performance.measure` (or mark) names whose end is the screen's initial / full display: `perf.display({ full: 'posts.lcp' })`. fullDisplay = the time from the start (cold launch: `app.launchStart`; in-app navigation: the SDK's route-change mark at the interaction) to the end of that measure; initialDisplay = the same to `initial`, which defaults to `app.fcp` on a cold launch. A missing event gives n/a. The inner scope merges over the outer, per key. */
   display(spec: DisplaySpec): void;
-  /** p50/p95 limit for one metric (ms for displays, % of one core for cpu, peak MB for memory, % of frames that missed their deadline for jank (iOS 18+ on iOS), ms lost to those frames per second for hitch (skipped with a warning where the app reported no frames)). Per metric, an inner scope replaces an outer one. */
-  budget(metric: MetricKey, limits: BudgetLimits): void;
+  /** p50/p95 limit for one metric (ms for displays, % of one core for cpu, peak MB for memory, % of frames that missed their deadline for jank (iOS 18+ on iOS), ms lost to those frames per second for hitch (skipped with a warning where the app reported no frames)). Per metric, an inner scope replaces an outer one. Per platform in one call: `perf.budget('jank', { ios: { p50: 2, p95: 10 }, android: { p50: 5, p95: 15 } })` (either key optional), the same as wrapping each in `perf.platform`. */
+  budget(metric: MetricKey, limits: BudgetInput): void;
   /** What happens to a request no mock serves, for the tests in this scope: `'block'` (default) answers 503, `'passthrough'` sends it to the real network. Either way every such request is recorded with a timestamp, and the report flags the run when one starts or is in flight inside a measured window. An inner scope replaces an outer one. */
   network(options: { unmocked: UnmockedPolicy }): void;
   /** Test timeout in ms (default 20 min). */
   timeout(ms: number): void;
-  /** Device these tests must run on (name or id, exact match), taking precedence over `mobile({ device })` in e2e.config.ts; unset falls back to the config. The test fails if it runs on another device, and the report records the device that ran. An inner scope replaces an outer one. */
-  device(name: string): void;
+  /** Device these tests must run on (name or id, exact match), taking precedence over `mobile({ device })` in e2e.config.ts; unset falls back to the config. The test fails if it runs on another device, and the report records the device that ran. An inner scope replaces an outer one. Per platform: `perf.device({ ios: 'iPhone 16', android: 'Pixel 8' })` (either key optional). */
+  device(device: DeviceInput): void;
   /** Device environment for the tests in this scope: applied before each test's runs, restored after. Overrides `perfReporter({ environment })` key by key. */
   environment(config: EnvironmentInput): void;
   /** Applies the `perf.budget` / `perf.environment` calls in `body` to one platform's runs only, e.g. `perf.platform('ios', () => perf.budget('fullDisplay', { p50: 1200 }))` (display values differ per platform). They win over the same scope's platform-independent calls. In `perf.environment` any option can also be per platform: `{ install: { ios: 'keep', android: 'clear-data' } }`. The body must be synchronous. */
@@ -543,7 +547,7 @@ export const perf: Perf = Object.assign(register, {
   runs(runs: number): void {
     scopes.runs(runs, callerFile());
   },
-  budget(metric: MetricKey, limits: BudgetLimits): void {
+  budget(metric: MetricKey, limits: BudgetInput): void {
     scopes.budget(metric, limits, callerFile());
   },
   display(spec: DisplaySpec): void {
@@ -555,8 +559,8 @@ export const perf: Perf = Object.assign(register, {
   timeout(ms: number): void {
     scopes.timeout(ms, callerFile());
   },
-  device(name: string): void {
-    scopes.device(name, callerFile());
+  device(device: DeviceInput): void {
+    scopes.device(device, callerFile());
   },
   environment(config: EnvironmentInput): void {
     scopes.environment(config, callerFile());

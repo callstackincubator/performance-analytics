@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import type { DeviceMeta, DeviceState } from './device-meta.ts';
-import { changedConditions, clearHistory, historyKeep, historyKey, readHistory, recordRun, type HistoryEntry } from './history.ts';
+import { snapshotOf, changedConditions, clearHistory, historyKeep, historyKey, readHistory, recordRun, type HistoryEntry } from './history.ts';
 import { aggregate, checkBudgets } from './metrics.ts';
 import { REPORT_DIR, renderMarkdown, writeReport, type PerfReport } from './report.ts';
 import { renderCliSummary } from './summary.ts';
@@ -103,4 +103,43 @@ test('writeReport compares a run on another device of the same platform with the
   assert.ok(second.previousRun, 'the second device continues the same history');
   assert.match(second.previousRun!.warnings.join('\n'), /device/i);
   assert.deepEqual(readdirSync(join(root, REPORT_DIR, 'history')), ['open-list--ios']);
+});
+
+test('compareRuns: per-metric p50/p95 deltas with a verdict, and notes for another platform or device', async () => {
+  const { compareRuns, compareNotes, fmtDelta, earlierRuns, defaultCompare, readSnapshots } = await import('./history.ts');
+  const mkr = (startedAt: string, cpu: number, device = 'A', platform: 'ios' | 'android' = 'ios') =>
+    ({ title: 't', startedAt, durationMs: 1, device, platform, build: 'release', metricSources: [], iterations: { warmup: 0, measured: 1 }, setup: { steps: [] }, mocks: [], status: 'passed', measures: [{ name: 'm', aggregate: { ...aggregate([]), cpu: { p50: cpu, p95: cpu + 2 } }, iterations: [], budgets: [] }] }) as unknown as PerfReport;
+  const now = snapshotOf('now.json', mkr('2026-12-02T00:00:00Z', 30));
+  const prev = snapshotOf('prev.json', mkr('2026-12-01T00:00:00Z', 40));
+  const [m] = compareRuns(now, prev);
+  const cpu = m.rows.find((r) => r.metric === 'cpu')!;
+  assert.deepEqual([cpu.p50.delta, cpu.p50.pct, cpu.p50.verdict], [-10, -25, 'better']);
+  assert.equal(fmtDelta(cpu.p95), '-10 (-23.8%)');
+  assert.equal(compareRuns(prev, prev)[0].rows.find((r) => r.metric === 'cpu')!.p50.verdict, 'same');
+  assert.equal(compareRuns(prev, now)[0].rows.find((r) => r.metric === 'cpu')!.p50.verdict, 'worse');
+  assert.equal(m.rows.some((r) => r.metric === 'hitch'), false); // reported by neither run
+  assert.deepEqual(compareNotes(now, snapshotOf('x', mkr('2026-12-01T00:00:00Z', 1, 'B'))), ['different device (B, now A)']);
+  assert.match(compareNotes(now, snapshotOf('x', mkr('2026-12-01T00:00:00Z', 1, 'A', 'android')))[0], /different platform/);
+  // earlier runs: same title, older only, newest first; default prefers the same platform
+  const android = snapshotOf('a.json', mkr('2026-12-01T12:00:00Z', 1, 'A', 'android'));
+  const e = earlierRuns(now, [now, prev, android, snapshotOf('later.json', mkr('2026-12-03T00:00:00Z', 1))]);
+  assert.deepEqual(e.map((s) => s.file), ['a.json', 'prev.json']);
+  assert.equal(defaultCompare(now, e)?.file, 'prev.json');
+  // reads report files from a directory
+  const dir = mkdtempSync(join(tmpdir(), 'snap-'));
+  writeReport(dir, mkr('2026-12-01T00:00:00Z', 5) as PerfReport, { stamp: '2026-12-01T00-00-00' });
+  assert.deepEqual(readSnapshots(join(dir, REPORT_DIR)).map((s) => s.file), ['t-2026-12-01T00-00-00.json']);
+});
+
+test('markdown: legend once, metrics and budgets in one table, and a small compare section against the previous run', () => {
+  const r = (startedAt: string, cpu: number) =>
+    ({ title: 't', startedAt, durationMs: 1000, status: 'passed', device: 'A', platform: 'ios', build: 'release', metricSources: [], iterations: { warmup: 0, measured: 1 }, setup: { steps: [] }, mocks: [], measures: [{ name: 'm', iterations: [], aggregate: { ...aggregate([]), cpu: { p50: cpu, p95: cpu } }, budgets: [{ metric: 'cpu', stat: 'p50', limit: 40, actual: cpu, pass: cpu <= 40 }] }] }) as unknown as PerfReport;
+  const cur = r('2026-12-02T00:00:00Z', 30);
+  const md = renderMarkdown([cur], [snapshotOf('t-prev.json', r('2026-12-01T00:00:00Z', 45))]);
+  assert.equal((md.match(/% of one core/g) ?? []).length, 1);
+  assert.match(md, /\| cpu \(%\) \| 30 ✓ <= 40 \| 30 \|/);
+  assert.doesNotMatch(md, /- budget cpu/);
+  assert.match(md, /### Compared with the previous run \(t-prev\.json, 2026-12-01 00:00\)/);
+  assert.match(md, /\| cpu \| 30 \| 45 \| -15 \(-33\.3%\) \| 30 \| 45 \| -15 \(-33\.3%\) \|/);
+  assert.doesNotMatch(renderMarkdown([cur]), /Compared with/);
 });

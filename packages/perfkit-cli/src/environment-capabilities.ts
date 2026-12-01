@@ -168,12 +168,41 @@ export function planEnvironment(cfg: EnvironmentConfig, kind: EnvTargetKind): Pl
   return lines;
 }
 
-/** The plan as printed at the start of a run and by `perfkit-cli env plan`: `lowPower off  check  (turn it off in Settings > Battery)`. */
-export function renderPlan(lines: PlanLine[], kind: EnvTargetKind): string {
-  if (!lines.length) return `perfkit-cli environment plan (${TARGET_LABEL[kind]}): nothing declared`;
+/** Short, one-line notes for the printed plan (the full `how` stays in the report and docs). */
+const SHORT: Partial<Record<CapId, string>> = {
+  'network:online': 'Wi-Fi and mobile data on',
+  'network:offline': 'Wi-Fi and mobile data off',
+  'network:airplane': 'airplane mode on',
+  lowPower: 'battery saver off',
+  screen: 'stays awake while plugged in',
+  'doNotDisturb:on': 'Do Not Disturb on',
+  'doNotDisturb:off': 'Do Not Disturb off',
+  cooldown: 'waits for the thermal state to settle before each run',
+  otherApps: 'closes other apps',
+  'install:keep': 'keeps the installed app and its data',
+  'install:clear-data': 'clears app data',
+  'install:fresh': 'reinstalls the app',
+};
+
+/** The one-line note of a plan row: the short table note for set/check, the first clause of `how` for what the user does or why not. */
+export function shortNote(l: PlanLine): string {
+  if (l.action === 'set' || l.action === 'check') return SHORT[l.capability] ?? l.how.split(/[;(:]/)[0].trim();
+  const first = l.how.split(';')[0].trim();
+  return first.length > 60 ? `${first.slice(0, 57)}...` : first;
+}
+
+const ACTION_COLOR: Record<EnvAction, string> = { set: '32', check: '32', checklist: '33', unsupported: '31' };
+
+/**
+ * The plan as printed at the start of a run and by `perfkit-cli env plan`: a title, then one aligned row per option
+ * (setting, value, status, short note). Colour only when asked for.
+ */
+export function renderPlan(lines: PlanLine[], kind: EnvTargetKind, color = false): string {
+  if (!lines.length) return `Environment (${TARGET_LABEL[kind]}): nothing declared`;
+  const c = (code: string, t: string) => (color ? `\x1b[${code}m${t}\x1b[0m` : t);
   const w = (f: (l: PlanLine) => string) => Math.max(...lines.map((l) => f(l).length));
   const [wo, wv, wa] = [w((l) => l.option), w((l) => l.value), w((l) => l.action)];
-  return [`perfkit-cli environment plan (${TARGET_LABEL[kind]}):`, ...lines.map((l) => `  ${l.option.padEnd(wo)}  ${l.value.padEnd(wv)}  ${l.action.padEnd(wa)}  (${l.how})`)].join('\n');
+  return [c('1', `Environment (${TARGET_LABEL[kind]})`), ...lines.map((l) => `  ${l.option.padEnd(wo)}  ${l.value.padEnd(wv)}  ${c(ACTION_COLOR[l.action], l.action.padEnd(wa))}  ${c('2', shortNote(l))}`)].join('\n');
 }
 
 /** The unsupported lines as `enforce` problems: they warn, and fail under `enforce: 'fail'`. */
