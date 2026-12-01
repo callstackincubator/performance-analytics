@@ -31,9 +31,10 @@
     "@clack/prompts": "^1.8.1"
   },
   "peerDependencies": {
-    "@e2e-dev/mobile": ">=0.12.7",
+    "@e2e-dev/core": ">=0.26.0 <1",
+    "@e2e-dev/mobile": ">=0.13.0 <1",
     "ai": "^7.0.0",
-    "e2e": ">=0.22.1"
+    "e2e": ">=0.26.0 <1"
   },
   "peerDependenciesMeta": {
     "ai": {
@@ -42,10 +43,11 @@
   },
   "devDependencies": {
     "@babel/core": "^7.29.13",
-    "@e2e-dev/mobile": "0.12.7",
+    "@e2e-dev/core": "0.26.0",
+    "@e2e-dev/mobile": "0.13.0",
     "@types/node": "^26.1.0",
     "ai": "^7.0.170",
-    "e2e": "0.23.1",
+    "e2e": "0.26.0",
     "typescript": "~6.0.3"
   },
   "scripts": {

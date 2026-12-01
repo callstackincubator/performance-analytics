@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { networkWarnings, type NetworkRecord } from '../../../report.ts';
 import type { LabEvent } from './ingest.ts';
-import { describeUnmocked, unmockedInWindow, unmockedRequests } from './unmocked.ts';
+import { canonicalRoute } from '../../../native/route.ts';
+import { describeUnmocked, servedMocks, unmockedInWindow, unmockedRequests, unservedMocks } from './unmocked.ts';
 
 // device time tm = host time at - 1000, one epoch
 const ev = (name: string, at: number, epoch = 1): LabEvent => ({ name, kind: 'mark', tm: at - 1000, at, epoch });
@@ -52,4 +53,21 @@ test('networkWarnings: only when an unmocked request touched a measured window; 
   const block = networkWarnings(n([req('block', true)], 2));
   assert.match(block[0], /1 unmocked request started or was in flight inside a measured window \(2 measured iterations\).*503/);
   assert.match(networkWarnings(n([req('passthrough', true), req('passthrough', true)], 1, 'passthrough'))[0], /2 unmocked requests.*real network time/);
+});
+
+test('servedMocks / unservedMocks: a declared mock with no served mark is flagged, but only when the build reports', () => {
+  const declared = ['GET /items', 'GET auth:/me'];
+  const events = [ev('perfkit.mock.ready', 10), ev('perfkit.mock.served GET default:/items', 20)];
+  assert.deepEqual(servedMocks(events), { ready: true, served: new Set(['GET default:/items']) });
+  assert.deepEqual(unservedMocks(events, declared, canonicalRoute), ['GET auth:/me']);
+  assert.deepEqual(unservedMocks([ev('perfkit.mock.ready', 10)], declared, canonicalRoute), declared);
+  // an older build never says ready: nothing can be concluded
+  assert.deepEqual(unservedMocks([ev('app.fcp', 10)], declared, canonicalRoute), []);
+});
+
+test('the report warns about a declared mock that served nothing', () => {
+  const n: NetworkRecord = { unmocked: 'block', requests: [], flaggedIterations: 0, unservedMocks: ['GET /items'] };
+  const [w] = networkWarnings(n);
+  assert.match(w, /1 declared mock served no request.*GET \/items.*API_BASE/);
+  assert.deepEqual(networkWarnings({ ...n, unservedMocks: undefined }), []);
 });

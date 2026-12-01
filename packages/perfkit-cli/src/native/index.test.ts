@@ -337,3 +337,15 @@ test('baseUrl + origins.default together is an error; bad alias is an error', ()
   assert.throws(() => startPerfMocking({ bundle: b, baseUrl: BASE, origins: { default: BASE } }), /either baseUrl or origins/);
   assert.throws(() => startPerfMocking({ bundle: b, origins: { '1x': BASE } }), /alias/);
 });
+
+test('a served mock marks its route once for the lab stream; the interceptor says it is ready', async () => {
+  const names = () => performance.getEntriesByType('mark').map((e) => e.name).filter((n) => n.startsWith('perfkit.mock.'));
+  const before = names().length;
+  const b = bundleOf({ t: { 'GET default:/a': { ok: 1 }, 'GET default:/never': 1 } });
+  await withMocking({ bundle: b, origins: { default: BASE }, contractId: () => 't' }, async () => {
+    await fetch(`${BASE}/a`);
+    await fetch(`${BASE}/a`);
+    await xhr('GET', `${BASE}/a`);
+    assert.deepEqual(names().slice(before), ['perfkit.mock.ready', 'perfkit.mock.served GET default:/a']);
+  });
+});

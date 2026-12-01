@@ -42,28 +42,50 @@ export function explainDeviceFailure(message: string): string | undefined {
   return undefined;
 }
 
+/**
+ * `perfkit-cli run` decides whether a person is at the terminal and hands the answer to e2e's test worker through this env var. The
+ * worker cannot decide itself: e2e forks it with stdin ignored, so `process.stdin.isTTY` is false there on every real run.
+ */
+export const INTERACTIVE_ENV = 'PERFKIT_INTERACTIVE';
+
+/** For the `run` parent: interactive when stdin and stdout are a TTY and it is not CI; PERFKIT_INTERACTIVE=0 forces a fast fail. */
+export function interactiveForRun(tty: { stdin?: boolean; stdout?: boolean }, env: NodeJS.ProcessEnv = process.env): '1' | '0' {
+  if (env[INTERACTIVE_ENV] === '0') return '0';
+  const ci = !!env.CI && env.CI !== '0' && env.CI !== 'false';
+  return tty.stdin && tty.stdout && !ci ? '1' : '0';
+}
+
+/** In the worker: what the parent decided. Without the variable (a direct `e2e run`) fall back to this process's own TTYs. */
+export function interactiveFromEnv(env: NodeJS.ProcessEnv = process.env, tty = !!process.stdin.isTTY && !!process.stdout.isTTY): boolean {
+  const v = env[INTERACTIVE_ENV];
+  return v === '1' ? true : v === '0' ? false : tty;
+}
+
 export type FirstRunOptions = {
   platform: Platform;
   timeoutMs: number;
-  /** Wait for the user to accept device prompts. Default: both stdin and stdout are a TTY. */
+  /** Wait for the user to accept device prompts. Default: what `perfkit-cli run` decided (INTERACTIVE_ENV), else both stdin and stdout are a TTY. */
   interactive?: boolean;
   /** How long to keep waiting once the note is shown (default 5 min). */
   patienceMs?: number;
-  /** Injected in tests: shows the note; resolves when the user presses Enter. */
-  prompt?: { note(text: string): void; enter(): { promise: Promise<void>; cancel(): void } };
+  /** Injected in tests: shows the note; `enter` (absent when stdin cannot be read) resolves when the user presses Enter. */
+  prompt?: { note(text: string): void; enter?(): { promise: Promise<void>; cancel(): void } };
 };
 
 const defaultPrompt: NonNullable<FirstRunOptions['prompt']> = {
   note: (text) => clack.note(text, 'Waiting for the app on the device'),
-  enter() {
-    const rl = createInterface({ input: process.stdin });
-    let cancel = () => {};
-    const promise = new Promise<void>((resolve) => {
-      rl.once('line', () => resolve());
-      cancel = () => { rl.close(); resolve(); };
-    });
-    return { promise, cancel: () => { cancel(); process.stdin.pause(); } };
-  },
+  // e2e's worker has stdin ignored: there is nothing to read, so the Enter option is left out there
+  enter: process.stdin.isTTY
+    ? () => {
+        const rl = createInterface({ input: process.stdin });
+        let cancel = () => {};
+        const promise = new Promise<void>((resolve) => {
+          rl.once('line', () => resolve());
+          cancel = () => { rl.close(); resolve(); };
+        });
+        return { promise, cancel: () => { cancel(); process.stdin.pause(); } };
+      }
+    : undefined,
 };
 
 /**
@@ -76,26 +98,26 @@ export async function awaitFirstSamples(sink: LabSink, o: FirstRunOptions): Prom
     await sink.waitForSamples(o.timeoutMs);
     return;
   } catch {
-    const interactive = o.interactive ?? (!!process.stdin.isTTY && !!process.stdout.isTTY);
+    const interactive = o.interactive ?? interactiveFromEnv();
     const fail = () => new Error(`${noSamplesMessage(o.platform, Math.round(o.timeoutMs / 1000), sink.requests > 0)}`);
     if (!interactive) throw fail();
   }
   const prompt = o.prompt ?? defaultPrompt;
-  prompt.note(`${firstRunNote(o.platform)}\n\nWaiting for samples; press Enter to stop waiting.`);
-  const enter = prompt.enter();
+  const enter = prompt.enter?.();
+  prompt.note(`${firstRunNote(o.platform)}\n\n${enter ? 'Waiting for samples; press Enter to stop waiting.' : 'Waiting for samples (up to 5 minutes); Ctrl+C stops the run.'}`);
   const patience = o.patienceMs ?? 300_000;
   let timer: NodeJS.Timeout | undefined;
   const stop = new AbortController();
   try {
     const got = await Promise.race([
       sink.waitForSamples(patience, stop.signal).then(() => true, () => false),
-      enter.promise.then(() => false),
+      ...(enter ? [enter.promise.then(() => false)] : []),
       new Promise<boolean>((r) => { timer = setTimeout(() => r(false), patience + 100); }),
     ]);
     if (!got) throw new Error(noSamplesMessage(o.platform, Math.round(o.timeoutMs / 1000), sink.requests > 0));
   } finally {
     stop.abort();
     clearTimeout(timer);
-    enter.cancel();
+    enter?.cancel();
   }
 }

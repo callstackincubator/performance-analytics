@@ -80,10 +80,21 @@ export type NetworkRecord = {
   requests: UnmockedRecord[];
   /** Measured iterations whose window one of the requests overlapped. */
   flaggedIterations: number;
+  /** Declared mocks that served no request during the run (a route that never matches: wrong origin, path or alias). Absent when the build does not report. */
+  unservedMocks?: string[];
 };
 
 /** The warnings a run's network record raises: one when an unmocked request touched a measured window. */
 export function networkWarnings(n: NetworkRecord | undefined): string[] {
+  const out: string[] = [];
+  if (n?.unservedMocks?.length) {
+    const u = n.unservedMocks;
+    out.push(`${u.length} declared mock${u.length === 1 ? '' : 's'} served no request during the run: ${u.join(', ')}. ${u.length === 1 ? 'It' : 'They'} may never match: check the origin in the app's mocking file (an empty API_BASE matches nothing), the route's path and its alias.`);
+  }
+  return [...out, ...flaggedWarnings(n)];
+}
+
+function flaggedWarnings(n: NetworkRecord | undefined): string[] {
   if (!n?.flaggedIterations) return [];
   const inside = n.requests.filter((r) => r.inMeasuredWindow).length;
   const effect = n.requests.some((r) => r.inMeasuredWindow && r.policy === 'passthrough') ? 'the numbers may include real network time' : 'the app got a 503 instead of data, so the work measured is not the work you meant';

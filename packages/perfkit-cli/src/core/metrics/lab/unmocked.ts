@@ -1,4 +1,4 @@
-import { UNMOCKED_END, UNMOCKED_START, type UnmockedPolicy } from '../../../native/contract.ts';
+import { MOCK_READY, MOCK_SERVED, UNMOCKED_END, UNMOCKED_START, type UnmockedPolicy } from '../../../native/contract.ts';
 import type { LabEvent } from './ingest.ts';
 
 /**
@@ -64,3 +64,25 @@ export function unmockedInWindow(requests: readonly UnmockedRequest[], t0: numbe
 /** `GET https://x/y (passthrough, 120 ms)` for the report. */
 export const describeUnmocked = (h: UnmockedHit): string =>
   `${h.method} ${h.url} (${h.policy}, ${h.inFlightMs === undefined ? 'still in flight' : `${h.inFlightMs} ms`}${h.startedInside ? '' : ', started before the window'})`;
+
+/**
+ * What the in-app interceptor said about served mocks: `ready` when the build reports at all (builds from before this report nothing, so
+ * "no mock served" would mean nothing there), and the route keys that answered at least one request.
+ */
+export function servedMocks(events: readonly LabEvent[]): { ready: boolean; served: Set<string> } {
+  const served = new Set<string>();
+  let ready = false;
+  const prefix = `${MOCK_SERVED} `;
+  for (const e of events) {
+    if (e.name === MOCK_READY) ready = true;
+    else if (e.name.startsWith(prefix)) served.add(e.name.slice(prefix.length));
+  }
+  return { ready, served };
+}
+
+/** Declared mock routes (any accepted form) no request was served from; none when the build does not report. */
+export function unservedMocks(events: readonly LabEvent[], declared: readonly string[], canonical: (route: string) => string | undefined): string[] {
+  const { ready, served } = servedMocks(events);
+  if (!ready) return [];
+  return declared.filter((r) => !served.has(canonical(r) ?? r));
+}

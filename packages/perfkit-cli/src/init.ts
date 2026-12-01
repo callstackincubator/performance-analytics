@@ -6,6 +6,7 @@ import { BUILD_ENV, isExpoProject, type Platform } from './build.ts';
 import { addTargets, e2eConfigName, findMobileCalls, replaceBundleId, setDevice, targetLiteral } from './e2e-config.ts';
 import { projectAppIds } from './app-ids.ts';
 import { targetsOf } from './device-switch.ts';
+import { versionProblems } from './compat.ts';
 
 /**
  * `perfkit-cli init`: wires a project up for perf contracts. Pure planning (`planInit`) is separate from writing (`applyInit`)
@@ -171,6 +172,7 @@ export function missingPrerequisites(root: string): Prerequisite[] {
     const add = installArgv(pm, 'margelo-analytics-sdk').filter((a) => !['-D', '-d', '-E', '--exact'].includes(a));
     out.push({ name: 'perfkit-sdk', problem: '`margelo-analytics-sdk` is not in dependencies', fix: add.join(' '), hint: "then rebuild the app's native code" });
   }
+  for (const p of versionProblems(root, pm)) out.push({ name: p.name, problem: p.problem, fix: p.fix, hint: 'the installed e2e packages must fit each other' });
   return out;
 }
 
@@ -463,6 +465,9 @@ export function wiringContent(apiUrl = '', wiring = DEFAULT_WIRING): string {
  * Every request under an origin is answered from the mock bundle \`perfkit-cli build\` writes (\`perf.mock('GET /items', …)\`, or \`perf.mock('GET auth:/me', …)\` for another alias).
  * Requests no mock serves, including hosts not listed in ORIGINS, are blocked (503) so a perf run never hits the real network.
  */
+
+// A bare React Native tsconfig has no Node types; this keeps \`process.env\` typed without \`@types/node\` (the babel plugin still inlines it).
+declare const process: { env: Record<string, string | undefined> };
 
 // Your API origin, the same value your HTTP client uses${apiUrl ? '' : ' (TODO: set it, e.g. "https://api.yourapp.com"; empty mocks nothing)'}.
 const API_BASE = ${JSON.stringify(apiUrl)};

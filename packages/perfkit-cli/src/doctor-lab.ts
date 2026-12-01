@@ -11,6 +11,9 @@ import { ANDROID_LAB_PORT, reverseLabSink } from './android-lab.ts';
 import { LabSink } from './core/metrics/lab/sink.ts';
 import { labHostUrl, labSupportProblem, lanAddress } from './core/metrics/lab/support.ts';
 
+import { versionProblems } from './compat.ts';
+import { packageManager } from './init.ts';
+
 export type LabCheck = { label: string; ok: boolean; detail: string };
 
 /** `ios/Pods` carries `PERFKIT_LAB` in a target config only when `PERFKIT_LAB=1 pod install` ran (the podspec adds the Swift condition). */
@@ -117,6 +120,7 @@ export async function androidLabChecks(root: string, serial: string, deps: { adb
     { label: 'lab: flag in build', ok: !flag, detail: flag ?? 'PERFKIT_LAB compiled into the release APK' },
     { label: 'lab: sink + adb reverse', ok: !sink.problem, detail: sink.problem ?? sink.detail },
     initCheck(root),
+    versionCheck(root),
   ];
 }
 
@@ -160,7 +164,14 @@ export async function labChecks(root: string, kind: 'ios-device' | 'ios-simulato
     { label: 'lab: flag in build', ok: !flag, detail: flag ?? 'PERFKIT_LAB compiled in' },
     { label: 'lab: sink reachable', ok: !sink, detail: sink ?? (kind === 'ios-device' ? 'answers on this Mac\'s LAN address (the phone must be on the same network)' : 'answers on localhost') },
     initCheck(root),
+    versionCheck(root),
   ];
+}
+
+/** Doctor: the installed e2e / @e2e-dev/mobile / @e2e-dev/core fit each other and perfkit-cli. */
+export function versionCheck(root: string): LabCheck {
+  const p = versionProblems(root, packageManager(root))[0];
+  return { label: 'e2e versions', ok: !p, detail: p ? `${p.problem.replace(/\n\s*/g, '; ')}. Fix: ${p.fix}` : 'e2e, @e2e-dev/mobile and @e2e-dev/core fit each other' };
 }
 
 export const renderLabChecks = (checks: LabCheck[]): string => ['', ...checks.map((c) => `  ${c.ok ? 'ok  ' : 'FAIL'} ${c.label.padEnd(20)} ${c.detail}`)].join('\n');

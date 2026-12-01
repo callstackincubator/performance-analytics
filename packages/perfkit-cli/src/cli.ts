@@ -159,6 +159,15 @@ if (cmd === 'doctor') {
   const { labChecks, androidLabChecks, renderLabChecks } = await import('./doctor-lab.ts');
   const root = projectRoot();
   const labs = await Promise.all(reports.map((r) => (r.kind === 'android' ? androidLabChecks(root, r.id) : labChecks(root, r.kind))));
+  // contracts that mock an origin the app's mocking file leaves empty (best effort: contracts that fail to load are skipped)
+  try {
+    const { loadAllContracts } = await import('./manifest.ts');
+    const { originProblems } = await import('./mocking-origins.ts');
+    const problems = originProblems(root, await loadAllContracts(root));
+    delete process.env.PERF_COLLECT_ONLY;
+    const check = { label: 'mock origins', ok: !problems.length, detail: problems.length ? problems.join(' ') : 'every origin the contracts mock is set in the mocking file' };
+    labs.forEach((l) => l?.push(check));
+  } catch {}
   reports.forEach((r, i) => labs[i] && (r.lab = labs[i]));
   console.log(args.json ? JSON.stringify({ devices: reports }, null, 2) : reports.map((r) => renderReport(r) + (r.lab ? renderLabChecks(r.lab) : '')).join('\n\n'));
   process.exit(0);
@@ -194,7 +203,12 @@ if (cmd === 'run') {
     if (i >= 0) args = [...rest.slice(0, i), ...rest.slice(i + 1), '--target', npmTarget === 'true' ? rest[i] : npmTarget];
   }
   // `--runs n` is perfkit-cli's own (not an e2e flag): repeat every selected test n times, overriding perf.runs()
-  const runEnv: Record<string, string> = { PERFKIT_RUN_STAMP: new Date().toISOString().slice(0, 19).replace(/:/g, '-') };
+  // e2e forks its test worker with stdin ignored, so only this process can tell whether a person is at the terminal (first-run device prompts wait for them)
+  const { INTERACTIVE_ENV, interactiveForRun } = await import('./core/metrics/lab/first-run.ts');
+  const runEnv: Record<string, string> = {
+    PERFKIT_RUN_STAMP: new Date().toISOString().slice(0, 19).replace(/:/g, '-'),
+    [INTERACTIVE_ENV]: interactiveForRun({ stdin: process.stdin.isTTY, stdout: process.stdout.isTTY }),
+  };
   {
     const i = args.findIndex((a) => a === '--runs' || a.startsWith('--runs='));
     if (i >= 0) {
@@ -425,6 +439,16 @@ if (cmd === 'build') {
     process.exit(2);
   }
   const root = projectRoot();
+  {
+    // a mismatched e2e / @e2e-dev/mobile / @e2e-dev/core set otherwise fails later with "Cannot find package '@e2e-dev/core'"
+    const { versionProblems } = await import('./compat.ts');
+    const { packageManager, renderPrerequisites } = await import('./init.ts');
+    const bad = versionProblems(root, packageManager(root));
+    if (bad.length) {
+      console.error(`perfkit-cli build: ${renderPrerequisites(bad)}`);
+      process.exit(2);
+    }
+  }
   const config = await loadPerfConfig(root);
   // Mocks are made here, not by `perfkit-cli run`: load the contracts (registration only), make their fixtures current, record the manifest.
   const { loadAllContracts, filterContracts, syncMocks, writeManifest } = await import('./manifest.ts');
@@ -441,6 +465,9 @@ if (cmd === 'build') {
     });
     console.log(`perfkit-cli build: wrote ${writeManifest(root, manifestTests, new Date(), parsed.filters)} (${manifestTests.length} test${manifestTests.length === 1 ? '' : 's'})`);
     console.log(`perfkit-cli build: wrote ${writeBundle(root, tests)} (mock bundle, one contract per test)`);
+    // mocks that can never match (an empty or TODO origin in the app's mocking file) otherwise only show as a console warning in the app
+    const { originProblems } = await import('./mocking-origins.ts');
+    for (const m of originProblems(root, tests)) console.warn(process.stderr.isTTY && !process.env.NO_COLOR ? `\x1b[33m⚠ ${m}\x1b[0m` : `⚠ ${m}`);
   } catch (e) {
     console.error((e as Error).message.startsWith('perfkit-cli build') ? (e as Error).message : `perfkit-cli build: ${(e as Error).message}`);
     process.exit(2);

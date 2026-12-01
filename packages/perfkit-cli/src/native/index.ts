@@ -1,4 +1,4 @@
-import { bundleRoutes, noContractMessage, selectContract, CONTRACT_ARG, UNMOCKED_END, UNMOCKED_START, type PerfBundle, type Selection, type UnmockedPolicy } from './contract.ts';
+import { bundleRoutes, noContractMessage, selectContract, CONTRACT_ARG, MOCK_READY, MOCK_SERVED, UNMOCKED_END, UNMOCKED_START, type PerfBundle, type Selection, type UnmockedPolicy } from './contract.ts';
 import { readContractAndHideLinks } from './linking.ts';
 import { DEFAULT_ALIAS, classifyUrl, findRoute, isAlias, normalizeOrigin, originId, parseRoute } from './route.ts';
 
@@ -128,6 +128,8 @@ export function startPerfMocking(options: PerfMockingOptions): PerfMockingHandle
       // no performance.mark in this runtime: the in-app record still exists
     }
   };
+  mark(MOCK_READY);
+  const servedMarked = new Set<string>();
   /** Records a request starting now; the returned function records its end (once). */
   const track = (method: string, url: string, policy: UnmockedPolicy): (() => void) => {
     const id = ++seq;
@@ -205,7 +207,14 @@ export function startPerfMocking(options: PerfMockingOptions): PerfMockingHandle
     const routes = bodyCache!;
     const key = findRoute(routes.keys(), req.route);
     const text = key === undefined ? undefined : routes.get(key);
-    if (text !== undefined) return { status: 200, text };
+    if (text !== undefined) {
+      // once per route: the host only needs to know that a declared mock answered at least one request
+      if (!servedMarked.has(key!)) {
+        servedMarked.add(key!);
+        mark(`${MOCK_SERVED} ${key}`);
+      }
+      return { status: 200, text };
+    }
     const policy = selection!.unmocked;
     if (!warnedRoute.has(req.route)) {
       warnedRoute.add(req.route);

@@ -35,7 +35,8 @@ import { breachOp, type MetricKey } from './metrics.ts';
 import { LabSink } from './core/metrics/lab/sink.ts';
 import { summarizeThermal, type IterationWindow, type LabWireState } from './core/metrics/lab/state.ts';
 import type { DisplaySpec } from './core/metrics/lab/display.ts';
-import { unmockedInWindow, unmockedRequests } from './core/metrics/lab/unmocked.ts';
+import { canonicalRoute } from './native/route.ts';
+import { unmockedInWindow, unmockedRequests, unservedMocks } from './core/metrics/lab/unmocked.ts';
 import { DEFAULT_UNMOCKED, type UnmockedPolicy } from './native/contract.ts';
 import { LAB_DEFAULT_INTERVAL_MS, labIntervalFromEnv, observerMeta } from './core/metrics/lab/observer.ts';
 import { labHostUrl, labSupportProblem, lanAddress } from './core/metrics/lab/support.ts';
@@ -437,7 +438,8 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
         {
           const policy: UnmockedPolicy = r.unmocked ?? DEFAULT_UNMOCKED;
           const seen = labSink ? unmockedRequests(labSink.ingest.events()) : [];
-          if (policy !== DEFAULT_UNMOCKED || seen.length) {
+          const unserved = labSink ? unservedMocks(labSink.ingest.events(), mocks.map((m) => m.route), canonicalRoute) : [];
+          if (policy !== DEFAULT_UNMOCKED || seen.length || unserved.length) {
             const measuredWindows = windows.filter((w) => w.phase === 'measured');
             const requests = seen.map((q) => ({
               time: new Date(performance.timeOrigin + q.startAt).toISOString(),
@@ -448,7 +450,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
               inMeasuredWindow: measuredWindows.some((w) => unmockedInWindow([q], w.t0, w.t1).length > 0),
             }));
             const flaggedIterations = measuredWindows.filter((w) => seen.some((q) => unmockedInWindow([q], w.t0, w.t1).length > 0)).length;
-            network = { unmocked: policy, requests, flaggedIterations };
+            network = { unmocked: policy, requests, flaggedIterations, ...(unserved.length ? { unservedMocks: unserved } : {}) };
           }
         }
         const report: PerfReport = {

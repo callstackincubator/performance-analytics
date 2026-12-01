@@ -65,6 +65,9 @@ export function selectContract(bundle: PerfBundle, id: string | undefined): Sele
 /** Marks the interceptor writes with `performance.mark` for every unmocked request; they ride the lab stream to the host (see `core/metrics/lab/unmocked.ts`). */
 export const UNMOCKED_START = 'perfkit.unmocked.start';
 export const UNMOCKED_END = 'perfkit.unmocked.end';
+/** Marks for served mocks: `perfkit.mock.ready` once when the interceptor starts (so the host knows this build reports), then `perfkit.mock.served <route key>` the first time a declared route answers a request. */
+export const MOCK_READY = 'perfkit.mock.ready';
+export const MOCK_SERVED = 'perfkit.mock.served';
 
 /** Error for a request to a mocked origin when the app was launched without a contract id. */
 export const noContractMessage = (request: string): string =>
