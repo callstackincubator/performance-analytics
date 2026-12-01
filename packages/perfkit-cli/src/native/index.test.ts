@@ -240,7 +240,88 @@ test('a listed origin route the contract does not mock is blocked with 503 (fetc
 });
 
 test('the removed unmocked option is rejected', () => {
-  assert.throws(() => startPerfMocking({ bundle: bundleOf({ t: {} }), origins: { default: BASE }, unmocked: 'warn' } as any), /unmocked option is gone/);
+  assert.throws(() => startPerfMocking({ bundle: bundleOf({ t: {} }), origins: { default: BASE }, unmocked: 'warn' } as any), /no unmocked option here.*perf\.network/);
+});
+
+/** `bundleOf` plus per-test policies. */
+const withPolicy = (b: PerfBundle, unmocked: PerfBundle['unmocked']): PerfBundle => ({ ...b, unmocked });
+const marks = () => performance.getEntriesByType('mark').map((e) => e.name).filter((n) => n.startsWith('perfkit.unmocked.'));
+
+test('passthrough: unmocked requests (other origin, unmocked route) reach the real network over fetch and XHR, mocked ones still do not', async () => {
+  const b = withPolicy(bundleOf({ t: { 'GET default:/a': { ok: 1 } } }), { t: 'passthrough' });
+  await withMocking({ bundle: b, origins: { default: BASE }, contractId: () => 't' }, async ({ warns, realFetches, handle }) => {
+    assert.deepEqual(await (await fetch(`${BASE}/a`)).json(), { ok: 1 });
+    assert.equal(await (await fetch('https://other.example.test/x')).text(), 'real');
+    assert.equal(await (await fetch(`${BASE}/nope?page=2`)).text(), 'real');
+    assert.equal((await xhr('GET', 'https://other.example.test/z')).responseText, 'real');
+    assert.equal((await xhr('GET', `${BASE}/nope2`)).responseText, 'real');
+    assert.deepEqual(realFetches, ['https://other.example.test/x', `${BASE}/nope?page=2`]);
+    assert.deepEqual(FakeXHR.realSends, ['https://other.example.test/z', `${BASE}/nope2`]);
+    assert.ok(warns.some((w) => /passing it through to the real network/.test(w)));
+    // every one recorded, with the query dropped and an end once it settled
+    const rec = handle.unmocked();
+    assert.deepEqual(rec.map((r) => [r.method, r.url, r.policy]), [
+      ['GET', 'https://other.example.test/x', 'passthrough'],
+      ['GET', `${BASE}/nope`, 'passthrough'],
+      ['GET', 'https://other.example.test/z', 'passthrough'],
+      ['GET', `${BASE}/nope2`, 'passthrough'],
+    ]);
+    assert.ok(rec.every((r) => typeof r.endMs === 'number' && r.endMs >= r.startMs));
+  });
+});
+
+test('block (the default) records every unmocked request too, and marks start and end for the lab stream', async () => {
+  const before = marks().length;
+  const b = bundleOf({ t: { 'GET default:/a': 1 } });
+  await withMocking({ bundle: b, origins: { default: BASE }, contractId: () => 't' }, async ({ realFetches, handle }) => {
+    assert.equal((await fetch('https://other.example.test/x?token=secret')).status, 503);
+    assert.equal((await xhr('POST', `${BASE}/nope`)).status, 503);
+    assert.deepEqual(realFetches, []);
+    assert.deepEqual(FakeXHR.realSends, []);
+    const rec = handle.unmocked();
+    assert.deepEqual(rec.map((r) => [r.method, r.url, r.policy]), [['GET', 'https://other.example.test/x', 'block'], ['POST', `${BASE}/nope`, 'block']]);
+    assert.ok(rec.every((r) => r.endMs !== undefined));
+    const added = marks().slice(before);
+    assert.deepEqual(added, [
+      `perfkit.unmocked.start#${rec[0].id} block GET https://other.example.test/x`,
+      `perfkit.unmocked.end#${rec[0].id}`,
+      `perfkit.unmocked.start#${rec[1].id} block POST ${BASE}/nope`,
+      `perfkit.unmocked.end#${rec[1].id}`,
+    ]);
+    assert.ok(added.every((n) => !n.includes('secret')), 'the query string never leaves the app');
+  });
+});
+
+test('passthrough on Android: the policy waits for the async contract read', async () => {
+  const b = withPolicy(bundleOf({ t: {} }), { t: 'passthrough' });
+  let release!: (id: string) => void;
+  const read = new Promise<string>((r) => (release = r));
+  const realWarn = console.warn;
+  console.warn = () => {};
+  const realFetchFn = globalThis.fetch;
+  const real: string[] = [];
+  globalThis.fetch = (async (i: any) => (real.push(String(i)), new Response('real'))) as typeof fetch;
+  const handle = startPerfMocking({ bundle: b, origins: { default: BASE }, contractId: () => read });
+  try {
+    const p = fetch('https://other.example.test/x');
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(real, [], 'nothing is decided, blocked or sent while the contract is unknown');
+    release('t');
+    assert.equal(await (await p).text(), 'real');
+    assert.deepEqual(real, ['https://other.example.test/x']);
+  } finally {
+    handle();
+    globalThis.fetch = realFetchFn;
+    console.warn = realWarn;
+  }
+});
+
+test('passthrough is per test: another contract in the same bundle still blocks', async () => {
+  const b = withPolicy(bundleOf({ loose: {}, strict: {} }), { loose: 'passthrough' });
+  await withMocking({ bundle: b, origins: { default: BASE }, contractId: () => 'strict' }, async ({ realFetches }) => {
+    assert.equal((await fetch('https://other.example.test/x')).status, 503);
+    assert.deepEqual(realFetches, []);
+  });
 });
 
 test('warns when a bundled contract mocks an alias the app did not declare', async () => {

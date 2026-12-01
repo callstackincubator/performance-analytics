@@ -1,8 +1,8 @@
-import { bundleRoutes, noContractMessage, selectContract, CONTRACT_ARG, type PerfBundle, type Selection } from './contract.ts';
+import { bundleRoutes, noContractMessage, selectContract, CONTRACT_ARG, UNMOCKED_END, UNMOCKED_START, type PerfBundle, type Selection, type UnmockedPolicy } from './contract.ts';
 import { readContractAndHideLinks } from './linking.ts';
 import { DEFAULT_ALIAS, classifyUrl, findRoute, isAlias, normalizeOrigin, originId, parseRoute } from './route.ts';
 
-export type { PerfBundle } from './contract.ts';
+export type { PerfBundle, UnmockedPolicy } from './contract.ts';
 
 /**
  * `perfkit-cli/native`: the in-app half of perf mocking. Runs in React Native (Hermes) and must not
@@ -19,9 +19,12 @@ export type { PerfBundle } from './contract.ts';
  *  - Android: deep link `perf://contract/<id>`, read with `Linking.getInitialURL()` (async), awaited before the first request.
  *    perfkit-cli then hides `perf://` URLs from the app: `getInitialURL()` resolves `null` for them and `addEventListener('url')` skips them.
  *  - no id (app opened by hand): a request to a mocked origin fails with an error saying so; nothing is served on a guess.
- * A request to a mocked origin (the `origins` values, plus literal origins in the bundle) that the active contract has no route for
- * is answered 503 with one warning per route. Requests to any other http(s) origin are blocked (503, one warning per origin) so a
- * perf run never reaches the real network; non-http(s) URLs (relative, data:, file:) are never touched.
+ * A request to a mocked origin (the `origins` values, plus literal origins in the bundle) that the active contract has no route for,
+ * and a request to any other http(s) origin, is an *unmocked* request. What happens to it is the test's `perf.network({ unmocked })`,
+ * carried in the bundle: `block` (default) answers 503 with one warning per route/origin, so a perf run never reaches the real network;
+ * `passthrough` sends it to the real network. Either way it is recorded (`PerfMockingHandle.unmocked()`, and a `perfkit.unmocked.start|end`
+ * `performance.mark` pair that rides the lab stream so the report can flag a run when one starts or is in flight inside a measured window).
+ * Non-http(s) URLs (relative, data:, file:) are never touched.
  */
 
 export type PerfMockRequest = {
@@ -52,6 +55,9 @@ export type PerfMockingOptions = {
 
 const JSON_HEADERS = { 'content-type': 'application/json' };
 
+/** One request no mock served. `startMs` / `endMs` are `performance.now()` on the device (the clock of the lab stream); no `endMs` = still in flight. The URL has no query or hash. */
+export type PerfUnmockedRecord = { id: number; method: string; url: string; policy: UnmockedPolicy; startMs: number; endMs?: number };
+
 export type PerfMockingHandle = (() => void) & {
   /** Resolves once the contract is selected (immediately on iOS, after `Linking.getInitialURL()` on Android); never rejects. */
   ready: Promise<void>;
@@ -59,6 +65,8 @@ export type PerfMockingHandle = (() => void) & {
   isReady: () => boolean;
   /** The contract id this launch selected (undefined: none given, or not ready yet). */
   contract: () => string | undefined;
+  /** Every unmocked request so far, oldest first. */
+  unmocked: () => PerfUnmockedRecord[];
 };
 
 let active: PerfMockingHandle | undefined;
@@ -91,7 +99,7 @@ export function startPerfMocking(options: PerfMockingOptions): PerfMockingHandle
     throw new Error("startPerfMocking: pass the bundle perfkit-cli build wrote: bundle: require('../../../performance/generated/__bundle__')");
   }
   const originEntries = resolveOrigins(options);
-  if ('unmocked' in options) throw new Error("startPerfMocking: the unmocked option is gone; requests to the listed origins that the contract does not mock are always blocked, and so are requests to any other http(s) origin");
+  if ('unmocked' in options) throw new Error("startPerfMocking: there is no unmocked option here; the policy is per test: perf.network({ unmocked: 'block' | 'passthrough' }) in the contract, carried by the bundle");
   const label = options.label ?? '[perf-mock]';
   const realFetch: typeof fetch = g.fetch.bind(g);
 
@@ -109,7 +117,46 @@ export function startPerfMocking(options: PerfMockingOptions): PerfMockingHandle
   }
   const warnedUnmocked = new Set<string>();
 
-  type Decision = { kind: 'mock'; req: PerfMockRequest } | { kind: 'pass' } | { kind: 'block' };
+  // ---- unmocked requests: recorded (marks ride the lab stream to the host), then blocked or passed through per the test's policy ----
+  const records: PerfUnmockedRecord[] = [];
+  let seq = 0;
+  const nowMs = (): number => (typeof g.performance?.now === 'function' ? g.performance.now() : Date.now());
+  const mark = (name: string) => {
+    try {
+      g.performance?.mark?.(name);
+    } catch {
+      // no performance.mark in this runtime: the in-app record still exists
+    }
+  };
+  /** Records a request starting now; the returned function records its end (once). */
+  const track = (method: string, url: string, policy: UnmockedPolicy): (() => void) => {
+    const id = ++seq;
+    const rec: PerfUnmockedRecord = { id, method: method.toUpperCase().replace(/[^A-Z]/g, '') || 'GET', url: url.replace(/[?#].*$/, ''), policy, startMs: nowMs() };
+    records.push(rec);
+    mark(`${UNMOCKED_START}#${id} ${policy} ${rec.method} ${rec.url}`);
+    return () => {
+      if (rec.endMs !== undefined) return;
+      rec.endMs = nowMs();
+      mark(`${UNMOCKED_END}#${id}`);
+    };
+  };
+  /** The test's policy once the contract is known (awaits the Android deep link), with the once-per-origin warning for a host the app was never meant to reach. */
+  const policyForOrigin = async (method: string, url: string, origin: string): Promise<UnmockedPolicy> => {
+    if (!selection) await pending;
+    const policy = selection?.unmocked ?? 'block';
+    if (!warnedUnmocked.has(origin)) {
+      warnedUnmocked.add(origin);
+      console.warn(
+        policy === 'passthrough'
+          ? `${label} unmocked origin ${origin} (${method.toUpperCase()} ${url}): passing it through to the real network (perf.network({ unmocked: 'passthrough' })). Warned once per origin.`
+          : `${label} blocked request to unmocked origin ${origin} (${method.toUpperCase()} ${url}). ` +
+              `Add it to startPerfMocking({ origins }) and mock its routes, or set perf.network({ unmocked: 'passthrough' }). Warned once per origin.`,
+      );
+    }
+    return policy;
+  };
+
+  type Decision = { kind: 'mock'; req: PerfMockRequest } | { kind: 'pass' } | { kind: 'block'; origin: string };
   const decide = (method: string, url: string): Decision => {
     const c = classifyUrl(method, url, originEntries, literalOrigins);
     if (c.kind === 'mock') {
@@ -119,14 +166,7 @@ export function startPerfMocking(options: PerfMockingOptions): PerfMockingHandle
     }
     // Not an http(s) URL (relative, data:, file:): never touched.
     if (!c.origin) return { kind: 'pass' };
-    if (!warnedUnmocked.has(c.origin)) {
-      warnedUnmocked.add(c.origin);
-      console.warn(
-        `${label} blocked request to unmocked origin ${c.origin} (${method.toUpperCase()} ${url}). ` +
-          `Add it to startPerfMocking({ origins }) and mock its routes. Warned once per origin.`,
-      );
-    }
-    return { kind: 'block' };
+    return { kind: 'block', origin: c.origin };
   };
 
   // ---- contract selection: sync when the reader is (iOS), awaited before the first mocked request when it is not (Android) ----
@@ -159,21 +199,24 @@ export function startPerfMocking(options: PerfMockingOptions): PerfMockingHandle
   }
 
   const warnedRoute = new Set<string>();
-  async function resolve(req: PerfMockRequest): Promise<{ status: number; text: string }> {
+  async function resolve(req: PerfMockRequest): Promise<{ status: number; text: string; /** The contract has no route for it; `policy` says what to do. */ unmatched?: UnmockedPolicy }> {
     if (!selection) await pending;
     if (contractId === undefined) throw new Error(`${label} ${noContractMessage(`${req.method} ${req.url}`)}`);
     const routes = bodyCache!;
     const key = findRoute(routes.keys(), req.route);
     const text = key === undefined ? undefined : routes.get(key);
     if (text !== undefined) return { status: 200, text };
+    const policy = selection!.unmocked;
     if (!warnedRoute.has(req.route)) {
       warnedRoute.add(req.route);
+      const add = `perf.mock('${req.route.replace(/ default:/, ' ')}', …)`;
       console.warn(
-        `${label} no mock for ${req.route} in contract '${contractId}': answering 503. ` +
-          `Add perf.mock('${req.route.replace(/ default:/, ' ')}', …) to the test. Warned once per route.`,
+        policy === 'passthrough'
+          ? `${label} no mock for ${req.route} in contract '${contractId}': passing it through to the real network (perf.network({ unmocked: 'passthrough' })). Add ${add} to mock it. Warned once per route.`
+          : `${label} no mock for ${req.route} in contract '${contractId}': answering 503. Add ${add} to the test, or set perf.network({ unmocked: 'passthrough' }). Warned once per route.`,
       );
     }
-    return { status: 503, text: '' };
+    return { status: 503, text: '', unmatched: policy };
   }
 
   // ---- fetch ----
@@ -182,8 +225,24 @@ export function startPerfMocking(options: PerfMockingOptions): PerfMockingHandle
     const method: string = init?.method || (typeof input === 'object' ? input?.method : undefined) || 'GET';
     const d = decide(method, url);
     if (d.kind === 'pass') return realFetch(input, init);
-    if (d.kind === 'block') return new g.Response(null, { status: 503 });
+    // an unmocked request: blocked or passed on per the test's policy, recorded either way
+    const unmocked = (policy: UnmockedPolicy, u: string) => {
+      const done = track(method, u, policy);
+      if (policy === 'block') {
+        done();
+        return new g.Response(null, { status: 503 });
+      }
+      return realFetch(input, init).then(
+        (res) => (done(), res),
+        (e) => {
+          done();
+          throw e;
+        },
+      );
+    };
+    if (d.kind === 'block') return unmocked(await policyForOrigin(method, url, d.origin), url);
     const r = await resolve(d.req);
+    if (r.unmatched) return unmocked(r.unmatched, url);
     return new g.Response(r.status === 503 ? null : r.text, { status: r.status, headers: JSON_HEADERS });
   };
 
@@ -199,23 +258,42 @@ export function startPerfMocking(options: PerfMockingOptions): PerfMockingHandle
     proto.open = function (this: any, method: string, url: string, ...rest: unknown[]) {
       const u = String(url);
       const d = decide(method, u);
-      this[MOCK] = d.kind === 'mock' ? { req: d.req, aborted: false } : d.kind === 'block' ? { blocked: u, aborted: false } : undefined;
+      this[MOCK] = d.kind === 'mock' ? { req: d.req, aborted: false } : d.kind === 'block' ? { blocked: u, method, origin: d.origin, aborted: false } : undefined;
       return realOpen.call(this, method, url, ...rest);
     };
 
     proto.send = function (this: any, body?: unknown) {
       const state = this[MOCK];
       if (!state) return realSend.call(this, body);
+      // an unmocked request: blocked (503) or sent on for real per the test's policy, recorded either way
+      const unmocked = (policy: UnmockedPolicy, method: string, url: string) => {
+        const done = track(method, url, policy);
+        if (policy === 'block') {
+          done();
+          deliverXhr(this, url, 503, '');
+          return;
+        }
+        state.passed = true;
+        this.addEventListener?.('loadend', done);
+        try {
+          realSend.call(this, body);
+        } catch (e) {
+          done();
+          throw e;
+        }
+      };
       if (state.blocked) {
-        Promise.resolve().then(() => {
-          if (!state.aborted) deliverXhr(this, state.blocked, 503, '');
+        policyForOrigin(state.method, state.blocked, state.origin).then((policy) => {
+          if (!state.aborted) unmocked(policy, state.method, state.blocked);
         });
         return;
       }
       // Readystate/response are shadowed with own properties; a served request never reaches the native layer.
       resolve(state.req).then(
         (r) => {
-          if (!state.aborted) deliverXhr(this, state.req.url, r.status, r.text);
+          if (state.aborted) return;
+          if (r.unmatched) unmocked(r.unmatched, state.req.method, state.req.url);
+          else deliverXhr(this, state.req.url, r.status, r.text);
         },
         (e) => {
           // no contract: a network-level failure for the app, the reason on the console
@@ -231,7 +309,7 @@ export function startPerfMocking(options: PerfMockingOptions): PerfMockingHandle
 
     proto.abort = function (this: any) {
       const state = this[MOCK];
-      if (!state) return realAbort.call(this);
+      if (!state || state.passed) return realAbort.call(this); // a passed-through request is the real one
       state.aborted = true;
       define(this, { readyState: 4, status: 0 });
       fire(this, 'readystatechange');
@@ -253,6 +331,7 @@ export function startPerfMocking(options: PerfMockingOptions): PerfMockingHandle
   stop.ready = pending;
   stop.isReady = () => selection !== undefined;
   stop.contract = () => contractId;
+  stop.unmocked = () => records.map((r) => ({ ...r }));
   active = stop;
   return stop;
 }

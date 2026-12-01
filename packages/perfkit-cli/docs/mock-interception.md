@@ -21,7 +21,7 @@ flowchart LR
 
 1. **Fixtures.** Each `perf.mock(route, spec)` resolves to a fixture in `performance/generated/*.mock.json` (see the README, "Fixtures and caching"). Fixtures are committed.
 2. **Build.** `perfkit-cli build ios|android [test filters]` makes the selected tests' fixtures current, then writes two files: `.perf/build-manifest.json` (each test's id and mocks hash) and `performance/generated/__bundle__.js`. Then it runs the Release build command with `PERF_MOCKING=1`.
-3. **Bundle.** `__bundle__.js` has two maps: `contracts` (test id → canonical route → fixture id) and `bodies` (fixture id → JSON string). Identical bodies are stored once. It is derived from the fixtures on every build, so it is gitignored (`perfkit-cli init` adds the line).
+3. **Bundle.** `__bundle__.js` has two maps: `contracts` (test id → canonical route → fixture id) and `bodies` (fixture id → JSON string), plus `unmocked` (test id → `'passthrough'`) when a test opts out of blocking. Identical bodies are stored once. It is derived from the fixtures on every build, so it is gitignored (`perfkit-cli init` adds the line).
 4. **Interceptor.** The app's wiring file (`src/api/mocking/index.ts` by default) calls `startPerfMocking({ origins, bundle })` inside a `process.env.PERF_MOCKING === '1'` guard. The `perfkit-cli/babel` plugin inlines the flag, so a normal build drops the guard, the interceptor and the bundle.
 5. **Contract selection.** `perfkit-cli run` launches the app fresh with the test's id. The interceptor reads it before serving anything and serves only that test's routes.
 
@@ -58,17 +58,36 @@ A contract route is `METHOD target`. The query string and `#hash` are not part o
 
 ## Requests no mock serves
 
-A perf run never reaches the real network. There is no option to change this.
+An *unmocked request* is a request to a mocked origin that the active contract has no route for (or an unknown contract id), or a request to any other http(s) origin. What happens to it is the test's policy, set per test with `perf.network`:
 
-| Request | Result |
-| --- | --- |
-| mocked origin, route in the active contract | `200`, `content-type: application/json` |
-| mocked origin, route not in the contract, or an unknown contract id | `503`, no body, one warning per route |
-| mocked origin, no contract id (app opened by hand) | `fetch` rejects and XHR fires `error`, with a console error saying to start the app through `perfkit-cli run` |
-| any other http(s) origin | `503`, no body, one warning per origin |
-| non-http(s) URL (relative, `data:`, `file:`) | untouched |
+```ts
+perf.network({ unmocked: 'block' });       // default: 503, the run never reaches the real network
+perf.network({ unmocked: 'passthrough' }); // unmocked requests go to the real network
+```
 
-"Mocked origin" means an `origins` value or a literal origin used in the bundle. Passing the removed `unmocked` option throws.
+It is scoped like `perf.mock` (file level or `perf.describe`, inner scope replaces outer) and travels in the bundle (`unmocked: { <test id>: 'passthrough' }`, written only for tests that opt in) and in the manifest hash, so changing it makes `perfkit-cli run` ask for a rebuild. `startPerfMocking` has no such option; passing `unmocked` to it throws.
+
+| Request | `block` (default) | `passthrough` |
+| --- | --- | --- |
+| mocked origin, route in the active contract | `200`, `content-type: application/json` | same |
+| mocked origin, route not in the contract, or an unknown contract id | `503`, no body, one warning per route | real network, one warning per route (an unknown id has no policy, so it blocks) |
+| mocked origin, no contract id (app opened by hand) | `fetch` rejects and XHR fires `error`, with a console error saying to start the app through `perfkit-cli run` | same |
+| any other http(s) origin | `503`, no body, one warning per origin | real network, one warning per origin |
+| non-http(s) URL (relative, `data:`, `file:`) | untouched | untouched |
+
+"Mocked origin" means an `origins` value or a literal origin used in the bundle. On Android the policy is known once the contract link is read, so an unmocked request waits for it like a mocked one.
+
+### Recording and the report flag
+
+In **both** modes the interceptor records every unmocked request (method, URL without query or hash, start, end), `PerfMockingHandle.unmocked()` lists them, and it writes two `performance.mark`s per request, `perfkit.unmocked.start#<id> <policy> <METHOD> <url>` and `perfkit.unmocked.end#<id>`. The SDK's lab mode streams marks to the host on the device clock, so the host can place each request against a measured window. (A blocked request ends at once; a passed-through one ends when it settles. A request that never settles has no end mark and counts as still in flight.)
+
+A request **overlaps a window** when it started inside it, or started before it and had not settled by its start. The report then flags the run:
+
+- each iteration it touched gets `unmocked` in the JSON, `UNMOCKED:` in `report.md` and an `unmocked` badge in `index.html`;
+- the run gets one warning (CLI summary, `report.md`, `index.html`): "N unmocked requests started or were in flight inside a measured window", saying whether the numbers may include real network time (passthrough) or the app got a 503 instead of data (block);
+- `network` in the JSON (and a table in `report.md` / `index.html`) lists every unmocked request of the run with its ISO start time, policy, time in flight and whether it touched a measured window, so requests outside a window are visible too.
+
+A flag is a warning, not a failure: budgets still decide pass or fail. A report has `network` when the policy is `passthrough` or any unmocked request was seen.
 
 ## Fixtures vs the bundle
 
@@ -91,7 +110,7 @@ Filters decide what gets bundled. `perfkit-cli build android home` bundles only 
 `perfkit-cli run` **never generates**. Before any device work it lists the tests the run selects (`e2e list` with the same files and selection flags) and compares them with `.perf/build-manifest.json`. If any are missing it exits with code 2, listing them, the filters the bundle was built with, and the rebuild command. It fails rather than skips, because a skipped test can look like a pass in CI. Then, before launching, each test checks the manifest again:
 
 - the test is not in the manifest → "isn't in the perf build. Run perfkit-cli build".
-- its mocks hash differs → "Mocks for … changed since the last build. Run perfkit-cli build".
+- its mocks hash differs (a changed mock, or a changed `perf.network` policy) → "Mocks (or the network policy) for … changed since the last build. Run perfkit-cli build".
 
 So the installed app always matches the contracts you are running.
 
@@ -106,7 +125,7 @@ The contract id is the test's full title (`describe › test`). It must be uniqu
 
 A plain launch carries no id, and a deep link into a running app only reaches `onNewIntent`, which is why Android force-stops first. The Android launch needs the adb serial: pin the device in `e2e.config.ts` (`mobile({ device })`) or attach one device.
 
-**No id** (app opened by hand): every request to a mocked origin fails with an error; perfkit-cli never guesses a body. An **unknown id** serves nothing (`503`) and warns that the build is stale.
+**No id** (app opened by hand): every request to a mocked origin fails with an error; perfkit-cli never guesses a body. An **unknown id** serves nothing (`503`, whatever `perf.network` says) and warns that the build is stale.
 
 In a test body, `app.open()`, `app.restart()` and `app.clearState()` all relaunch on the test's contract:
 

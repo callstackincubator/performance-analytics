@@ -12,8 +12,12 @@ Agent-native performance contracts on top of the [`e2e`](https://www.npmjs.com/p
 
 ## Install
 
+Set up the prerequisites in the app first; `perfkit-cli init` then installs `perfkit-cli` itself:
+
 ```bash
-npm i -D perfkit-cli e2e @e2e-dev/mobile
+npx e2e init                         # the e2e runner: e2e.config.ts, `e2e` and @e2e-dev/mobile in devDependencies
+npm i margelo-analytics-sdk          # the perfkit-sdk (lab mode streams CPU, memory, frames and display events from the app)
+npx perfkit-cli init                 # adds perfkit-cli to devDependencies, then wires the project
 ```
 
 | Peer dependency | Range | Needed for |
@@ -26,7 +30,7 @@ Peers are lower bounds only (`>=`), so new `e2e` / `@e2e-dev/mobile` releases ne
 
 Requires Node >= 22.6 (the CLI runs compiled JS; the generator sandbox needs the Node permission model, 22+). Fixture generation reads `agents.default.model` (or its `judge`) from your `e2e.config.ts`, so there is nothing else to configure; sign in the same way as for `agent.act` (`e2e login ...`).
 
-Then run [`perfkit-cli init`](#perfkit-cli-init).
+`perfkit-cli init` fails, listing every missing prerequisite with its fix, when one is absent: see [`perfkit-cli init`](#perfkit-cli-init).
 
 ## `perfkit-cli init`
 
@@ -37,7 +41,15 @@ npx perfkit-cli init --yes          # accept every default, ask nothing (also th
 npx perfkit-cli init --api-url https://api.acme.dev --platforms ios --device "iPhone 17 Pro" --yes
 ```
 
-Run it from the project (it finds the nearest `e2e.config.ts`). It prints a `perf` logo, then steps through `@clack/prompts` (`text`, `confirm`, `multiselect`, `select`, a `spinner` while it looks for devices and while it writes, and an outro) like `e2e init`. A real run ends with a one-line-per-file summary of what changed; `--dry-run` prints the full plan below. Every step has a flag that skips its question; Ctrl+C at any step writes nothing:
+Run it from the project (it finds the nearest `e2e.config.ts`). **Before it asks or writes anything it checks the prerequisites**, and exits non-zero listing every one that is missing, each with the fix:
+
+| Needs | Missing → |
+| --- | --- |
+| `e2e.config.ts` / `.mts` | `npx e2e init` |
+| `e2e` in the app's `devDependencies` | `npm i -D -E e2e` (or `npx e2e init`) |
+| `margelo-analytics-sdk` in the app's `dependencies` | `npm i margelo-analytics-sdk`, then rebuild the native code |
+
+The command shown follows your lockfile (`yarn add`, `pnpm add`, `bun add`). If everything is there, `init` **installs `perfkit-cli` itself** as an exact-pinned devDependency (the version of the CLI you ran with: `npx perfkit-cli init` pins what `npx` fetched) with the package manager of your lockfile (`bun.lock`/`bun.lockb`, `pnpm-lock.yaml`, `yarn.lock`, else npm), before it writes any file; a failed install leaves everything untouched. It is skipped when `perfkit-cli` is already in `dependencies` or `devDependencies`, and `--dry-run` prints the command (`$ run …`) without running it. It prints a `perf` logo, then steps through `@clack/prompts` (`text`, `confirm`, `multiselect`, `select`, a `spinner` while it looks for devices and while it writes, and an outro) like `e2e init`. A real run ends with a one-line-per-file summary of what changed; `--dry-run` prints the full plan below. Every step has a flag that skips its question; Ctrl+C at any step writes nothing:
 
 | Step | Flag | Default |
 | --- | --- | --- |
@@ -58,7 +70,7 @@ It is idempotent and never overwrites a file it did not create; anything it cann
 | entry file | adds `import "<wiring>"` as the first import of `index.js` (or the Expo Router layout), unless it already imports the wiring file |
 | `perf.config.ts` | not written: `perfkit-cli build` works the command out itself, and the device lives in `e2e.config.ts`. The file is an optional override, see [Building](#building) |
 | `babel.config.js` | adds `'perfkit-cli/babel'` to `plugins` (Expo and bare React Native); creates the file when the project has none (`babel-preset-expo` for Expo, `@react-native/babel-preset` for bare). Nothing to install: the plugin ships with `perfkit-cli` |
-| `package.json` | adds `perf` (`perfkit-cli run`), `perf:mocks`, `perf:build` (`perfkit-cli build ios`) and `perf:build:android`, only the ones that do not exist yet |
+| `package.json` | adds `perfkit-cli` to `devDependencies` (see above) and the scripts that do not exist yet: `perf:ios` / `perf:android` (`perfkit-cli run --target <e2e target name>`, one per chosen platform), `perf:mocks`, `perf:build` (`perfkit-cli build ios`) and `perf:build:android` |
 | `.gitignore` | adds `performance/reports/` (run reports), `.perf/` (the build manifest, local to your machine) and `performance/generated/__bundle__.js` (the mock bundle, derived from the committed fixtures on every build), each unless it is already ignored |
 | `.agents/skills/perfkit-cli/` | the agent skill shipped with the package, plus a `.claude/skills/perfkit-cli` symlink to it for Claude Code (the layout `npx skills add` produces). These files are perfkit-cli's own: re-run `perfkit-cli init` after upgrading to refresh them. Skip with `--no-skill` |
 
@@ -131,7 +143,8 @@ The device and the build are **not** in the contract: the device is the e2e targ
 
 | Call | Meaning |
 | --- | --- |
-| `perf.mock(route, spec)` | route → `mock.generate(...)` / `mock.describe(...)`. Forms: `GET /users` (the `default` origin), `GET api:/users` (an alias from the app's `origins`), `GET https://cdn.example.com/feed` (literal origin); `:id` segments (`GET /users/:id`) match any one segment and serve one body. No query string. A request no mock serves follows `unmocked` (503 by default); see [docs/mock-interception.md](../../docs/mock-interception.md) |
+| `perf.mock(route, spec)` | route → `mock.generate(...)` / `mock.describe(...)`. Forms: `GET /users` (the `default` origin), `GET api:/users` (an alias from the app's `origins`), `GET https://cdn.example.com/feed` (literal origin); `:id` segments (`GET /users/:id`) match any one segment and serve one body. No query string. A request no mock serves follows `perf.network({ unmocked })` (503 by default); see [docs/mock-interception.md](../../docs/mock-interception.md) |
+| `perf.network({ unmocked })` | what happens to a request no mock serves (a route the test does not mock, or any other http(s) origin): `'block'` (default) answers 503 with one warning, so the run never reaches the real network; `'passthrough'` sends it to the real network. Either way every such request is recorded with a timestamp, and the report flags the run (CLI summary, `report.md`, `index.html`, `network` in the JSON) when one starts or is still in flight inside a measured window. An inner scope replaces an outer one. It is carried in the build bundle: changing it needs `perfkit-cli build` again. See [docs/mock-interception.md](../../docs/mock-interception.md#requests-no-mock-serves) |
 | `perf.iterations({ warmup, measured })` | default `{ warmup: 1, measured: 5 }`. Only measured iterations feed the percentiles |
 | `perf.runs(n)` | default `1`. Repeats the whole test `n` times, each a fresh app launch with its own warmup + measured iterations. The report shows every run as its own table plus p50/p95 across runs, **pooled** (all measured iterations) and **median of runs** (HTML has a toggle). Budgets gate the pooled aggregate. `perfkit-cli run --runs n` overrides it. Every `perfkit-cli run` writes a new `performance/reports/<test>-<timestamp>.json`; earlier ones are kept |
 | `perf.budget(metric, { p50?, p95? })` | `metric` is `initialDisplay`, `fullDisplay` (ms; skipped with a warning where there is no value), `cpu` (% of one core), `memory` (peak MB), `jank` (% of frames past their deadline) or `hitch` (ms lost to them per second). `jank`/`hitch` are skipped with a warning where unavailable (`jank` reads `n/a` when no frames were drawn in the window). Exceeding a budget fails the test |
@@ -259,13 +272,14 @@ npx perfkit-cli build ios                 # Release build with mocking enabled (
 npx perfkit-cli build android
 npx perfkit-cli build ios --device "iPhone 17 Pro Max"     # a specific simulator or iPhone (name or UDID)
 npx perfkit-cli build android --device emulator-5554       # a specific running emulator or phone (serial, name or AVD name)
-npm run perf -- --target ios       # = perfkit-cli run --target ios = e2e run 'performance/**/*.perf.ts' --target ios
-npm run perf -- --target ios performance/user-list.perf.ts   # only that file
+npm run perf:ios                   # = perfkit-cli run --target ios = e2e run 'performance/**/*.perf.ts' --target ios
+npm run perf:ios -- performance/user-list.perf.ts   # only that file
+npm run perf:android
 ```
 
-**`perfkit-cli run [files...] [--target <name>] [e2e run flags]`** runs `e2e run` on `performance/**/*.perf.ts` when you pass no files; any files you pass (paths, directories, globs, bare names) **replace** that default. Every other flag goes to `e2e run` untouched (`--target`, `--grep`, `--no-cache`, `--workers`, …).
+**`perfkit-cli run --target <name> [files...] [e2e run flags]`** runs `e2e run` on `performance/**/*.perf.ts` when you pass no files; any files you pass (paths, directories, globs, bare names) **replace** that default. **Exactly one `--target`** is required: a perf run measures one target at a time. Without it, with several (`--target ios --target android`, `--target ios,android`) or with a name `e2e.config.ts` does not have, `run` exits with code 2 before any device work and lists the target names from `e2e.config.ts`. Every other flag goes to `e2e run` untouched (`--grep`, `--no-cache`, `--workers`, …). Builds stay one platform per invocation (`perfkit-cli build ios|android`).
 
-> **npm needs the `--`.** `npm run perf --target ios` is read by npm, not by perf (npm keeps the flag and passes nothing). Write `npm run perf -- --target ios`, and likewise `npm run perf -- --target ios performance/user-list.perf.ts`. `npx perfkit-cli run --target ios` needs no `--`.
+> **The `--` before files.** `npm run perf:ios -- performance/user-list.perf.ts`: npm keeps anything before `--` for itself. A flag such as `--runs 3` needs it too.
 
 Free disk space matters; stop on "No space left on device". See [Building](#building) for what `perfkit-cli build` runs.
 
@@ -532,7 +546,7 @@ On an iPhone (and the simulator, for the state) the app reports its own device s
 | `type PerfMockingOptions` | `{ bundle, baseUrl? \| origins?, contractId?, label? }`. `bundle` is the file `perfkit-cli build` writes (`{ contracts: { [testId]: { [routeKey]: fixtureId } }, bodies: { [fixtureId]: '<JSON>' } }`); `contractId` overrides how the launch contract is read (tests); `label` prefixes console warnings |
 | `type PerfMockRequest` | `{ method, origin, path, query, route, url }` |
 
-The launch picks the active contract: iOS reads the launch argument `-PERF_CONTRACT <id>` (`Settings.get`), Android reads `perf://contract/<id>` (`Linking.getInitialURL()`, awaited before the first request); `perfkit-cli run` passes the test id on every (re)launch. On Android it then hides `perf://` URLs from the app's `Linking` (`getInitialURL()` resolves `null`, `url` events skip them). `app.open()`, `app.restart()` and `app.clearState()` in a test body keep the contract. With no id (app opened by hand), requests to a mocked origin fail with an error. A route outside the contract, an unknown id and any other http(s) origin get `503` and one warning; non-http(s) URLs are untouched. A perf run never reaches the real network.
+The launch picks the active contract: iOS reads the launch argument `-PERF_CONTRACT <id>` (`Settings.get`), Android reads `perf://contract/<id>` (`Linking.getInitialURL()`, awaited before the first request); `perfkit-cli run` passes the test id on every (re)launch. On Android it then hides `perf://` URLs from the app's `Linking` (`getInitialURL()` resolves `null`, `url` events skip them). `app.open()`, `app.restart()` and `app.clearState()` in a test body keep the contract. With no id (app opened by hand), requests to a mocked origin fail with an error. A route outside the contract, an unknown id and any other http(s) origin are *unmocked requests*: by default they get `503` and one warning, so a perf run never reaches the real network; `perf.network({ unmocked: 'passthrough' })` sends them on instead. Both are recorded and flagged in the report when they touch a measured window. Non-http(s) URLs are untouched.
 
 ### `perfkit-cli` CLI
 
@@ -540,7 +554,7 @@ The launch picks the active contract: iOS reads the launch argument `-PERF_CONTR
 | --- | --- |
 | `perfkit-cli init [--yes] [--dry-run] [flags]` | see [`perfkit-cli init`](#perfkit-cli-init) (`perfkit-cli init --help` lists the flags) |
 | `perfkit-cli mocks [files...] [--grep <title>] [--prune]` | resolve fixtures, see [Fixtures and caching](#fixtures-and-caching) |
-| `perfkit-cli run [files...] [--target <name>] [e2e flags]` | `e2e run` on `performance/**/*.perf.ts`; files you pass replace that default, see [Running and building](#running-and-building) |
+| `perfkit-cli run --target <name> [files...] [e2e flags]` | `e2e run` on `performance/**/*.perf.ts`; files you pass replace that default, see [Running and building](#running-and-building) |
 | `perfkit-cli build ios\|android [--device] [--dry-run] [args...]` | perf Release build, see [Building](#building) |
 | `perfkit-cli guide` | print the agent skill shipped with this version, see [Agent skill](#agent-skill) |
 

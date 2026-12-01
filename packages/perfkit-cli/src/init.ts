@@ -3,7 +3,8 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSyn
 import { dirname, join, posix, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUILD_ENV, isExpoProject, type Platform } from './build.ts';
-import { setDevice } from './e2e-config.ts';
+import { e2eConfigName, setDevice } from './e2e-config.ts';
+import { targetsOf } from './device-switch.ts';
 
 /**
  * `perfkit-cli init`: wires a project up for perf contracts. Pure planning (`planInit`) is separate from writing (`applyInit`)
@@ -17,12 +18,13 @@ export const TESTS_GLOB = 'performance/**/*.perf.ts';
 export const DEFAULT_TESTS_GLOB = 'tests/**/*.e2e.ts';
 export const DEFAULT_WIRING = 'src/api/mocking/index.ts';
 export const EXAMPLE_CONTRACT = 'performance/example.perf.ts';
-export const SCRIPTS: Record<string, string> = {
-  perf: 'perfkit-cli run',
-  'perf:mocks': 'perfkit-cli mocks',
-  'perf:build': 'perfkit-cli build ios',
-  'perf:build:android': 'perfkit-cli build android',
-};
+/** The perf scripts for `platforms`; `targets` maps a platform to its e2e target name (default: the platform's own name). */
+export function scriptsFor(platforms: readonly Platform[] = ['ios', 'android'], targets: Partial<Record<Platform, string>> = {}): Record<string, string> {
+  const out: Record<string, string> = { 'perf:mocks': 'perfkit-cli mocks' };
+  for (const p of platforms) out[`perf:${p}`] = `perfkit-cli run --target ${targets[p] ?? p}`;
+  for (const p of platforms) out[p === 'ios' ? 'perf:build' : `perf:build:${p}`] = `perfkit-cli build ${p}`;
+  return out;
+}
 
 export type InitOptions = {
   /** Where to write the app wiring file, relative to the root. Default `src/api/mocking/index.ts`. */
@@ -91,14 +93,67 @@ export function planInit(root: string, options: InitOptions = {}): InitPlan {
   } else {
     notes.push(MANUAL_WIRING);
   }
-  actions.push(planScripts(root));
+  actions.push(planScripts(root, platforms));
   actions.push(planGitignore(root));
   if (options.skill ?? true) actions.push(...planSkill(root));
 
   const wired = actions.find((a) => a.path === wiring);
   if (wired?.kind === 'create' && !options.apiUrl) notes.push(`set API_BASE in ${wiring} to your API origin (left empty, so nothing is mocked yet)`);
-  if (!hasDependency(root)) notes.push('add the package to the project: npm i -D perfkit-cli (the perf scripts need its `perfkit-cli` binary)');
+  if (!hasDependency(root)) {
+    const argv = installArgv(packageManager(root), `perfkit-cli@${ownVersion()}`);
+    commands.push({ argv, cwd: root, why: `add perfkit-cli ${ownVersion()} to devDependencies (the perf scripts need its \`perfkit-cli\` binary)` });
+  }
   return { actions, notes, commands };
+}
+
+// ---- prerequisites ----
+
+export type PackageManager = 'npm' | 'yarn' | 'pnpm' | 'bun';
+
+/** The package manager the project uses, from its lockfile (the root's, else the nearest parent's, for a workspace); npm when none. */
+export function packageManager(root: string): PackageManager {
+  const locks: [string, PackageManager][] = [['bun.lockb', 'bun'], ['bun.lock', 'bun'], ['pnpm-lock.yaml', 'pnpm'], ['yarn.lock', 'yarn'], ['package-lock.json', 'npm']];
+  for (let dir = root; ; dir = dirname(dir)) {
+    const hit = locks.find(([f]) => existsSync(join(dir, f)));
+    if (hit) return hit[1];
+    if (dirname(dir) === dir) return 'npm';
+  }
+}
+
+/** The command that adds `spec` as an exact devDependency. */
+export function installArgv(pm: PackageManager, spec: string): string[] {
+  switch (pm) {
+    case 'yarn': return ['yarn', 'add', '-D', '-E', spec];
+    case 'pnpm': return ['pnpm', 'add', '-D', '-E', spec];
+    case 'bun': return ['bun', 'add', '-d', '--exact', spec];
+    default: return ['npm', 'install', '-D', '-E', spec];
+  }
+}
+
+/** Version of the running perfkit-cli (its own package.json, next to `src/` and `dist/` alike). */
+export function ownVersion(): string {
+  return JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version as string;
+}
+
+/**
+ * What `init` needs in the app before it writes anything: the e2e runner (config + `e2e` devDependency) and the perfkit-sdk
+ * (`margelo-analytics-sdk` dependency). One message per missing item, each with the fix; empty when all is there.
+ */
+export function missingPrerequisites(root: string): string[] {
+  const out: string[] = [];
+  const pm = packageManager(root);
+  let pkg: Record<string, any> | undefined;
+  try {
+    pkg = JSON.parse(read(join(root, 'package.json')));
+  } catch {}
+  if (!pkg) out.push(`no readable package.json in ${root}: run perfkit-cli init from the app's root`);
+  if (!e2eConfigName(root)) out.push('e2e is not set up: no e2e.config.ts (or e2e.config.mts) found. Run `npx e2e init`, then re-run perfkit-cli init');
+  if (pkg && !pkg.devDependencies?.e2e) out.push(`\`e2e\` is not in devDependencies. Run \`${installArgv(pm, 'e2e').join(' ')}\` (or \`npx e2e init\`)`);
+  if (pkg && !pkg.dependencies?.['margelo-analytics-sdk']) {
+    const add = installArgv(pm, 'margelo-analytics-sdk').filter((a) => !['-D', '-d', '-E', '--exact'].includes(a));
+    out.push(`the perfkit-sdk (\`margelo-analytics-sdk\`) is not in dependencies. Run \`${add.join(' ')}\`, then rebuild the app's native code`);
+  }
+  return out;
 }
 
 export type InitRunner = (cmd: InitCommand) => { ok: boolean; error?: string };
@@ -291,8 +346,8 @@ import { perf } from 'perfkit-cli'; // add mock here to use mock.generate / mock
  * Example contract. Edit it for one of your screens (the \`perfkit-cli\` agent skill can write these for you), then:
  *   npm run perf:mocks      resolve/generate the mock fixtures (no device needed)
  *   npm run perf:build      Release build with mocking enabled
- *   npm run perf -- --target ios        (the -- is needed: npm keeps flags before it)
- *   npm run perf -- --target ios performance/example.perf.ts   (one file; files you pass replace the default glob)
+ *   npm run perf:ios        one run on the ios target (perf:android for android)
+ *   npm run perf:ios -- performance/example.perf.ts   (one file; files you pass replace the default glob)
  */
 
 /**
@@ -469,7 +524,7 @@ function hasDependency(root: string): boolean {
   }
 }
 
-function addScripts(raw: string): { content: string; lines: string[]; skipped: string[] } | undefined {
+function addScripts(raw: string, wanted: Record<string, string>): { content: string; lines: string[]; skipped: string[] } | undefined {
   let pkg: Record<string, any>;
   try {
     pkg = JSON.parse(raw);
@@ -479,7 +534,7 @@ function addScripts(raw: string): { content: string; lines: string[]; skipped: s
   const scripts: Record<string, string> = { ...(pkg.scripts ?? {}) };
   const lines: string[] = [];
   const skipped: string[] = [];
-  for (const [name, cmd] of Object.entries(SCRIPTS)) {
+  for (const [name, cmd] of Object.entries(wanted)) {
     if (name in scripts) {
       if (scripts[name] !== cmd) skipped.push(`scripts.${name} exists ("${scripts[name]}"), kept`);
       continue;
@@ -492,14 +547,22 @@ function addScripts(raw: string): { content: string; lines: string[]; skipped: s
   return { content: JSON.stringify(pkg, null, indent) + (raw.endsWith('\n') ? '\n' : ''), lines, skipped };
 }
 
-function planScripts(root: string): InitAction {
+function planScripts(root: string, platforms: readonly Platform[]): InitAction {
   const path = 'package.json';
   const file = join(root, path);
   if (!existsSync(file)) return { kind: 'skip', path, lines: ['no package.json found'] };
-  const r = addScripts(read(file));
+  const config = configPath(root);
+  const text = config ? read(join(root, config)) : '';
+  const targets: Partial<Record<Platform, string>> = {};
+  for (const p of platforms) {
+    const [name] = targetsOf(text, p);
+    if (name) targets[p] = name;
+  }
+  const SCRIPTS = scriptsFor(platforms, targets);
+  const r = addScripts(read(file), SCRIPTS);
   if (!r) return { kind: 'skip', path, lines: ['package.json is not valid JSON; add the scripts by hand: ' + JSON.stringify(SCRIPTS)] };
   if (!r.lines.length) return { kind: 'skip', path, lines: r.skipped.length ? r.skipped : ['perf scripts already present'] };
-  return { kind: 'modify', path, lines: [...r.lines, ...r.skipped.map((s) => `= ${s}`)], content: r.content, edit: (current) => addScripts(current)?.content ?? current, summary: `added scripts ${r.lines.map((l) => /scripts\.(.+?): "/.exec(l)?.[1]).join(', ')}` };
+  return { kind: 'modify', path, lines: [...r.lines, ...r.skipped.map((s) => `= ${s}`)], content: r.content, edit: (current) => addScripts(current, SCRIPTS)?.content ?? current, summary: `added scripts ${r.lines.map((l) => /scripts\.(.+?): "/.exec(l)?.[1]).join(', ')}` };
 }
 
 // ---- agent skill ----

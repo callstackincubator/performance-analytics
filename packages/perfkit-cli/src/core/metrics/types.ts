@@ -1,5 +1,6 @@
 import type { Display } from './lab/display.ts';
 import type { Frames } from './lab/frames.ts';
+import type { UnmockedHit } from './lab/unmocked.ts';
 
 /** Where the metrics come from: the app's perfkit-sdk lab stream, on both platforms. */
 export type MetricsTarget = { platform: 'ios' | 'android'; kind: 'simulator' | 'emulator' | 'device'; id: string };
@@ -28,6 +29,8 @@ export type IterationMetrics = Reduced & {
   display?: Display;
   /** jank / hitch from the app's `app.frames` events, same window as cpu/memory. */
   frames?: Frames;
+  /** Unmocked requests (blocked or passed through) that started, or were in flight, inside the window. Absent when there were none. */
+  unmocked?: UnmockedHit[];
   /** Why part of the window is missing (collector gap, timeout), if it is. */
   gap?: string;
 };

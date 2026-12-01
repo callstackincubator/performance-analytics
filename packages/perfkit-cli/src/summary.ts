@@ -1,5 +1,5 @@
 import { compareWarnings, deviceLine, reportWarnings } from './device-meta.ts';
-import { fmt, type PerfReport } from './report.ts';
+import { fmt, networkWarnings, type PerfReport } from './report.ts';
 import { budgetOp, type MetricKey } from './metrics.ts';
 
 export type SummaryOptions = { color?: boolean };
@@ -34,6 +34,7 @@ export function renderCliSummary(r: PerfReport, opts: SummaryOptions = {}): stri
   const dl = deviceLine(r.deviceMeta);
   if (dl) lines.push(`  ${dim(`conditions: ${dl}`)}`);
   for (const w of [...reportWarnings(r.deviceMeta), ...(r.previousRun?.warnings ?? [])]) lines.push(`  ${yellow(`⚠ ${w}`)}`);
+  for (const w of networkWarnings(r.network)) lines.push(`  ${yellow(`⚠ ${w}`)}`);
   if (r.error) lines.push('', `  ${red('error:')} ${r.error}`);
   if (r.mocks.length) lines.push('');
   for (const m of r.mocks) {

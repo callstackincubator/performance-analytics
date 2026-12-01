@@ -3,6 +3,7 @@ import { METRIC_KEYS, type Budgets, type MetricKey } from './metrics.ts';
 import type { MockSpec } from './mock.ts';
 import { parseRoute } from './native/route.ts';
 import { mergeEnvironment, splitEnvironment, type EnvironmentConfig, type EnvironmentInput, type EnvPlatform } from './environment.ts';
+import type { UnmockedPolicy } from './native/contract.ts';
 import type { DisplaySpec } from './core/metrics/lab/display.ts';
 
 /**
@@ -27,6 +28,8 @@ export type ScopeConfig = {
   budgets: Budgets;
   /** `perf.display()`: which app measures end the initial / full display. */
   display?: DisplaySpec;
+  /** `perf.network()`: what happens to a request no mock serves. */
+  unmocked?: UnmockedPolicy;
   timeout?: number;
   /** `perf.device()`: the device these tests must run on, taking precedence over `mobile({ device })` in e2e.config.ts. */
   device?: string;
@@ -110,7 +113,7 @@ export class Scopes {
     if (top?.platform && !perPlatform) throw new Error(`${fn}() inside perf.platform('${top.platform}', …): only perf.budget and perf.environment can differ per platform`);
     if (this.running > 0) {
       throw new Error(
-        `${fn}() was called while a perf test is running. Config calls (perf.mock, perf.iterations, perf.runs, perf.budget, perf.display, perf.timeout, perf.device, perf.environment) are scoped: ` +
+        `${fn}() was called while a perf test is running. Config calls (perf.mock, perf.iterations, perf.runs, perf.budget, perf.display, perf.network, perf.timeout, perf.device, perf.environment) are scoped: ` +
           `put them at the top of the file or inside perf.describe(), before the perf() tests they apply to, never inside a test body.`,
       );
     }
@@ -155,6 +158,16 @@ export class Scopes {
     }
     const c = this.current(file);
     c.display = { ...c.display, ...(spec.initial ? { initial: spec.initial.trim() } : {}), ...(spec.full ? { full: spec.full.trim() } : {}) };
+  }
+
+  network(options: { unmocked?: UnmockedPolicy }, file: string): void {
+    this.guard('perf.network');
+    const keys = Object.keys(options ?? {});
+    const u = (options as { unmocked?: unknown } | undefined)?.unmocked;
+    if (!keys.length || keys.some((k) => k !== 'unmocked') || (u !== 'block' && u !== 'passthrough')) {
+      throw new Error("perf.network({ unmocked }): unmocked is 'block' (answer 503, the default) or 'passthrough' (send the request to the real network)");
+    }
+    this.current(file).unmocked = u;
   }
 
   timeout(ms: number, file: string): void {
@@ -233,6 +246,7 @@ export class Scopes {
       if (s.display) out.display = { ...out.display, ...s.display };
       if (s.iterations) out.iterations = s.iterations;
       if (s.runs !== undefined) out.runs = s.runs;
+      if (s.unmocked !== undefined) out.unmocked = s.unmocked;
       if (s.timeout !== undefined) out.timeout = s.timeout;
       if (s.device !== undefined) out.device = s.device;
       if (s.environment) out.environment = mergeEnvironment(out.environment, s.environment);

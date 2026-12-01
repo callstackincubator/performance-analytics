@@ -14,6 +14,7 @@ import {
   type IterationRecord,
   type MeasureRecord,
   type MockRecord,
+  type NetworkRecord,
   type PerfReport,
   type PhaseRecord,
   type StepRecord,
@@ -34,6 +35,8 @@ import { breachOp, type MetricKey } from './metrics.ts';
 import { LabSink } from './core/metrics/lab/sink.ts';
 import { summarizeThermal, type IterationWindow, type LabWireState } from './core/metrics/lab/state.ts';
 import type { DisplaySpec } from './core/metrics/lab/display.ts';
+import { unmockedInWindow, unmockedRequests } from './core/metrics/lab/unmocked.ts';
+import { DEFAULT_UNMOCKED, type UnmockedPolicy } from './native/contract.ts';
 import { LAB_DEFAULT_INTERVAL_MS, labIntervalFromEnv, observerMeta } from './core/metrics/lab/observer.ts';
 import { labHostUrl, labSupportProblem, lanAddress } from './core/metrics/lab/support.ts';
 import { reverseLabSink } from './android-lab.ts';
@@ -133,7 +136,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
   const fullTitle = r.title;
 
   if (process.env.PERF_COLLECT_ONLY) {
-    collected.push({ title: fullTitle, mocks: { ...r.mocks }, file: basename(callerFile()), ...(r.device ? { device: r.device } : {}), environment: { ios: r.byPlatform.ios.environment, android: r.byPlatform.android.environment } });
+    collected.push({ title: fullTitle, mocks: { ...r.mocks }, ...(r.unmocked ? { unmocked: r.unmocked } : {}), file: basename(callerFile()), ...(r.device ? { device: r.device } : {}), environment: { ios: r.byPlatform.ios.environment, android: r.byPlatform.android.environment } });
     return;
   }
   const iterations = r.iterations ?? { warmup: 1, measured: 5 };
@@ -159,7 +162,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
       const state: Session['state'] = { budgetFailures: [] };
 
       // 1. the installed build must be the one these contracts describe; mocks are made by `perfkit-cli build`, never here
-      const stale = checkManifest(root, fullTitle, mocksHash(r.mocks, root));
+      const stale = checkManifest(root, fullTitle, mocksHash(r.mocks, root, r.unmocked));
       if (stale) throw new Error(stale);
       const resolved: ResolvedMock[] = Object.entries(r.mocks).map(([route, spec]) => loadMock(route, spec, root));
       // the adb serial of an Android target (launch force-stops by serial; metrics read the same device)
@@ -273,6 +276,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
             if (real.display.start) rec.displayStart = real.display.start;
             if (real.display.note) rec.displayNote = real.display.note;
           }
+          if (real.unmocked?.length) rec.unmocked = real.unmocked;
           if (real.gap) rec.metricsGap = real.gap;
         };
 
@@ -424,6 +428,25 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
           if (prep?.cooldown) deviceMeta.cooldown = prep.cooldown;
         }
         if (deviceMeta && envOutcome) deviceMeta.environment = environmentRecord(envOutcome.cfg, envOutcome.enforce, envOutcome.plan, envOutcome.results, { target: envOutcome.kind, cooldown: prep?.cooldown, note: envOutcome.note });
+        // every unmocked request the app reported (blocked or passed through), and whether one touched a measured window
+        let network: NetworkRecord | undefined;
+        {
+          const policy: UnmockedPolicy = r.unmocked ?? DEFAULT_UNMOCKED;
+          const seen = labSink ? unmockedRequests(labSink.ingest.events()) : [];
+          if (policy !== DEFAULT_UNMOCKED || seen.length) {
+            const measuredWindows = windows.filter((w) => w.phase === 'measured');
+            const requests = seen.map((q) => ({
+              time: new Date(performance.timeOrigin + q.startAt).toISOString(),
+              method: q.method,
+              url: q.url,
+              policy: q.policy,
+              ...(q.endTm !== undefined ? { inFlightMs: Math.max(0, Math.round(q.endTm - q.startTm)) } : {}),
+              inMeasuredWindow: measuredWindows.some((w) => unmockedInWindow([q], w.t0, w.t1).length > 0),
+            }));
+            const flaggedIterations = measuredWindows.filter((w) => seen.some((q) => unmockedInWindow([q], w.t0, w.t1).length > 0)).length;
+            network = { unmocked: policy, requests, flaggedIterations };
+          }
+        }
         const report: PerfReport = {
           title: fullTitle,
           startedAt: startedAt.toISOString(),
@@ -439,6 +462,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
           iterations,
           setup: { steps: setupSteps },
           mocks,
+          ...(network ? { network } : {}),
           measures,
         };
         const merged = writeReport(root, report, { run: runIdx, planned: runs });
@@ -487,6 +511,8 @@ type Perf = {
   display(spec: DisplaySpec): void;
   /** p50/p95 limit for one metric (ms for displays, % of one core for cpu, peak MB for memory, % of frames that missed their deadline for jank (iOS 18+ on iOS), ms lost to those frames per second for hitch (skipped with a warning where the app reported no frames)). Per metric, an inner scope replaces an outer one. */
   budget(metric: MetricKey, limits: BudgetLimits): void;
+  /** What happens to a request no mock serves, for the tests in this scope: `'block'` (default) answers 503, `'passthrough'` sends it to the real network. Either way every such request is recorded with a timestamp, and the report flags the run when one starts or is in flight inside a measured window. An inner scope replaces an outer one. */
+  network(options: { unmocked: UnmockedPolicy }): void;
   /** Test timeout in ms (default 20 min). */
   timeout(ms: number): void;
   /** Device these tests must run on (name or id, exact match), taking precedence over `mobile({ device })` in e2e.config.ts; unset falls back to the config. The test fails if it runs on another device, and the report records the device that ran. An inner scope replaces an outer one. */
@@ -522,6 +548,9 @@ export const perf: Perf = Object.assign(register, {
   },
   display(spec: DisplaySpec): void {
     scopes.display(spec, callerFile());
+  },
+  network(options: { unmocked: UnmockedPolicy }): void {
+    scopes.network(options, callerFile());
   },
   timeout(ms: number): void {
     scopes.timeout(ms, callerFile());

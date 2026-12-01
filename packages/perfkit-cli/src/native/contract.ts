@@ -3,11 +3,17 @@
  * from it. Pure: no Node or React Native imports, so the host (writer) and the app (reader) share one definition.
  */
 
+/** What happens to a request no mock serves: `block` answers 503 (the default); `passthrough` sends it to the real network. Either way it is recorded. */
+export type UnmockedPolicy = 'block' | 'passthrough';
+export const DEFAULT_UNMOCKED: UnmockedPolicy = 'block';
+
 export type PerfBundle = {
   /** testId → canonical route key (`GET default:/posts`) → fixture id. */
   contracts: Record<string, Record<string, string>>;
   /** fixture id → the response body as a JSON string (parsed at use: cheaper on Hermes than a big object literal). */
   bodies: Record<string, string>;
+  /** testId → policy, written only for tests that opt into `passthrough` (absent = `block`). Absent in bundles of older perfkit-cli versions. */
+  unmocked?: Record<string, UnmockedPolicy>;
 };
 
 /** Launch contract carried in the iOS launch args (`-PERF_CONTRACT <id>`) and the Android deep link (`perf://contract/<id>`). */
@@ -33,6 +39,8 @@ export type Selection = {
   routes: Map<string, string>;
   /** Why some routes are not served (unknown id); undefined when nothing is wrong. */
   problem?: string;
+  /** What to do with a request the contract does not serve. */
+  unmocked: UnmockedPolicy;
 };
 
 /**
@@ -41,18 +49,22 @@ export type Selection = {
  */
 export function selectContract(bundle: PerfBundle, id: string | undefined): Selection {
   const routes = new Map<string, string>();
-  if (id === undefined) return { routes };
+  if (id === undefined) return { routes, unmocked: DEFAULT_UNMOCKED };
   const contract = Object.prototype.hasOwnProperty.call(bundle.contracts, id) ? bundle.contracts[id] : undefined;
   if (!contract) {
     const known = Object.keys(bundle.contracts);
-    return { routes, problem: `contract '${id}' is not in the bundle (have: ${known.join(' | ') || 'none'}); rebuild with perfkit-cli build` };
+    return { routes, unmocked: DEFAULT_UNMOCKED, problem: `contract '${id}' is not in the bundle (have: ${known.join(' | ') || 'none'}); rebuild with perfkit-cli build` };
   }
   for (const [route, fixture] of Object.entries(contract)) {
     const body = bundle.bodies[fixture];
     if (body !== undefined) routes.set(route, body);
   }
-  return { routes };
+  return { routes, unmocked: bundle.unmocked && Object.prototype.hasOwnProperty.call(bundle.unmocked, id) && bundle.unmocked[id] === 'passthrough' ? 'passthrough' : DEFAULT_UNMOCKED };
 }
+
+/** Marks the interceptor writes with `performance.mark` for every unmocked request; they ride the lab stream to the host (see `core/metrics/lab/unmocked.ts`). */
+export const UNMOCKED_START = 'perfkit.unmocked.start';
+export const UNMOCKED_END = 'perfkit.unmocked.end';
 
 /** Error for a request to a mocked origin when the app was launched without a contract id. */
 export const noContractMessage = (request: string): string =>

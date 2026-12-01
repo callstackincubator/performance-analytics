@@ -3,7 +3,8 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { selectionArgs } from './args.ts';
+import { selectionArgs, targetProblem } from './args.ts';
+import { targetNames } from './e2e-config.ts';
 import { agentDeviceStateDir, stopAgentDevice, useOwnAgentDeviceState } from './project.ts';
 
 test('selectionArgs keeps files and selection flags, drops run-only flags and their values', () => {
@@ -38,4 +39,23 @@ test('stopAgentDevice stops the daemon of the state dir only when one was starte
   assert.equal(stopAgentDevice(dir, rec), true);
   assert.deepEqual(calls, [['npx', '--no-install', 'agent-device', 'daemon', 'stop', '--state-dir', dir]]);
   assert.equal(stopAgentDevice(dir, () => { throw new Error('boom'); }), false);
+});
+
+test('run needs exactly one known --target', () => {
+  const known = ['ios', 'android'];
+  assert.equal(targetProblem(['--target', 'ios'], known), undefined);
+  assert.equal(targetProblem(['home.perf.ts', '--target=android', '--runs', '3'], known), undefined);
+  assert.match(targetProblem([], known)!, /needs exactly one --target.*Targets in e2e\.config\.ts: ios, android\..*--target ios/);
+  assert.match(targetProblem(['--target'], known)!, /needs exactly one/);
+  assert.match(targetProblem(['--target', 'ios', '--target', 'android'], known)!, /one --target, got ios, android/);
+  assert.match(targetProblem(['--target', 'ios,android'], known)!, /one --target, got ios, android/);
+  assert.match(targetProblem(['--target', 'web'], known)!, /unknown --target 'web'.*ios, android/);
+  assert.equal(targetProblem(['--target', 'anything'], []), undefined, 'names unreadable: any one name passes');
+  assert.match(targetProblem([], [])!, /Name a target from e2e\.config\.ts/);
+});
+
+test('targetNames reads the name of each target, not names nested inside it', () => {
+  const text = `export default { targets: [\n { name: 'ios', engine: mobile({ platform: 'ios' }), app: { name: 'My App', bundleId: 'x' } },\n { name: "android", engine: mobile({ platform: 'android' }) },\n], name: 'ignored' };`;
+  assert.deepEqual(targetNames(text), ['ios', 'android']);
+  assert.deepEqual(targetNames('export default {}'), []);
 });

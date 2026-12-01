@@ -19,7 +19,7 @@ useOwnAgentDeviceState(projectRoot());
 const BUILD_USAGE = `usage: perfkit-cli build ios|android [test filters...] [--device <name|UDID|serial|AVD>] [--dry-run] [-- build args...]\n  --dry-run            print the resolved command and env, run nothing\n  test filters...      only bundle perf tests whose contract file name or title contains a filter (default: all); mocks are generated here (perf.config.ts mocks.autoGenerate) and recorded in .perf/build-manifest.json
   build args...        after "--" (or unknown flags); appended to the build command (always Release: \`expo run:<platform>\` in Expo projects, \`react-native run-<platform>\` in bare ones; perf.config.ts \`build\` overrides)\n  --device <device>    the simulator, emulator or phone to build for and install on (name, UDID, adb serial or AVD name; the emulator must be running). Needed with several Android devices connected`;
 
-const USAGE = `usage: perfkit-cli init [--yes] [--dry-run] [--api-url <url>] [--no-mocking] [--platforms ios,android] [--device <name>] [--entry <file>] [--wiring <path>] [--no-skill]\n                                          # wire a project up (e2e config + device, example contract, app wiring, entry import, Babel, scripts, .gitignore, agent skill); asks each step unless flagged, --yes or no TTY\n       perfkit-cli run [files...] [--target <name>] [e2e run flags]   # e2e run on performance/**/*.perf.ts; files you pass replace that default
+const USAGE = `usage: perfkit-cli init [--yes] [--dry-run] [--api-url <url>] [--no-mocking] [--platforms ios,android] [--device <name>] [--entry <file>] [--wiring <path>] [--no-skill]\n                                          # wire a project up (e2e config + device, example contract, app wiring, entry import, Babel, scripts, .gitignore, agent skill); asks each step unless flagged, --yes or no TTY\n       perfkit-cli run --target <name> [files...] [e2e run flags]   # e2e run on performance/**/*.perf.ts, exactly one target; files you pass replace that default
                                           # --runs <n>: repeat each test n times (fresh app launch per run), report p50/p95 across runs; overrides perf.runs(n)
        perfkit-cli mocks [files...] [--grep <title>] [--prune]   # generate/reuse fixtures for performance/*.perf.ts
        perfkit-cli build ios|android [--device <device>] [--dry-run]   # Release build with mocking enabled, installed on that device
@@ -37,7 +37,7 @@ const USAGE = `usage: perfkit-cli init [--yes] [--dry-run] [--api-url <url>] [--
  */
 if (cmd === 'init') {
   const clack = await import('@clack/prompts');
-  const { applyInit, planInit, renderPlan, renderSummary } = await import('./init.ts');
+  const { applyInit, missingPrerequisites, planInit, renderPlan, renderSummary } = await import('./init.ts');
   const { INIT_USAGE, parseInitArgs } = await import('./args.ts');
   const { clackPrompter, resolveInitOptions } = await import('./prompts.ts');
   const { logoBanner } = await import('./logo.ts');
@@ -51,6 +51,12 @@ if (cmd === 'init') {
     process.exit(2);
   }
   const root = projectRoot();
+  // before any prompt or file: the e2e runner and the perfkit-sdk must already be in the app
+  const missing = missingPrerequisites(root);
+  if (missing.length) {
+    console.error(`perfkit-cli init: the project is missing ${missing.length} prerequisite${missing.length === 1 ? '' : 's'}; nothing was written.\n${missing.map((m) => `  - ${m}`).join('\n')}\nFix ${missing.length === 1 ? 'it' : 'them'}, then re-run perfkit-cli init.`);
+    process.exit(1);
+  }
   const tty = Boolean(process.stdin.isTTY && process.stdout.isTTY);
   const interactive = !args.yes && tty;
   process.stdout.write(logoBanner(process.stdout));
@@ -82,7 +88,7 @@ if (cmd === 'init') {
     clack.note(renderSummary(plan), 'What changed');
     for (const n of plan.notes) clack.log.warn(n);
   }
-  clack.outro(args.dryRun ? 'Dry run: nothing written' : 'perfkit-cli is set up. Next: npm run perf:mocks, npm run perf:build, npm run perf -- --target ios');
+  clack.outro(args.dryRun ? 'Dry run: nothing written' : 'perfkit-cli is set up. Next: npm run perf:mocks, npm run perf:build, npm run perf:ios');
   process.exit(0);
 }
 if (cmd === 'env') {
@@ -201,6 +207,24 @@ if (cmd === 'run') {
   }
   const files = e2eFilesGiven(args) ? [] : [TESTS_GLOB];
   const root = projectRoot();
+  // exactly one target, checked before any device work
+  {
+    const { targetProblem } = await import('./args.ts');
+    const { e2eConfigName, targetNames } = await import('./e2e-config.ts');
+    const { readFileSync } = await import('node:fs');
+    const ci = args.findIndex((a) => a === '--config' || a.startsWith('--config='));
+    const given = ci < 0 ? undefined : args[ci].includes('=') ? args[ci].slice(9) : args[ci + 1];
+    const cfgName = given ?? e2eConfigName(root);
+    let text = '';
+    try {
+      text = cfgName ? readFileSync(resolve(root, cfgName), 'utf8') : '';
+    } catch {}
+    const problem = targetProblem(args, targetNames(text));
+    if (problem) {
+      console.error(problem);
+      process.exit(2);
+    }
+  }
   // workers: `--workers` > perf.config.ts `workers` (passed on to e2e) > e2e.config.ts. Repeated runs need exactly one.
   {
     const { loadPerfConfig } = await import('./build.ts');

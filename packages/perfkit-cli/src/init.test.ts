@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { applyInit, EXAMPLE_CONTRACT, planInit, renderPlan } from './init.ts';
+import { applyInit, EXAMPLE_CONTRACT, installArgv, missingPrerequisites, ownVersion, packageManager, planInit, renderPlan, type InitCommand } from './init.ts';
 
 const dirs: string[] = [];
 after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -20,7 +20,7 @@ export default {
 function project(files: Record<string, string> = {}): string {
   const root = mkdtempSync(join(tmpdir(), 'perf-init-'));
   dirs.push(root);
-  const all = { 'e2e.config.ts': CONFIG, 'package.json': JSON.stringify({ name: 'app', scripts: { start: 'expo start' }, dependencies: { expo: '57.0.0' } }, null, 2) + '\n', ...files };
+  const all = { 'e2e.config.ts': CONFIG, 'package.json': JSON.stringify({ name: 'app', scripts: { start: 'expo start' }, dependencies: { expo: '57.0.0', 'margelo-analytics-sdk': '*' }, devDependencies: { e2e: '*', 'perfkit-cli': '*' } }, null, 2) + '\n', ...files };
   for (const [f, c] of Object.entries(all)) {
     mkdirSync(join(root, f, '..'), { recursive: true });
     writeFileSync(join(root, f), c);
@@ -57,10 +57,12 @@ test('fresh project: creates, modifies and skips as planned', () => {
   assert.match(read(root, 'babel.config.js'), /presets: \['babel-preset-expo'\],\n    plugins: \['perfkit-cli\/babel'\]/);
   assert.equal(read(root, 'src/app/_layout.tsx').split('\n')[0], 'import "../api/mocking";');
   const pkg = JSON.parse(read(root, 'package.json'));
-  assert.equal(pkg.scripts.perf, 'perfkit-cli run');
+  assert.equal(pkg.scripts['perf:ios'], 'perfkit-cli run --target ios');
+  assert.equal(pkg.scripts['perf:android'], undefined, 'the config only has an ios target');
+  assert.equal(pkg.scripts.perf, undefined);
   assert.equal(pkg.scripts['perf:mocks'], 'perfkit-cli mocks');
   assert.equal(pkg.scripts['perf:build'], 'perfkit-cli build ios');
-  assert.equal(pkg.scripts['perf:build:android'], 'perfkit-cli build android');
+  assert.equal(pkg.scripts['perf:build:android'], undefined);
   assert.equal(pkg.scripts.start, 'expo start');
   assert.equal(read(root, '.gitignore'), 'node_modules/\n\n# perfkit-cli (generated)\nperformance/reports/\n.perf/\nperformance/generated/__bundle__.js\ne2e.perf-device-*.config.ts\n');
 });
@@ -90,13 +92,13 @@ test('never overwrites existing files and reports the skip', () => {
 });
 
 test('keeps existing scripts, even when they differ', () => {
-  const root = project({ 'package.json': JSON.stringify({ scripts: { perf: 'custom' } }, null, 4) + '\n' });
+  const root = project({ 'package.json': JSON.stringify({ scripts: { 'perf:mocks': 'custom' }, devDependencies: { 'perfkit-cli': '*' } }, null, 4) + '\n' });
   const plan = run(root);
   const pkg = JSON.parse(read(root, 'package.json'));
-  assert.equal(pkg.scripts.perf, 'custom');
-  assert.equal(pkg.scripts['perf:mocks'], 'perfkit-cli mocks');
+  assert.equal(pkg.scripts['perf:mocks'], 'custom');
+  assert.equal(pkg.scripts['perf:ios'], 'perfkit-cli run --target ios');
   assert.match(read(root, 'package.json'), /^ {4}"scripts"/m, 'indentation preserved');
-  assert.ok(plan.actions.find((a) => a.path === 'package.json')!.lines.some((l) => l.includes('scripts.perf exists')));
+  assert.ok(plan.actions.find((a) => a.path === 'package.json')!.lines.some((l) => l.includes('scripts.perf:mocks exists')));
 });
 
 test('dry run writes nothing and prints a plan', () => {
@@ -155,9 +157,7 @@ test('notes: where to import the wiring file, and the missing dependency', () =>
   const notes = planInit(root).notes.join('\n');
   assert.doesNotMatch(notes, /import the wiring file/); // done by init itself
   assert.match(notes, /set API_BASE in src\/api\/mocking\/index\.ts/);
-  assert.match(notes, /npm i -D perfkit-cli/);
-  const withDep = project({ 'package.json': JSON.stringify({ devDependencies: { 'perfkit-cli': '*' } }) });
-  assert.doesNotMatch(planInit(withDep).notes.join('\n'), /npm i -D/);
+  assert.doesNotMatch(notes, /npm i -D/); // init installs the package itself (see the install tests)
 });
 
 test('--wiring path is honoured', () => {
@@ -166,7 +166,7 @@ test('--wiring path is honoured', () => {
   assert.ok(plan.actions.some((a) => a.path === 'app/perf-mocking.ts' && a.kind === 'create'));
 });
 
-const BARE = JSON.stringify({ name: 'rn', dependencies: { 'react-native': '0.88.1' }, devDependencies: {} }, null, 2) + '\n';
+const BARE = JSON.stringify({ name: 'rn', dependencies: { 'react-native': '0.88.1', 'margelo-analytics-sdk': '*' }, devDependencies: { e2e: '*', 'perfkit-cli': '*' } }, null, 2) + '\n';
 const BABEL = `module.exports = {\n  presets: ['module:@react-native/babel-preset'],\n};\n`;
 const INDEX = `import { AppRegistry } from 'react-native';\nimport App from './App';\n\nAppRegistry.registerComponent('a', () => App);\n`;
 const BARE_E2E = `import type { E2EConfig } from 'e2e';\nimport { mobile } from '@e2e-dev/mobile';\n\nexport default {\n  agents: { default: { system: 'x' } },\n  targets: [{ name: 'ios', engine: mobile({ platform: 'ios' }), app: { bundleId: 'x.y' } }],\n  workers: 1,\n} satisfies E2EConfig;\n`;
@@ -284,7 +284,7 @@ test('renderSummary: one line per changed file; an empty API URL leaves API_BASE
   assert.match(text, /^\+ performance\/example\.perf\.ts +example contract/m);
   assert.match(text, /^~ e2e\.config\.ts +added perf tests, reporter/m);
   assert.doesNotMatch(text, /api\.example\.com/);
-  assert.match(text, /added scripts perf, perf:mocks, perf:build, perf:build:android/);
+  assert.match(text, /added scripts perf:mocks, perf:ios, perf:build/);
   assert.match(plan.actions.find((a) => a.path === 'src/api/mocking/index.ts')!.content!, /const API_BASE = "";/);
   assert.ok(plan.notes.some((n) => /set API_BASE/.test(n)));
   assert.ok(planInit(project(), { mocking: false }).notes.includes(MANUAL_WIRING));
@@ -312,4 +312,91 @@ test('agent skill: copied to .agents/skills/perfkit-cli with a .claude link, ref
 
   const none = planInit(project(), { skill: false });
   assert.ok(!none.actions.some((a) => a.path.includes('skills/')));
+});
+
+// ---- prerequisites ----
+
+test('prerequisites: nothing missing in a set-up app', () => {
+  assert.deepEqual(missingPrerequisites(project()), []);
+});
+
+test('prerequisites: every missing item is listed, each with its fix', () => {
+  const root = mkdtempSync(join(tmpdir(), 'perf-init-'));
+  dirs.push(root);
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'app', dependencies: {} }));
+  const missing = missingPrerequisites(root);
+  assert.equal(missing.length, 3);
+  assert.match(missing[0], /no e2e\.config\.ts.*npx e2e init/);
+  assert.match(missing[1], /`e2e` is not in devDependencies.*npm install -D -E e2e/);
+  assert.match(missing[2], /margelo-analytics-sdk.*npm install margelo-analytics-sdk/);
+});
+
+test('prerequisites: e2e only counts in devDependencies, the sdk only in dependencies; the fix follows the lockfile', () => {
+  const root = project({ 'package.json': JSON.stringify({ dependencies: { e2e: '*' }, devDependencies: { 'margelo-analytics-sdk': '*' } }), 'yarn.lock': '' });
+  const missing = missingPrerequisites(root);
+  assert.equal(missing.length, 2);
+  assert.match(missing[0], /yarn add -D -E e2e/);
+  assert.match(missing[1], /yarn add margelo-analytics-sdk/);
+});
+
+test('prerequisites: a config with .mts counts', () => {
+  const root = project({ 'e2e.config.mts': CONFIG });
+  rmSync(join(root, 'e2e.config.ts'));
+  assert.deepEqual(missingPrerequisites(root), []);
+});
+
+// ---- installing perfkit-cli ----
+
+const noCli = (files: Record<string, string> = {}) => project({ 'package.json': JSON.stringify({ name: 'app', dependencies: { 'margelo-analytics-sdk': '*' }, devDependencies: { e2e: '*' } }, null, 2) + '\n', ...files });
+
+test('install: package manager comes from the lockfile', () => {
+  assert.equal(packageManager(noCli()), 'npm');
+  assert.equal(packageManager(noCli({ 'yarn.lock': '' })), 'yarn');
+  assert.equal(packageManager(noCli({ 'pnpm-lock.yaml': '' })), 'pnpm');
+  assert.equal(packageManager(noCli({ 'bun.lockb': '' })), 'bun');
+  assert.equal(packageManager(noCli({ 'bun.lock': '' })), 'bun');
+  assert.deepEqual(installArgv('npm', 'x@1'), ['npm', 'install', '-D', '-E', 'x@1']);
+  assert.deepEqual(installArgv('yarn', 'x@1'), ['yarn', 'add', '-D', '-E', 'x@1']);
+  assert.deepEqual(installArgv('pnpm', 'x@1'), ['pnpm', 'add', '-D', '-E', 'x@1']);
+  assert.deepEqual(installArgv('bun', 'x@1'), ['bun', 'add', '-d', '--exact', 'x@1']);
+});
+
+test('install: planned as a command pinned to the running version, shown by --dry-run, and run before files are written', () => {
+  const root = noCli({ 'pnpm-lock.yaml': '' });
+  const plan = planInit(root);
+  assert.deepEqual(plan.commands.map((c) => c.argv), [['pnpm', 'add', '-D', '-E', `perfkit-cli@${ownVersion()}`]]);
+  assert.equal(plan.commands[0].cwd, root);
+  assert.match(renderPlan(plan, true), /\$ run +pnpm add -D -E perfkit-cli@/);
+  assert.ok(!existsSync(join(root, 'performance')), 'planning (dry run) writes and runs nothing');
+
+  const ran: InitCommand[] = [];
+  applyInit(root, plan, (c) => {
+    ran.push(c);
+    assert.ok(!existsSync(join(root, 'performance')), 'the install runs before any file is written');
+    // the package manager rewrites package.json
+    const pkg = JSON.parse(read(root, 'package.json'));
+    pkg.devDependencies['perfkit-cli'] = ownVersion();
+    writeFileSync(join(root, 'package.json'), JSON.stringify(pkg, null, 2) + '\n');
+    return { ok: true };
+  });
+  assert.equal(ran.length, 1);
+  const pkg = JSON.parse(read(root, 'package.json'));
+  assert.equal(pkg.devDependencies['perfkit-cli'], ownVersion(), "the install's change to package.json survives");
+  assert.equal(pkg.scripts['perf:ios'], 'perfkit-cli run --target ios');
+});
+
+test('install: skipped when perfkit-cli is already a dependency; a failed install writes nothing', () => {
+  assert.deepEqual(planInit(project()).commands, []);
+  const root = noCli();
+  assert.throws(() => applyInit(root, planInit(root), () => ({ ok: false, error: 'exited with 1' })), /nothing was written/);
+  assert.ok(!existsSync(join(root, 'performance')));
+});
+
+test('scripts: only the chosen platforms, with the e2e target names', () => {
+  const root = project({ 'e2e.config.ts': CONFIG.replace('name: "ios"', 'name: "ios-sim"') });
+  applyInit(root, planInit(root, { platforms: ['ios'] }));
+  const scripts = JSON.parse(read(root, 'package.json')).scripts;
+  assert.equal(scripts['perf:ios'], 'perfkit-cli run --target ios-sim');
+  assert.equal(scripts['perf:android'], undefined);
+  assert.equal(scripts['perf:build:android'], undefined);
 });

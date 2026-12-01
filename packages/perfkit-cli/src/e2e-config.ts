@@ -36,6 +36,36 @@ export function e2eConfigName(root: string): string | undefined {
   return E2E_CONFIG_FILES.find((n) => existsSync(join(root, n)));
 }
 
+/**
+ * Names of the e2e targets: the literal `name: '…'` of each object in `targets: [ … ]` (a name nested in an inner object, like
+ * `app: { name }`, does not count). Textual, like the rest of this file; empty when `targets` is not a literal array.
+ */
+export function targetNames(text: string): string[] {
+  const t = /\btargets\s*:\s*\[/.exec(text);
+  if (!t) return [];
+  const open = t.index + t[0].length - 1;
+  const close = matching(text, open);
+  if (close === -1) return [];
+  const names: string[] = [];
+  for (let i = open + 1; i < close; i++) {
+    if (text[i] !== '{') continue;
+    const end = matching(text, i);
+    if (end === -1) break;
+    let own = '';
+    for (let j = i + 1; j < end; j++) {
+      if (text[j] === '{' || text[j] === '(' || text[j] === '[') {
+        const e = matching(text, j);
+        if (e === -1) break;
+        j = e;
+      } else own += text[j];
+    }
+    const n = /\bname\s*:\s*(["'`])([^"'`$]+)\1/.exec(own)?.[2];
+    if (n) names.push(n);
+    i = end;
+  }
+  return names;
+}
+
 /** Index of the bracket closing the one at `open`, skipping strings and comments. */
 function matching(text: string, open: number): number {
   const pair: Record<string, string> = { '(': ')', '{': '}', '[': ']' };

@@ -105,6 +105,29 @@ test('config calls validate their arguments', () => {
   assert.throws(() => perf('no body' as never, undefined as never), /expected a test body/);
 });
 
+test('perf.network: inner scope replaces outer, default is unset, invalid values throw, collected for the bundle', () => {
+  perf('plain', body);
+  perf.network({ unmocked: 'passthrough' });
+  perf('file level', body);
+  perf.describe('strict', () => {
+    perf.network({ unmocked: 'block' });
+    perf('inner block', body);
+  });
+  perf.describe('inherits', () => {
+    perf('inner inherits', body);
+  });
+  assert.equal(got('plain').unmocked, undefined);
+  assert.equal(got('file level').unmocked, 'passthrough');
+  assert.equal(got('strict › inner block').unmocked, 'block');
+  assert.equal(got('inherits › inner inherits').unmocked, 'passthrough');
+  assert.throws(() => perf.network({ unmocked: 'warn' as never }), /'block'.*'passthrough'/);
+  assert.throws(() => perf.network({} as never), /unmocked is/);
+  assert.throws(() => perf.network({ unmocked: 'block', other: 1 } as never), /unmocked is/);
+  scopes.begin();
+  assert.throws(() => perf.network({ unmocked: 'block' }), /while a perf test is running/);
+  scopes.end();
+});
+
 test('config calls throw while a test is running, and work again after', () => {
   scopes.begin(); // what the test wrapper does around the body
   for (const call of [

@@ -1,9 +1,10 @@
 import { observerLine } from './core/metrics/lab/observer.ts';
+import { describeUnmocked } from './core/metrics/lab/unmocked.ts';
 import { THERMAL_NAMES } from './core/metrics/lab/state.ts';
 import { budgetOp, type Aggregate, type BudgetCheck, type MetricKey } from './metrics.ts';
 import { compareWarnings, deviceLine, freqLabel, outcomeLabel, reportWarnings, runDeviceNotes, valueOf, type DeviceMeta, type DeviceState, type Reading } from './device-meta.ts';
 import { isProblem } from './environment-capabilities.ts';
-import { fmt, runsOf, type MeasureRecord, type PerfReport, type PhaseRecord, type StepRecord } from './report.ts';
+import { fmt, networkWarnings, runsOf, type MeasureRecord, type NetworkRecord, type PerfReport, type PhaseRecord, type StepRecord } from './report.ts';
 
 const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -98,7 +99,7 @@ function renderCard(r: PerfReport): string {
       const rows = m.iterations
         .map(
           (it) =>
-            `<tr class="iter ${it.phase}" data-phase="${it.phase}"><td class="n">${it.n}</td><td>${it.phase}</td><td>${phaseCell(it.run)}</td><td>${phaseCell(it.reset)}</td><td>${phaseCell(it.ready)}</td><td>${[cacheOf(it.run) && `run:${cacheOf(it.run)}`, cacheOf(it.reset) && `reset:${cacheOf(it.reset)}`].filter(Boolean).join(' ') || '–'}</td><td class="n" title="${esc(it.displayNote ?? (it.displayStart ? `from ${it.displayStart}` : ''))}">${fmt(it.metrics.initialDisplay)}</td><td class="n" title="${esc(it.displayNote ?? '')}">${fmt(it.metrics.fullDisplay)}</td><td class="n">${fmt(it.metrics.cpu)}</td><td class="n">${fmt(it.metrics.memory)}</td><td class="n">${fmt(it.metrics.jank)}</td><td class="n">${fmt(it.metrics.hitch)}</td><td class="n" title="${esc(it.metricsGap ?? '')}">${fmt(it.windowMs)}${it.metricsGap ? ' <b>gap</b>' : ''}</td><td class="n">${fmt(it.sampleCount)}</td></tr>`,
+            `<tr class="iter ${it.phase}" data-phase="${it.phase}"><td class="n">${it.n}</td><td>${it.phase}</td><td>${phaseCell(it.run)}</td><td>${phaseCell(it.reset)}</td><td>${phaseCell(it.ready)}</td><td>${[cacheOf(it.run) && `run:${cacheOf(it.run)}`, cacheOf(it.reset) && `reset:${cacheOf(it.reset)}`].filter(Boolean).join(' ') || '–'}</td><td class="n" title="${esc(it.displayNote ?? (it.displayStart ? `from ${it.displayStart}` : ''))}">${fmt(it.metrics.initialDisplay)}</td><td class="n" title="${esc(it.displayNote ?? '')}">${fmt(it.metrics.fullDisplay)}</td><td class="n">${fmt(it.metrics.cpu)}</td><td class="n">${fmt(it.metrics.memory)}</td><td class="n">${fmt(it.metrics.jank)}</td><td class="n">${fmt(it.metrics.hitch)}</td><td class="n" title="${esc(it.metricsGap ?? '')}">${fmt(it.windowMs)}${it.metricsGap ? ' <b>gap</b>' : ''}${it.unmocked?.length ? ` <b title="${esc(it.unmocked.map(describeUnmocked).join('; '))}">unmocked</b>` : ''}</td><td class="n">${fmt(it.sampleCount)}</td></tr>`,
         )
         .join('');
       const agg = m.aggregate ? Object.entries(m.aggregate).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${esc(fmt(v.p50))}</td><td class="n">${esc(fmt(v.p95))}</td></tr>`).join('') : '';
@@ -142,9 +143,17 @@ function renderCard(r: PerfReport): string {
   return `<section class="card" data-title="${esc(r.title)}" data-status="${r.status}">
 <header><h2>${esc(r.title)}</h2>${badge(passed, r.status.toUpperCase())}</header>
 <p class="meta">device <b>${esc(r.device)}</b> · build ${esc(r.build)} · ${r.iterations.warmup} warmup + ${r.iterations.measured} measured · ${(r.durationMs / 1000).toFixed(1)}s · ${esc(r.startedAt)}${r.metricSources?.length ? ` · real: ${esc(r.metricSources.join(', '))}` : ''}${budgetsTotal ? ` · budgets ${budgetsTotal - budgetsFailed}/${budgetsTotal} pass` : ''}</p>
-${r.labObserver ? `<p class="meta observer">observer: ${esc(observerLine(r.labObserver))}</p>` : ''}${renderDevice(r.deviceMeta, r.previousRun?.warnings, runsOf(r).length < 2)}${r.error ? `<p class="err">error: ${esc(r.error)}</p>` : ''}
+${r.labObserver ? `<p class="meta observer">observer: ${esc(observerLine(r.labObserver))}</p>` : ''}${renderNetwork(r.network)}${renderDevice(r.deviceMeta, r.previousRun?.warnings, runsOf(r).length < 2)}${r.error ? `<p class="err">error: ${esc(r.error)}</p>` : ''}
 <details class="mocks" open><summary>Mocks (${r.mocks.length})</summary><div class="scroll"><table><thead><tr><th>route</th><th>kind</th><th>input</th><th>fixture</th><th>hash</th><th>status</th><th>items</th></tr></thead><tbody>${mocks}</tbody></table></div></details>
 ${crossBlock}${runsHtml}</section>`;
+}
+
+/** Unmocked requests of the run: the policy, a warning when one touched a measured window, and every request seen. */
+function renderNetwork(n: NetworkRecord | undefined): string {
+  if (!n) return '';
+  const warns = networkWarnings(n).map((w) => `<p class="warn">⚠ ${esc(w)}</p>`).join('');
+  const rows = n.requests.map((q) => `<tr${q.inMeasuredWindow ? ' class="bad"' : ''}><td>${esc(q.time)}</td><td>${esc(`${q.method} ${q.url}`)}</td><td>${q.policy}</td><td class="n">${q.inFlightMs === undefined ? 'still in flight' : `${q.inFlightMs} ms`}</td><td>${q.inMeasuredWindow ? '<b>yes</b>' : 'no'}</td></tr>`).join('');
+  return `<p class="meta">network: unmocked requests are ${n.unmocked === 'passthrough' ? 'passed through to the real network' : 'blocked (503)'}</p>${warns}${rows ? `<details class="mocks"${n.flaggedIterations ? ' open' : ''}><summary>Unmocked requests (${n.requests.length})</summary><div class="scroll"><table><thead><tr><th>time</th><th>request</th><th>policy</th><th>in flight</th><th>in a measured window</th></tr></thead><tbody>${rows}</tbody></table></div></details>` : ''}`;
 }
 
 const CSS = `:root{color-scheme:light dark;--bg:#fff;--card:#f6f8fa;--fg:#1b1f24;--mut:#6a737d;--line:#d0d7de;--ok:#1a7f37;--bad:#cf222e;--okbg:#dafbe1;--badbg:#ffebe9}

@@ -61,6 +61,21 @@ test('the file is a CommonJS module with the same content', () => {
   assert.deepEqual(Object.keys(loaded.contracts), ['posts › open, 100']);
 });
 
+test('unmocked policy: written only for tests that opt into passthrough, and part of the module', () => {
+  const root = project();
+  const posts = fixture(root, 'GET /posts', 'Post', 1, [{ id: 1 }]);
+  const tests = [
+    { title: 'strict', mocks: { 'GET /posts': posts } },
+    { title: 'loose', mocks: { 'GET /posts': posts }, unmocked: 'passthrough' as const },
+    { title: 'explicit', mocks: { 'GET /posts': posts }, unmocked: 'block' as const },
+  ];
+  const b = buildBundle(root, tests);
+  assert.deepEqual(b.unmocked, { loose: 'passthrough' });
+  assert.equal(buildBundle(root, [tests[0]]).unmocked, undefined, 'no passthrough test: the bundle looks as it always did');
+  const abs = writeBundle(root, tests);
+  assert.deepEqual(createRequire(import.meta.url)(abs).unmocked, { loose: 'passthrough' });
+});
+
 test('only the selected tests are bundled', () => {
   const root = project();
   const posts = fixture(root, 'GET /posts', 'Post', 1, [{ id: 1 }]);

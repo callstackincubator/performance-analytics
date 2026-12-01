@@ -3,6 +3,7 @@ import { basename, join } from 'node:path';
 import { GENERATED_DIR, fixturesInUse, prepareMock, resolveMock, type FixtureFile, type Progress } from './fixtures.ts';
 import type { MockSpec } from './mock.ts';
 import { sha } from './hash.ts';
+import type { UnmockedPolicy } from './native/contract.ts';
 
 export const MANIFEST_FILE = '.perf/build-manifest.json';
 
@@ -22,14 +23,17 @@ export type BuildManifest = {
   filters?: string[];
 };
 
-export type ContractTest = { title: string; mocks: Record<string, MockSpec>; file?: string; device?: string };
+export type ContractTest = { title: string; mocks: Record<string, MockSpec>; file?: string; device?: string; /** `perf.network({ unmocked })`; absent = `block`. */ unmocked?: UnmockedPolicy };
 
-/** Identity of a test's merged mocks: per-route fixture hashes (type source/description/options), order independent. */
-export function mocksHash(mocks: Record<string, MockSpec>, root: string): string {
+/**
+ * Identity of a test's merged mocks: per-route fixture hashes (type source/description/options), order independent. A `passthrough`
+ * policy is part of the identity (it is compiled into the bundle); the default `block` leaves the hash as it always was.
+ */
+export function mocksHash(mocks: Record<string, MockSpec>, root: string, unmocked: UnmockedPolicy = 'block'): string {
   const parts = Object.keys(mocks)
     .sort()
     .map((route) => [route, prepareMock(route, mocks[route], root).hash]);
-  return sha(parts);
+  return sha(unmocked === 'passthrough' ? [parts, 'unmocked:passthrough'] : parts);
 }
 
 export function writeManifest(root: string, tests: ManifestTest[], now = new Date(), filters: string[] = []): string {
@@ -56,7 +60,7 @@ export function readManifest(root: string): BuildManifest | undefined {
 export function checkManifest(root: string, id: string, hash: string): string | undefined {
   const entry = readManifest(root)?.tests.find((t) => t.id === id);
   if (!entry) return `${id} isn't in the perf build. Run perfkit-cli build <test> (or with no filter).`;
-  if (entry.mocksHash !== hash) return `Mocks for ${id} changed since the last build. Run perfkit-cli build.`;
+  if (entry.mocksHash !== hash) return `Mocks (or the network policy) for ${id} changed since the last build. Run perfkit-cli build.`;
   return undefined;
 }
 
@@ -102,7 +106,7 @@ export function mocksProblem(root: string, selected: readonly ContractTest[], ma
     if (missing.length) bad.push(`  - ${t.title}: no current fixture for ${missing.join(', ')}`);
     else {
       const entry = manifest?.tests.find((m) => m.id === t.title);
-      if (entry && entry.mocksHash !== mocksHash(t.mocks, root)) bad.push(`  - ${t.title}: mocks changed since the last build`);
+      if (entry && entry.mocksHash !== mocksHash(t.mocks, root, t.unmocked)) bad.push(`  - ${t.title}: mocks changed since the last build`);
     }
   }
   if (!bad.length) return undefined;
@@ -165,7 +169,7 @@ export async function syncMocks(root: string, tests: ContractTest[], opts: SyncO
       await generate(s.route, s.spec, root, s.test, opts.progress, inUse);
     }
   }
-  return tests.map((t) => ({ id: t.title, ...(t.file ? { file: t.file } : {}), mocksHash: mocksHash(t.mocks, root) }));
+  return tests.map((t) => ({ id: t.title, ...(t.file ? { file: t.file } : {}), mocksHash: mocksHash(t.mocks, root, t.unmocked) }));
 }
 
 /**

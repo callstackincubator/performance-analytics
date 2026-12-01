@@ -10,3 +10,4 @@ export type { EnvironmentConfig, EnvironmentInput, Enforce } from './environment
 export { perfReporter } from './reporter.ts';
 export { defineConfig, BUILD_ENV } from './build.ts';
 export type { PerfConfig, BuildEntry, BuildCommand } from './build.ts';
+export type { UnmockedPolicy } from './native/contract.ts';

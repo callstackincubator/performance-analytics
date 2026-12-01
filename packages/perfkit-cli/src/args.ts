@@ -244,6 +244,29 @@ export function selectionArgs(argv: string[]): string[] {
   return out;
 }
 
+/**
+ * `perfkit-cli run` drives exactly one e2e target. Returns an error message (naming the targets from e2e.config.ts) when `--target` is
+ * missing, lists several, or names an unknown target; undefined when it is one known target. `known` empty: the names could not be read, any one name is accepted.
+ */
+export function targetProblem(argv: readonly string[], known: readonly string[]): string | undefined {
+  const given: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--') break;
+    if (argv[i] === '--target') {
+      const v = argv[i + 1];
+      if (v !== undefined && !v.startsWith('-')) given.push(...v.split(','));
+      i++;
+    } else if (argv[i].startsWith('--target=')) given.push(...argv[i].slice(9).split(','));
+  }
+  const names = given.map((s) => s.trim()).filter(Boolean);
+  const list = known.length ? `Targets in e2e.config.ts: ${known.join(', ')}.` : 'Name a target from e2e.config.ts.';
+  const example = `perfkit-cli run --target ${known[0] ?? '<name>'}`;
+  if (!names.length) return `perfkit-cli run needs exactly one --target (a perf run measures one target at a time). ${list} Example: ${example}`;
+  if (names.length > 1) return `perfkit-cli run takes one --target, got ${names.join(', ')}: run each target on its own. ${list}`;
+  if (known.length && !known.includes(names[0])) return `perfkit-cli run: unknown --target '${names[0]}'. ${list}`;
+  return undefined;
+}
+
 /** `perfkit-cli run`'s arguments without the test files (positionals and anything after `--`), flags and their values kept. */
 export function withoutFiles(argv: string[]): string[] {
   const out: string[] = [];

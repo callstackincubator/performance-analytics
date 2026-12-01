@@ -5,6 +5,8 @@ import { compareWarnings, deviceLine, reportWarnings, runDeviceNotes } from './d
 import { recordRun, type PreviousRun } from './history.ts';
 import { renderHtml } from './html.ts';
 import { observerLine, type LabObserver } from './core/metrics/lab/observer.ts';
+import { describeUnmocked, type UnmockedHit } from './core/metrics/lab/unmocked.ts';
+import type { UnmockedPolicy } from './native/contract.ts';
 import { breachOp, budgetOp, checkBudgets, crossRunAggregates, type Aggregate, type BudgetCheck, type Budgets, type Metrics, type MetricKey } from './metrics.ts';
 
 export const REPORT_DIR = 'performance/reports';
@@ -37,6 +39,8 @@ export type IterationRecord = {
   /** What the display times run from (`launch`, `route`, `measure`), and why one is missing, if it is. iOS lab only. */
   displayStart?: 'launch' | 'route' | 'measure';
   displayNote?: string;
+  /** Unmocked requests that started, or were in flight, inside this iteration's window: its numbers may include real network time (or a missing response). */
+  unmocked?: UnmockedHit[];
 };
 
 export type MeasureRecord = {
@@ -56,6 +60,35 @@ export type MockRecord = {
   generateMs: number;
   items: number;
 };
+
+/** One unmocked request of a run (blocked with 503, or passed through), as the app reported it. */
+export type UnmockedRecord = {
+  /** ISO wall-clock time the request started. */
+  time: string;
+  method: string;
+  url: string;
+  policy: UnmockedPolicy;
+  /** ms in flight; absent when no end was reported (still in flight). */
+  inFlightMs?: number;
+  /** Started, or was in flight, inside a measured iteration's window. */
+  inMeasuredWindow: boolean;
+};
+
+/** What the run did with requests no mock served (`perf.network({ unmocked })`) and every one it saw. */
+export type NetworkRecord = {
+  unmocked: UnmockedPolicy;
+  requests: UnmockedRecord[];
+  /** Measured iterations whose window one of the requests overlapped. */
+  flaggedIterations: number;
+};
+
+/** The warnings a run's network record raises: one when an unmocked request touched a measured window. */
+export function networkWarnings(n: NetworkRecord | undefined): string[] {
+  if (!n?.flaggedIterations) return [];
+  const inside = n.requests.filter((r) => r.inMeasuredWindow).length;
+  const effect = n.requests.some((r) => r.inMeasuredWindow && r.policy === 'passthrough') ? 'the numbers may include real network time' : 'the app got a 503 instead of data, so the work measured is not the work you meant';
+  return [`${inside} unmocked request${inside === 1 ? '' : 's'} started or ${inside === 1 ? 'was' : 'were'} in flight inside a measured window (${n.flaggedIterations} measured iteration${n.flaggedIterations === 1 ? '' : 's'}): ${effect}. Mock ${inside === 1 ? 'it' : 'them'} with perf.mock, or accept the noise.`];
+}
 
 /** One run of a test: a fresh app launch, its warmup + measured iterations. */
 export type RunRecord = {
@@ -95,6 +128,8 @@ export type PerfReport = {
   deviceMeta?: DeviceMeta;
   /** iOS lab only: the in-app sampler's interval, its calibrated CPU cost and the window widening measured in this run. */
   labObserver?: LabObserver;
+  /** Unmocked requests of the latest run and what was done with them. Absent when the policy is `block` and there were none. */
+  network?: NetworkRecord;
   /** The previous invocation of this test on this target, and what conditions changed since. Absent on a first run. */
   previousRun?: PreviousRun;
   iterations: { warmup: number; measured: number };
@@ -219,6 +254,7 @@ export function renderMarkdown(reports: PerfReport[]): string {
     out.push(`device: ${r.device} · build: ${r.build} · iterations: ${r.iterations.warmup} warmup + ${r.iterations.measured} measured · ${(r.durationMs / 1000).toFixed(1)}s`, `sources: ${(r.metricSources ?? []).join(', ') || 'none'}`, '');
     const dl = deviceLine(r.deviceMeta);
     const warns = [...reportWarnings(r.deviceMeta), ...(r.previousRun?.warnings ?? [])];
+    out.push(...networkMd(r.network));
     if (r.labObserver) out.push(`observer: ${observerLine(r.labObserver)}`, '');
     if (dl) out.push(`conditions: ${dl}`, '', ...warns.map((w) => `> **warning:** ${w}`), ...(warns.length ? [''] : []));
     if (r.error) out.push(`error: \`${r.error}\``, '');
@@ -248,6 +284,18 @@ export function renderMarkdown(reports: PerfReport[]): string {
   return out.join('\n');
 }
 
+function networkMd(n: NetworkRecord | undefined): string[] {
+  if (!n) return [];
+  const lines = [`network: unmocked requests are ${n.unmocked === 'passthrough' ? 'passed through to the real network' : 'blocked (503)'}`, ''];
+  for (const w of networkWarnings(n)) lines.push(`> **warning:** ${w}`, '');
+  if (n.requests.length) {
+    lines.push('| time | request | policy | in flight | in a measured window |', '|---|---|---|---|---|');
+    for (const q of n.requests) lines.push(`| ${q.time} | ${q.method} ${q.url} | ${q.policy} | ${q.inFlightMs === undefined ? 'still in flight' : `${q.inFlightMs} ms`} | ${q.inMeasuredWindow ? 'YES' : 'no'} |`);
+    lines.push('');
+  }
+  return lines;
+}
+
 function mdRun(out: string[], r: PerfReport, run: RunRecord, h: string): void {
   {
     const notes = runDeviceNotes(run.deviceMeta);
@@ -258,7 +306,7 @@ function mdRun(out: string[], r: PerfReport, run: RunRecord, h: string): void {
     for (const m of run.measures) {
       out.push('', `${h} measure \`${m.name}\``, '', '| # | phase | run | reset | ready | initialDisplay | fullDisplay | cpu% | memMB | jank% | hitch ms/s | window ms | samples |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|');
       for (const it of m.iterations) {
-        out.push(`| ${it.n} | ${it.phase} | ${phaseCell(it.run)} | ${phaseCell(it.reset)} | ${phaseCell(it.ready)} | ${fmt(it.metrics.initialDisplay)} | ${fmt(it.metrics.fullDisplay)} | ${fmt(it.metrics.cpu)} | ${fmt(it.metrics.memory)} | ${fmt(it.metrics.jank)} | ${fmt(it.metrics.hitch)} | ${fmt(it.windowMs)} | ${fmt(it.sampleCount)}${it.metricsGap ? ` GAP: ${it.metricsGap}` : ''}${it.displayNote ? ` DISPLAY: ${it.displayNote}` : ''} |`);
+        out.push(`| ${it.n} | ${it.phase} | ${phaseCell(it.run)} | ${phaseCell(it.reset)} | ${phaseCell(it.ready)} | ${fmt(it.metrics.initialDisplay)} | ${fmt(it.metrics.fullDisplay)} | ${fmt(it.metrics.cpu)} | ${fmt(it.metrics.memory)} | ${fmt(it.metrics.jank)} | ${fmt(it.metrics.hitch)} | ${fmt(it.windowMs)} | ${fmt(it.sampleCount)}${it.metricsGap ? ` GAP: ${it.metricsGap}` : ''}${it.displayNote ? ` DISPLAY: ${it.displayNote}` : ''}${it.unmocked?.length ? ` UNMOCKED: ${it.unmocked.map(describeUnmocked).join('; ')}` : ''} |`);
       }
       out.push('', '| metric (measured only) | p50 | p95 |', '|---|---|---|', ...Object.entries(m.aggregate ?? {}).map(([k, v]) => `| ${k} | ${fmt(v.p50)} | ${fmt(v.p95)} |`));
       if (m.budgets.length) out.push('', ...m.budgets.map((b) => `- budget ${b.metric}.${b.stat} ${budgetOp(b.metric)} ${b.limit}: actual ${fmt(b.actual)} → ${b.skipped ? `SKIPPED (${b.skipped})` : b.pass ? 'PASS' : 'FAIL'}`));

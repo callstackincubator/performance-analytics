@@ -2,6 +2,7 @@ import { androidFrameCounter, waitForQuiet, type FrameCounter, type QuietOptions
 import { reduce } from './reduce.ts';
 import type { LabSink } from './lab/sink.ts';
 import { computeFrames } from './lab/frames.ts';
+import { unmockedInWindow, unmockedRequests } from './lab/unmocked.ts';
 import { computeDisplay, DISPLAY_GRACE_MS, type DisplaySpec } from './lab/display.ts';
 import { errorMessage } from './types.ts';
 import type { IterationMetrics, MetricsTarget } from './types.ts';
@@ -135,11 +136,13 @@ export async function startMetrics(options: StartOptions): Promise<MetricsSessio
       const leak = lab?.ioDuring(t0, t1) ? 'the app uploaded lab samples during the window (it ran longer than the hold); CPU/RAM may include network cost' : undefined;
       const why = late ?? leak;
       // frames and display events are the same on both platforms: the SDK's lab events (`app.frames`, `app.fcp`, the app's measures)
-      const framed = computeFrames(lab.ingest.events(), t0, t1);
+      const events = lab.ingest.events();
+      const framed = computeFrames(events, t0, t1);
+      const unmocked = unmockedInWindow(unmockedRequests(events), t0, t1);
       const shown = display ? computeDisplay(lab.ingest.events(), t0, t1, display) : undefined;
       // the SDK predates lab events: say so instead of blaming the app's measure name
       if (shown && lab.ingest.eventCount === 0) shown.note = `the app sent no lab events: rebuild it with \`perfkit-cli build ${target.platform}\` against a perfkit-sdk that streams them (lab protocol v2)`;
-      return { ...reduced, ...(shown ? { display: shown } : {}), frames: framed, ...(why ? { gap: why } : {}) };
+      return { ...reduced, ...(shown ? { display: shown } : {}), frames: framed, ...(unmocked.length ? { unmocked } : {}), ...(why ? { gap: why } : {}) };
     },
     async stop() {
       await lab?.close();

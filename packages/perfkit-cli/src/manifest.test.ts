@@ -48,8 +48,15 @@ test('checkManifest: missing test, hash mismatch, match', () => {
   assert.match(checkManifest(root, 'xyz', 'h')!, /^xyz isn't in the perf build\. Run perfkit-cli build <test> \(or with no filter\)\.$/);
   writeManifest(root, [{ id: 'xyz', mocksHash: 'h' }]);
   assert.equal(checkManifest(root, 'xyz', 'h'), undefined);
-  assert.equal(checkManifest(root, 'xyz', 'other'), 'Mocks for xyz changed since the last build. Run perfkit-cli build.');
+  assert.equal(checkManifest(root, 'xyz', 'other'), 'Mocks (or the network policy) for xyz changed since the last build. Run perfkit-cli build.');
   assert.match(checkManifest(root, 'abc', 'h')!, /abc isn't in the perf build/);
+});
+
+test('mocksHash: passthrough changes the hash (the build must be redone), block leaves it as it was', () => {
+  const root = project();
+  const base = mocksHash({ [ROUTE]: spec() }, root);
+  assert.equal(mocksHash({ [ROUTE]: spec() }, root, 'block'), base);
+  assert.notEqual(mocksHash({ [ROUTE]: spec() }, root, 'passthrough'), base);
 });
 
 test('mocksHash changes with the type, not with comments or route order', () => {
