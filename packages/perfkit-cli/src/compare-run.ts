@@ -15,9 +15,10 @@ import { dirname, join, relative, resolve } from 'node:path';
 import type { CompareArgs } from './args.ts';
 import { loadPerfConfig } from './build.ts';
 import {
-  addLaunch, compareSides, conditionWarnings, DEFAULT_ALTERNATIONS, DEFAULT_THRESHOLD_PCT, CONFIDENCE, MIN_ABS_DELTA, renderLines, renderSummaryLine, runsNotes, summarize,
+  addLaunch, compareSides, conditionWarnings, DEFAULT_ALTERNATIONS, DEFAULT_THRESHOLD_PCT, CONFIDENCE, MIN_ABS_DELTA, runsNotes, summarize,
   type CompareSummary, type SideSamples,
 } from './compare.ts';
+import { colorFor, launchLine, painter, progress, renderHeader, renderResult, stepLine } from './compare-ui.ts';
 import { artifactDir, artifactExists, captureInstalled, installArtifact, type Artifact, type CompareDevice } from './compare-device.ts';
 import { contractsFingerprint, copyContracts, ensureWorktree, headInfo, prepareDeps, projectInWorktree, removeWorktree, repoRootOf, resolveBase, worktreeDir } from './compare-git.ts';
 import { listDevices } from './device.ts';
@@ -27,7 +28,9 @@ import { detectPlatforms } from './init.ts';
 import { filterContracts, loadAllContracts } from './manifest.ts';
 import { reportDir, type PerfReport } from './report.ts';
 
-const say = (m: string) => process.stderr.write(`perfkit-cli compare: ${m}\n`);
+/** Progress output (stderr). Set per run by `runCompare`: colour follows the stream and `--json`. */
+let ui = progress(process.stderr, painter(false), false);
+const say = (m: string) => ui.line(m);
 
 /** A failure that exits 2 (could not compare), as opposed to a verdict. */
 export class CompareError extends Error {}
@@ -93,14 +96,18 @@ async function resolveDevice(root: string, platform: 'ios' | 'android', wanted: 
 
 /** Builds the app of `project` for the device (a `perfkit-cli build` child, as the user would run it) and saves what it installed. */
 async function buildAndCapture(label: string, project: string, worktree: { head: string; base: string } | undefined, platform: 'ios' | 'android', device: CompareDevice, appId: string, filters: string[], out: string, logFile: string): Promise<Artifact> {
-  say(`building ${label} (log: ${logFile})…`);
+  const { paint } = ui;
+  ui.running(stepLine('skip', `building ${label} …`, paint, { detail: logFile }));
   const since = Date.now();
   const status = await runCli(['build', platform, ...filters, '--device', device.id], { cwd: project, logFile, worktree });
+  ui.line(stepLine(status === 0, `${label} build`, paint, { ms: Date.now() - since, detail: logFile }));
   if (status !== 0) throw new CompareError(`building ${label} failed (exit ${status}); last lines of ${logFile}:\n${tail(logFile)}`);
   return captureInstalled(device, appId, out, since);
 }
 
 export async function runCompare(args: CompareArgs, root: string): Promise<{ summary: CompareSummary; text: string[] }> {
+  const paint = painter(colorFor(process.stderr, Boolean(args.json)));
+  ui = progress(process.stderr, paint, true);
   const repo = repoRootOf(root);
   const config = await loadPerfConfig(root);
   const alternations = args.alternations ?? config?.compare?.alternations ?? DEFAULT_ALTERNATIONS;
@@ -131,7 +138,7 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
   const files = [...new Set(contracts.flatMap((t) => (t.file ? [`performance/${t.file}`] : [])))];
   if (!files.length) throw new CompareError('no perf contracts selected (performance/*.perf.ts)');
 
-  for (const n of runsNotes(contracts, alternations)) say(n);
+  for (const n of runsNotes(contracts, alternations)) say(stepLine('warn', n, paint));
 
   const { device, value: deviceValue } = await resolveDevice(root, platform, args.device);
   const stamp = new Date().toISOString().slice(0, 19).replace(/:/g, '-');
@@ -143,7 +150,7 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
   // 1. base worktree with the head's contracts
   const wt = worktreeDir(repo, base.sha);
   const cacheRoot = dirname(wt);
-  say(`base ${base.ref} @ ${base.sha.slice(0, 9)}, head ${head.ref} @ ${head.sha.slice(0, 9)}${head.dirty ? ' + uncommitted changes' : ''}, ${device.name} (${platform}), ${alternations} launches per side`);
+  for (const l of renderHeader({ base: { ref: base.ref, sha: base.sha }, head: { ref: head.ref, sha: head.sha, dirty: head.dirty }, platform, device: device.name, alternations }, paint)) say(l);
   ensureWorktree(repo, base.sha, wt);
   const baseProject = projectInWorktree(repo, root, wt);
   const pkg = (() => {
@@ -160,7 +167,7 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
   // the app's own untracked env file (API keys the app reads at startup) is part of what makes the head build run; the base needs the same
   if (existsSync(join(root, '.env'))) copyFileSync(join(root, '.env'), join(baseProject, '.env'));
   const toolDist = resolve(dirname(new URL(import.meta.url).pathname), '..', 'dist');
-  say(`base dependencies: ${prepareDeps(repo, wt, toolDist)}`);
+  say(stepLine(true, `base dependencies: ${prepareDeps(repo, wt, toolDist)}`, paint));
 
   // 2. head build, captured
   const headArt = await buildAndCapture('head', root, undefined, platform, device, appId, args.filters, join(cacheRoot, 'artifacts', `head-${platform}`), join(out, 'build-head.log'));
@@ -171,7 +178,7 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
   const cached: Artifact = { platform, paths: existsSync(baseDir) ? readdirSync(baseDir).map((f) => join(baseDir, f)) : [] };
   let baseArt: Artifact;
   if (!args.rebuild && artifactExists(cached)) {
-    say('base build cached for this commit and these contracts (--rebuild to redo it)');
+    say(stepLine('skip', 'base build cached', paint, { detail: 'same commit and contracts; --rebuild to redo it' }));
     baseArt = cached;
   } else baseArt = await buildAndCapture('base', baseProject, { head: repo, base: wt }, platform, device, appId, args.filters, baseDir, join(out, 'build-base.log'));
 
@@ -191,17 +198,22 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
       const n = sides[side].length + 1;
       const dir = join(out, `${side}-${n}`);
       installArtifact(device, appId, side === 'base' ? baseArt : headArt);
-      say(`launch ${i + 1}/${order.length}: ${side} #${n}`);
+      ui.running(launchLine(i + 1, order.length, side, n, paint));
+      const t0 = Date.now();
       const log = join(out, `${side}-${n}.log`);
       const status = await runCli(runArgs, { cwd: root, env: { PERFKIT_REPORT_DIR: dir, ...(args.device ? { [DEVICE_OVERRIDE_ENV]: `${platform}:${device.name}` } : {}) }, logFile: log });
       const reports = readReports(dir);
+      const finish = (ok: boolean, detail?: string) => ui.line(launchLine(i + 1, order.length, side, n, paint, { ok, ms: Date.now() - t0, detail }));
+      if (!reports.length) finish(false, `no report (exit ${status})`);
       if (!reports.length) throw new CompareError(`the ${side} launch #${n} produced no report (exit ${status}); last lines of ${log}:\n${tail(log)}`);
       // a launch that measured nothing (the app never reached the screen, wrong device, ...) cannot be compared: say why, do not average it away
       const measured: SideSamples = [];
       addLaunch(measured, reports);
       if (!measured.some((e) => Object.keys(e.metrics).length)) {
+        finish(false, 'measured nothing');
         throw new CompareError(`the ${side} launch #${n} measured nothing (exit ${status}): ${reports.map((r) => r.error).find(Boolean) ?? 'no measured iteration passed'}\nlog: ${log}`);
       }
+      finish(true, `${measured.reduce((t, e) => t + (Object.values(e.metrics)[0]?.flat().length ?? 0), 0)} iterations measured`);
       sides[side].push({ reports });
     }
   } finally {
@@ -241,6 +253,6 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
   };
   writeFileSync(join(out, 'compare.json'), JSON.stringify(summary, null, 2) + '\n');
   const n = (s: Side) => samples[s].reduce((t, e) => t + (Object.values(e.metrics)[0]?.flat().length ?? 0), 0);
-  const text = [...renderLines(measures), '', ...warnings.map((w) => `warning: ${w}`), ...(warnings.length ? [''] : []), renderSummaryLine(summary, { base: n('base'), head: n('head') }), `summary: ${join(out, 'compare.json')}`];
+  const text = renderResult(summary, { base: n('base'), head: n('head') }, join(out, 'compare.json'), painter(colorFor(process.stdout, Boolean(args.json))));
   return { summary, text };
 }

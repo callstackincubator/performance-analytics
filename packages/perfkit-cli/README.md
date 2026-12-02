@@ -410,11 +410,33 @@ npx perfkit-cli compare ios posts --base v1.4.0 --alternations 6 --json
 ```
 
 ```
-REGRESSION  posts screen, 100 posts › open-posts › fullDisplay: p50 638 → 745 ms (+16.8%, 95% CI +9.1…+25.3%); p95 702 → 811 ms (+15.5%, 95% CI +4.0…+27.0%)
-same        posts screen, 100 posts › open-posts › cpu: p50 21.3 → 21.8 % (+2.3%, 95% CI -6.0…+9.8%); p95 31.9 → 33.0 % (+3.4%, 95% CI -8.1…+14.9%)
-compare: 1 regression, 0 unclear, 0 improved, 5 same · base main@3f9c2a1b4 vs head feat/posts@8d70e65aa+uncommitted · ios, 4 launches per side interleaved (ABAB), 40/40 measured iterations
+╭────────────────────────────────────────────────╮
+│ perfkit-cli compare                            │
+│ base     main @ 3f9c2a1b4                      │
+│ head     feat/posts @ 8d70e65aa + uncommitted  │
+│ device   iPhone 17 Pro (ios)                   │
+│ launches 4 per side, interleaved (ABAB)        │
+╰────────────────────────────────────────────────╯
+✓ base dependencies: cloned
+✓ head build  1m34s  performance/reports/compare/2026-12-01T12-20-13/build-head.log
+○ base build cached  same commit and contracts; --rebuild to redo it
+[1/8] base #1 ✓ 34s  10 iterations measured
+...
+────────────────────────────────────────────────────────────────────────
+verdict     metric       base p50  head p50   Δ p50     95% range  p95 Δ
+────────────────────────────────────────────────────────────────────────
+posts screen, 100 posts › open-posts
+────────────────────────────────────────────────────────────────────────
+REGRESSION  fullDisplay    638 ms    745 ms  +16.8%  +9.1…+25.3%  +15.5%
+same        cpu            21.3 %    21.8 %   +2.3%     -6…+9.8%   +3.4%
+────────────────────────────────────────────────────────────────────────
+
+1 regression · 0 unclear · 0 improved · 1 same  (40/40 measured iterations)
+1 regression → exit 1
 summary: performance/reports/compare/2026-12-01T12-20-13/compare.json
 ```
+
+Rows are grouped by test (long titles end in `…` so nothing wraps at 100 columns; `95% range` is the 95% confidence interval of Δ p50); the verdict is coloured (REGRESSION red, improved green, unclear yellow, same dim) and colours are off when stdout is not a TTY, with `NO_COLOR`, or with `--json`.
 
 Exit code **0** = no regression, **1** = at least one metric regressed, **2** = could not compare (bad flag, build/device/run failure). `--json` prints only the JSON summary on stdout (progress goes to stderr); the same file is always saved under `performance/reports/compare/<stamp>/` with the logs of every build and launch.
 

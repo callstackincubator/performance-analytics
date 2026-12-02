@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addLaunch, classify, compareSides, conditionWarnings, MIN_ABS_DELTA, renderLines, renderSummaryLine, runsNotes, summarize, type SideSamples, type StatRow } from './compare.ts';
+import { addLaunch, classify, compareSides, conditionWarnings, MIN_ABS_DELTA, runsNotes, summarize, type SideSamples, type StatRow } from './compare.ts';
 import { schedule } from './compare-run.ts';
 import { parseCompareArgs } from './args.ts';
 import { validatePerfConfig } from './build.ts';
@@ -84,15 +84,6 @@ test('measures only one build ran are noted, not compared', () => {
   const r = compareSides(side(1, 2, 600), []);
   assert.equal(r.measures.length, 0);
   assert.match(r.notes[0], /only the base build ran it/);
-});
-
-test('one line per metric names the verdict, test, measure, metric and both percentiles', () => {
-  const r = compareSides(side(1, 4, 600), side(2, 4, 700));
-  const lines = renderLines(r.measures);
-  assert.equal(lines.length, 2);
-  assert.match(lines.find((l) => l.includes('fullDisplay'))!, /^REGRESSION\s+posts › open › fullDisplay: p50 \d+(\.\d)? → \d+(\.\d)? ms \(\+\d+(\.\d)?%, 95% CI .*\); p95 /);
-  const sum = renderSummaryLine({ ...summarize(r.measures), base: { ref: 'main', sha: 'a'.repeat(40) }, head: { ref: 'feat', sha: 'b'.repeat(40), dirty: true }, alternations: 4, platform: 'ios' });
-  assert.match(sum, /1 regression, 0 unclear.*base main@aaaaaaaaa vs head feat@bbbbbbbbb\+uncommitted.*4 launches per side interleaved \(ABAB\)/);
 });
 
 test('schedule interleaves base and head', () => {

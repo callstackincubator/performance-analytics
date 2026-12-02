@@ -175,32 +175,6 @@ export function conditionWarnings(launches: { label: string; reports: readonly P
   return compareWarnings(rows).map((w) => w.replace('reports differ in', 'the compared launches differ in'));
 }
 
-const signed = (n: number | null, d = 1) => (n === null ? 'n/a' : `${n > 0 ? '+' : ''}${round(n, d)}`);
-const LABEL: Record<Verdict, string> = { regression: 'REGRESSION', improvement: 'improved', same: 'same', inconclusive: 'unclear', 'n/a': 'n/a' };
-
-function statText(unit: string, s: StatRow, name: string): string {
-  if (s.delta === null) return `${name} n/a`;
-  const change = s.pct === null ? signed(s.delta, 2) + (unit ? ` ${unit}` : '') : `${signed(s.pct)}%`;
-  const ci = s.ci ? `, 95% CI ${signed(s.ci.lo)}…${signed(s.ci.hi)}${s.ciUnit === 'pct' ? '%' : ` ${unit}`}` : '';
-  return `${name} ${s.base} → ${s.head} ${unit} (${change}${ci})`;
-}
-
-/** One line per metric: `REGRESSION  <test> › <measure> › <metric>: p50 600 → 700 ms (+16.7%, 95% CI +9.0…+24.1%), p95 ...`. */
-export function renderLines(measures: MeasureVerdict[]): string[] {
-  const out: string[] = [];
-  for (const m of measures) {
-    for (const x of m.metrics) out.push(`${LABEL[x.verdict].padEnd(10)}  ${m.title} › ${m.measure} › ${x.metric}: ${statText(x.unit, x.p50, 'p50')}; ${statText(x.unit, x.p95, 'p95')}`);
-  }
-  return out;
-}
-
-export function renderSummaryLine(s: Pick<CompareSummary, 'counts' | 'base' | 'head' | 'alternations' | 'platform'>, samples?: { base: number; head: number }): string {
-  const c = s.counts;
-  const head = `${s.head.sha.slice(0, 9)}${s.head.dirty ? '+uncommitted' : ''}`;
-  const parts = [`${c.regression} regression${c.regression === 1 ? '' : 's'}`, `${c.inconclusive} unclear`, `${c.improvement} improved`, `${c.same} same`];
-  return `compare: ${parts.join(', ')} · base ${s.base.ref}@${s.base.sha.slice(0, 9)} vs head ${s.head.ref}@${head} · ${s.platform}, ${s.alternations} launches per side interleaved (ABAB)${samples ? `, ${samples.base}/${samples.head} measured iterations` : ''}`;
-}
-
 /** One note per selected test declaring `perf.runs(n)` with n > 1: compare launches each side `--runs 1`, so the declared runs do not apply. */
 export function runsNotes(tests: readonly { title: string; runs?: number }[], alternations: number): string[] {
   return tests.filter((t) => (t.runs ?? 1) > 1).map((t) => `${t.title}: perf.runs(${t.runs}) ignored in compare; using --alternations ${alternations} (${alternations} launches per side)`);
