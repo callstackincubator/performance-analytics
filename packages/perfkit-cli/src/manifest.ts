@@ -4,6 +4,7 @@ import { GENERATED_DIR, fixturesInUse, prepareMock, resolveMock, type FixtureFil
 import type { MockSpec } from './mock.ts';
 import { sha } from './hash.ts';
 import type { UnmockedPolicy } from './native/contract.ts';
+import type { DeviceInput } from './reference-device.ts';
 
 export const MANIFEST_FILE = '.perf/build-manifest.json';
 
@@ -45,7 +46,7 @@ export type BuildRecord = {
   installedOn: string[];
 };
 
-export type ContractTest = { title: string; mocks: Record<string, MockSpec>; /** `perf.runs(n)`, when declared. */ runs?: number; file?: string; device?: string; /** `perf.network({ unmocked })`; absent = `block`. */ unmocked?: UnmockedPolicy };
+export type ContractTest = { title: string; mocks: Record<string, MockSpec>; /** `perf.runs(n)`, when declared. */ runs?: number; file?: string; /** `perf.device`: the reference device per platform. */ devices?: DeviceInput; /** `perf.network({ unmocked })`; absent = `block`. */ unmocked?: UnmockedPolicy };
 
 /**
  * Identity of a test's merged mocks: per-route fixture hashes (type source/description/options), order independent. A `passthrough`

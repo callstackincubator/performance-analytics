@@ -17,6 +17,7 @@ import {
   type NetworkRecord,
   type PerfReport,
   type PhaseRecord,
+  type ReferenceRecord,
   type StepRecord,
 } from './report.ts';
 import { clearAndLaunchApp, contractApp as withContract, launchApp, type LaunchDevice } from './launch.ts';
@@ -28,6 +29,7 @@ import { targetKindOf } from './environment-capabilities.ts';
 import { environmentRecord, withLabState, type DeviceMeta } from './device-meta.ts';
 import { readDeviceEnd, readDeviceStart } from './device-meta-probe.ts';
 import { enforceDevice } from './device.ts';
+import { describeReference, matchReference, runDeviceOf, sessionDeviceName, type ReferenceSpec, type RunDevice } from './reference-device.ts';
 import { configuredBundleId, configuredPermissions, configuredTransitionMs, DEFAULT_TRANSITION_MS } from './e2e-config.ts';
 import { remainingMs } from './core/wait.ts';
 import { callerFile, scopes, type BudgetInput, type DeviceInput, type Iterations, type Route } from './scope.ts';
@@ -45,7 +47,7 @@ import { adbSerialForName, adbSerials, readTargetDevice, targetFromConfig } from
 
 /**
  * @deprecated The options object is kept for one release. Use the scoped calls instead: `perf.mock`, `perf.iterations`,
- * `perf.budget`, `perf.timeout` (file level or inside `perf.describe`). The device is `perf.device()`, else the e2e target's `mobile({ device })`.
+ * `perf.budget`, `perf.timeout` (file level or inside `perf.describe`). The device the test runs on is `perfkit-cli run --device`, else the e2e target's `mobile({ device })`; `perf.device()` only names the reference device for budgets.
  * Fields given here override the scopes for this one test.
  */
 export type PerfOptions = {
@@ -122,9 +124,9 @@ type Session = {
   app: App;
 };
 
-/** The device `perf.device` names for this platform: its per-platform value, else the plain one. */
-const deviceFor = (r: { device?: string; byPlatform: Record<'ios' | 'android', { device?: string }> }, platform: string | undefined): string | undefined =>
-  (platform === 'ios' || platform === 'android' ? r.byPlatform[platform].device : undefined) ?? r.device;
+/** The reference device `perf.device` names for this platform. */
+const deviceFor = (r: { byPlatform: Record<'ios' | 'android', { device?: ReferenceSpec }> }, platform: string | undefined): ReferenceSpec | undefined =>
+  platform === 'ios' || platform === 'android' ? r.byPlatform[platform].device : undefined;
 
 /** Registers a perf test. Config comes from the scopes around it (`perf.mock`, `perf.iterations`, …) and perf.config.ts. */
 function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void {
@@ -141,7 +143,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
   const fullTitle = r.title;
 
   if (process.env.PERF_COLLECT_ONLY) {
-    collected.push({ title: fullTitle, mocks: { ...r.mocks }, ...(r.runs !== undefined ? { runs: r.runs } : {}), ...(r.unmocked ? { unmocked: r.unmocked } : {}), file: basename(callerFile()), ...(r.device ? { device: r.device } : {}), ...(r.byPlatform.ios.device || r.byPlatform.android.device ? { devices: { ...(r.byPlatform.ios.device ? { ios: r.byPlatform.ios.device } : {}), ...(r.byPlatform.android.device ? { android: r.byPlatform.android.device } : {}) } } : {}), environment: { ios: r.byPlatform.ios.environment, android: r.byPlatform.android.environment } });
+    collected.push({ title: fullTitle, mocks: { ...r.mocks }, ...(r.runs !== undefined ? { runs: r.runs } : {}), ...(r.unmocked ? { unmocked: r.unmocked } : {}), file: basename(callerFile()), ...(r.byPlatform.ios.device || r.byPlatform.android.device ? { devices: { ...(r.byPlatform.ios.device ? { ios: r.byPlatform.ios.device } : {}), ...(r.byPlatform.android.device ? { android: r.byPlatform.android.device } : {}) } as DeviceInput } : {}), environment: { ios: r.byPlatform.ios.environment, android: r.byPlatform.android.environment } });
     return;
   }
   const iterations = r.iterations ?? { warmup: 1, measured: 5 };
@@ -171,7 +173,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
       if (stale) throw new Error(stale);
       const resolved: ResolvedMock[] = Object.entries(r.mocks).map(([route, spec]) => loadMock(route, spec, root));
       // the adb serial of an Android target (launch force-stops by serial; metrics read the same device)
-      const target = readTargetDevice(root) ?? (await targetFromConfig(root, platform, undefined, undefined, deviceFor(r, platform)));
+      const target = readTargetDevice(root) ?? (await targetFromConfig(root, platform));
       if (target?.platform === 'android' && !target.id) {
         const serials = adbSerials();
         if (serials.length === 1) target.id = serials[0];
@@ -346,7 +348,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
         }
         for (const rec of records) if (rec.phase === 'measured') samples.push(rec.metrics);
         measureRec.aggregate = aggregate(samples);
-        measureRec.budgets = checkBudgets(measureRec.aggregate, { ...(target ? r.byPlatform[target.platform].budgets : r.budgets), ...spec.budgets });
+        measureRec.budgets = checkBudgets(measureRec.aggregate, { ...(target ? r.byPlatform[target.platform].budgets : r.budgets), ...spec.budgets }, notEnforced);
         for (const b of measureRec.budgets) {
           if (b.skipped) console.warn(`perf: measure('${name}') budget ${b.metric}.${b.stat} skipped: ${b.skipped}`);
           // with several runs the budgets gate the cross-run aggregate (checked after the last run); a single run's are informational
@@ -362,6 +364,11 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
       current = setupSteps;
       let actualDevice = 'default target';
       let deviceMeta: DeviceMeta | undefined;
+      // perf.device is the reference device: budgets count only when this run's device is it (decided once, before the first measure)
+      const referenceSpec = deviceFor(r, target?.platform ?? platform);
+      let runDevice: RunDevice | undefined;
+      let reference: ReferenceRecord | undefined;
+      let notEnforced: string | undefined;
 
       try {
         // device environment (perf.environment / perfReporter defaults): applied before the app opens (install: clear-data must precede launch), restored after, even on failure
@@ -373,7 +380,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
           await runInEnvironment(envCfg, target ? { platform: target.platform, kind: target.kind, id: target.id, appId: envAppId } : undefined, root, async () => {
             await launchWithContract(fullTitle);
             try {
-              const checked = enforceDevice(root, target?.platform, deviceFor(r, target?.platform));
+              const checked = enforceDevice(root, target?.platform);
               if (checked) actualDevice = checked;
             } catch (e) {
               state.error = errMsg(e);
@@ -395,7 +402,18 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
               console.warn('perf: no e2e agent-device session found; CPU, memory and jank are not measured (reported as n/a).');
             }
             // device profile + state before the measured runs (environment applied, app open); never fails the test
-            if (!process.env.PERF_COLLECT_ONLY) deviceMeta = await readDeviceStart(target, actualDevice === 'default target' ? undefined : actualDevice);
+            if (!process.env.PERF_COLLECT_ONLY) {
+              const named = sessionDeviceName(target?.sessionDevice) ?? (actualDevice === 'default target' ? undefined : actualDevice);
+              if (actualDevice === 'default target' && named) actualDevice = named;
+              deviceMeta = await readDeviceStart(target, named);
+              if (target) runDevice = runDeviceOf(target, named, deviceMeta);
+              if (referenceSpec) {
+                const m = runDevice ? matchReference(referenceSpec, runDevice) : { enforced: false, message: `reference device ${describeReference(referenceSpec)}, could not tell which device ran: budgets not enforced`, warnings: [] as string[] };
+                reference = { device: referenceSpec, enforced: m.enforced, message: m.message, warnings: m.warnings };
+                if (!m.enforced) notEnforced = m.message;
+                for (const w of [...(m.enforced ? [] : [m.message]), ...m.warnings]) console.warn(`perf: ${w}`);
+              }
+            }
             try {
               await use({ agent: instrumented, measure, state, app: contractApp });
             } finally {
@@ -464,6 +482,8 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
           metricSources: metricsSession?.sources ?? [],
           ...(metricsSession ? { platform: metricsSession.platform } : {}),
           ...(deviceMeta ? { deviceMeta } : {}),
+          ...(runDevice ? { runDevice } : {}),
+          ...(reference ? { reference } : {}),
           ...(labSink ? { labObserver: observerMeta(labIntervalMs ?? LAB_DEFAULT_INTERVAL_MS, measures, labPlatform === 'android' ? { readUs: labSink.ingest.lastReadUs } : undefined) } : {}),
           iterations,
           setup: { steps: setupSteps },
@@ -521,7 +541,27 @@ type Perf = {
   network(options: { unmocked: UnmockedPolicy }): void;
   /** Test timeout in ms (default 20 min). */
   timeout(ms: number): void;
-  /** Device these tests must run on (name or id, exact match), taking precedence over `mobile({ device })` in e2e.config.ts; unset falls back to the config. The test fails if it runs on another device, and the report records the device that ran. An inner scope replaces an outer one. Per platform: `perf.device({ ios: 'iPhone 16', android: 'Pixel 8' })` (either key optional). */
+  /**
+   * The REFERENCE device: the one the budgets in this scope were measured on, per platform. It does **not** choose the device a test runs
+   * on (that is `perfkit-cli run --device`, else `mobile({ device })` in e2e.config.ts) and it never fails a run: the test runs anywhere.
+   * - On the reference device the budgets are enforced (pass or fail, exit code) as usual.
+   * - On any other device the run prints one warning ("reference device Pixel 8, ran on Pixel 6: budgets not enforced"), and the console,
+   *   HTML report and JSON show each budget as `not enforced` (neither pass nor fail, not counted in the exit code).
+   * - Without `perf.device` (or without an entry for the platform), budgets are enforced on every device.
+   *
+   * The only accepted shape is one object per platform (either key optional); `kind` is required:
+   * ```ts
+   * perf.device({
+   *   ios: { name: 'iPhone 17 Pro', kind: 'simulator' },        // kind: 'simulator' | 'device'
+   *   android: { name: 'Pixel 8', kind: 'device', os: 'Android 15' }, // kind: 'emulator' | 'device'
+   * });
+   * ```
+   * A device is the reference when it has the same platform, the same kind (simulator/emulator vs physical: simulator numbers are not phone
+   * numbers) and the same model. `name` is the device's name or model (exact, case-insensitive; an AVD `Pixel_8` counts as `Pixel 8`), or a
+   * UDID / adb serial. `os` is optional: the same model on another OS version only warns, budgets stay enforced.
+   * A string, a top-level `{ name, kind }` or a string per platform throws at load with the line to migrate to.
+   * An inner scope replaces an outer one per platform. The report records the device that ran (`runDevice`) and the reference (`reference`).
+   */
   device(device: DeviceInput): void;
   /** Device environment for the tests in this scope: applied before each test's runs, restored after. Overrides `perfReporter({ environment })` key by key. */
   environment(config: EnvironmentInput): void;

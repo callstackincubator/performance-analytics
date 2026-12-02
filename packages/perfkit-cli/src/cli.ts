@@ -106,7 +106,11 @@ if (cmd === 'env') {
   if (args.action === 'plan') {
     const { envPlanFromFile } = await import('./env-plan.ts');
     try {
-      console.log(await envPlanFromFile(resolve(args.file), args.platform, args.target));
+      // the connected devices of this platform and kind: is each the reference device?
+      const { discoverDevices } = await import('./doctor-probe.ts');
+      const { runDeviceFromDiscovered } = await import('./reference-device.ts');
+      const current = (await discoverDevices().catch(() => [])).map(runDeviceFromDiscovered).filter((d) => d.platform === args.platform && d.kind === args.target);
+      console.log(await envPlanFromFile(resolve(args.file), args.platform, args.target, current));
     } catch (e) {
       console.error(`perfkit-cli env plan: ${(e as Error).message}`);
       process.exit(1);
@@ -164,8 +168,15 @@ if (cmd === 'doctor') {
   try {
     const { loadAllContracts } = await import('./manifest.ts');
     const { originProblems } = await import('./mocking-origins.ts');
-    const problems = originProblems(root, await loadAllContracts(root));
+    const contracts = await loadAllContracts(root);
+    const problems = originProblems(root, contracts);
     delete process.env.PERF_COLLECT_ONLY;
+    // the reference device(s) the contracts declare (perf.device) and whether each device here is one
+    const { distinctReferences, referenceStatusLines, runDeviceFromDoctor } = await import('./reference-device.ts');
+    for (const r of reports) {
+      const dev = runDeviceFromDoctor(r);
+      r.reference = referenceStatusLines(distinctReferences(contracts, dev.platform), [dev]);
+    }
     const check = { label: 'mock origins', ok: !problems.length, detail: problems.length ? problems.join(' ') : 'every origin the contracts mock is set in the mocking file' };
     labs.forEach((l) => l?.push(check));
   } catch {}
@@ -225,7 +236,7 @@ if (cmd === 'run') {
     const i = npmTarget === 'true' ? rest.findIndex((a) => !a.startsWith('-')) : rest.indexOf(npmTarget);
     if (i >= 0) args = [...rest.slice(0, i), ...rest.slice(i + 1), '--target', npmTarget === 'true' ? rest[i] : npmTarget];
   }
-  // `--device <x>` is perfkit-cli's own: the run's device, over perf.device and the e2e config's (lifted out so e2e never takes its value for a file)
+  // `--device <x>` is perfkit-cli's own: the run's device, over the e2e config's (lifted out so e2e never takes its value for a file)
   let deviceFlag: string | undefined;
   {
     const { takeDeviceFlag } = await import('./args.ts');
@@ -317,10 +328,10 @@ if (cmd === 'run') {
   // A real iPhone needs agent-device's UI runner signed with the user's team (see runner-signing.ts).
   const { planRunnerSigning, probeRunnerSigning, runIncludesIos } = await import('./runner-signing.ts');
   const { readConfiguredDevices } = await import('./e2e-config.ts');
-  // the config's iOS device, and every device a perf.device() names (a phone there needs the runner signed too, whatever the config's device is)
+  // the device the run uses (a phone there needs the runner signed): --device, else the config's iOS device
   const candidates = deviceFlag
-    ? [deviceFlag] // --device beats perf.device and the config
-    : [...new Set([...selectedForRun.flatMap((t) => (t.device ? [t.device] : [])), ...(runIncludesIos(args) ? [readConfiguredDevices(root).ios] : [])])].filter((d): d is string => !!d);
+    ? [deviceFlag]
+    : (runIncludesIos(args) ? [readConfiguredDevices(root).ios] : []).filter((d): d is string => !!d);
   let iosDevice: string | undefined = candidates[0];
   let signing = planRunnerSigning(probeRunnerSigning(root, iosDevice));
   for (const c of candidates.slice(1)) {
@@ -395,7 +406,7 @@ if (cmd === 'run') {
     }
   } else {
     const { appInstalled, devicesInRun, missingAppMessage } = await import('./app-installed.ts');
-    const { groupByDevice, findDevice, targetsInArgs, targetsOf } = await import('./device-switch.ts');
+    const { findDevice, targetsInArgs, targetsOf } = await import('./device-switch.ts');
     const { listDevices } = await import('./device.ts');
     const { configuredBundleId, e2eConfigName } = await import('./e2e-config.ts');
     const { readFileSync } = await import('node:fs');
@@ -405,13 +416,7 @@ if (cmd === 'run') {
     const configured = Object.fromEntries(
       Object.entries(readConfiguredDevices(root)).filter(([plat]) => !wanted.length || targetsOf(configText, plat as 'ios' | 'android').some((t) => wanted.includes(t))),
     ) as Partial<Record<'ios' | 'android', string>>;
-    let groups: { device?: string }[] = [{}];
-    try {
-      if (selectedForRun.some((t) => t.device)) groups = groupByDevice(selectedForRun);
-    } catch {
-      /* mixed devices in a file: the device switch reports it */
-    }
-    const used = devicesInRun(await listDevices(root, true), groups, configured, findDevice);
+    const used = devicesInRun(await listDevices(root, true), [{}], configured, findDevice);
     const missing = used.flatMap((device) => {
       const appId = configuredBundleId(root, device.platform);
       return appId && appInstalled(device, appId) === false ? [{ device, appId }] : [];
@@ -446,9 +451,9 @@ if (cmd === 'run') {
     }
   }
   let r: ReturnType<typeof spawnSync>;
-  // perf.device: every device its own `e2e run` against a config with that device (see device-switch.ts)
-  if (flagDevice || selectedForRun.some((t) => t.device)) {
-    const { groupByDevice, runByDevice } = await import('./device-switch.ts');
+  // --device: its own `e2e run` against a config with that device (see device-switch.ts)
+  if (flagDevice) {
+    const { runByDevice } = await import('./device-switch.ts');
     const { listDevices } = await import('./device.ts');
     const { withoutFiles } = await import('./args.ts');
     const { e2eConfigName } = await import('./e2e-config.ts');
@@ -459,7 +464,7 @@ if (cmd === 'run') {
     const given = ci < 0 ? undefined : args[ci].includes('=') ? args[ci].slice(9) : args[ci + 1];
     const name = given ?? e2eConfigName(root);
     if (!name) {
-      console.error('perfkit-cli run: perf.device needs the e2e config (e2e.config.ts), none found');
+      console.error('perfkit-cli run: --device needs the e2e config (e2e.config.ts), none found');
       process.exit(2);
     }
     // Cancelling must not leave a derived e2e config behind. Ctrl-C reaches e2e too (same process group): wait for it to exit so
@@ -475,10 +480,8 @@ if (cmd === 'run') {
     const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
     signals.forEach((s) => process.on(s, onSignal));
     try {
-      // --device: one run on that device for every selected file, whatever perf.device says
-      const overridden = flagDevice ? [...new Set(selectedForRun.flatMap((t) => (t.device && t.device !== deviceFlag ? [t.device] : [])))] : [];
-      if (overridden.length) console.log(`perfkit-cli run: --device ${deviceFlag} overrides perf.device(${overridden.map((d) => `'${d}'`).join(', ')}).`);
-      const status = await runByDevice(flagDevice ? [{ device: deviceFlag, files: [...new Set(selectedForRun.flatMap((t) => (t.file ? [t.file] : [])))] }] : groupByDevice(selectedForRun), {
+      // one run on that device for every selected file (perf.device is only the reference device for budgets, it never picks one)
+      const status = await runByDevice([{ device: deviceFlag, files: [...new Set(selectedForRun.flatMap((t) => (t.file ? [t.file] : [])))] }], {
         root,
         args: withoutFiles(args),
         configPath: resolve(root, name),

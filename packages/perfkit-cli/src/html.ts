@@ -5,7 +5,7 @@ import { budgetOp, type Aggregate, type BudgetCheck, type MetricKey } from './me
 import { compareWarnings, deviceLine, freqLabel, outcomeLabel, reportWarnings, runDeviceNotes, valueOf, type DeviceMeta, type DeviceState, type Reading } from './device-meta.ts';
 import { isProblem } from './environment-capabilities.ts';
 import { compareNotes, compareRuns, defaultCompare, earlierRuns, fmtDelta, snapshotOf, type RunSnapshot, type StatDelta } from './history.ts';
-import { LEGEND, METRIC_INFO, fmt, networkWarnings, planLine, runsOf, type MeasureRecord, type NetworkRecord, type PerfReport, type PhaseRecord, type StepRecord } from './report.ts';
+import { LEGEND, METRIC_INFO, fmt, networkWarnings, planLine, referenceNotes, runsOf, type MeasureRecord, type NetworkRecord, type PerfReport, type PhaseRecord, type StepRecord } from './report.ts';
 
 const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -24,8 +24,8 @@ const metricsTable = (a: Aggregate | undefined, budgets: BudgetCheck[]): string 
     const v = (a as Aggregate)[k][stat];
     const b = budgets.find((x) => x.metric === k && x.stat === stat);
     if (!b) return `<td class="n">${esc(fmt(v))}</td>`;
-    const mark = b.skipped ? `<span class="badge skip" title="${esc(b.skipped)}">skipped</span>` : badge(b.pass, b.pass ? '✓' : '✗');
-    return `<td class="n ${b.skipped ? '' : b.pass ? 'ok' : 'bad'}"><b>${esc(fmt(v))}</b> ${mark} <span class="mut">${budgetOp(k) === '>=' ? '≥' : '≤'} ${b.limit}</span></td>`;
+    const mark = b.skipped ? `<span class="badge skip" title="${esc(b.skipped)}">skipped</span>` : b.notEnforced ? `<span class="badge skip" title="${esc(b.notEnforced)}">not enforced</span>` : badge(b.pass, b.pass ? '✓' : '✗');
+    return `<td class="n ${b.skipped || b.notEnforced ? '' : b.pass ? 'ok' : 'bad'}"><b>${esc(fmt(v))}</b> ${mark} <span class="mut">${budgetOp(k) === '>=' ? '≥' : '≤'} ${b.limit}</span></td>`;
   };
   const keys = Object.keys(a ?? {}) as MetricKey[];
   return `<table class="small metrics"><thead><tr><th>metric</th><th>p50</th><th>p95</th></tr></thead><tbody>${keys.map((k) => `<tr><td title="${esc(METRIC_INFO[k]?.def ?? '')}">${esc(k)} <span class="mut">${esc(METRIC_INFO[k]?.unit ?? '')}</span></td>${cell(k, 'p50')}${cell(k, 'p95')}</tr>`).join('')}</tbody></table>`;
@@ -120,6 +120,8 @@ function renderCard(r: PerfReport, history: RunSnapshot[]): string {
   const passed = r.status === 'passed';
   const budgetsTotal = r.measures.reduce((n, m) => n + m.budgets.length, 0);
   const budgetsFailed = r.measures.reduce((n, m) => n + m.budgets.filter((b) => !b.pass).length, 0);
+  const budgetsNotEnforced = r.measures.reduce((n, m) => n + m.budgets.filter((b) => b.notEnforced).length, 0);
+  const refNotes = referenceNotes(r).map((n) => `<p class="${n.warn ? 'warn' : 'mut'}">${n.warn ? '⚠ ' : ''}${esc(n.text)}</p>`).join('');
   const mocks = r.mocks
     .map(
       (m) =>
@@ -164,7 +166,7 @@ ${metricsTable(m.aggregate, m.budgets)}
     : '';
   return `<section class="card" data-title="${esc(r.title)}" data-status="${r.status}">
 <header><h2>${esc(r.title)}</h2>${badge(passed, r.status.toUpperCase())}</header>
-<p class="meta"><b>${esc(planLine(r))}</b>${r.metricSources?.length ? ` · ${esc(r.metricSources.join(', '))}` : ''}${budgetsTotal ? ` · budgets <b class="${budgetsFailed ? 'bad' : 'ok'}">${budgetsTotal - budgetsFailed}/${budgetsTotal}</b>` : ''}</p>
+<p class="meta"><b>${esc(planLine(r))}</b>${r.metricSources?.length ? ` · ${esc(r.metricSources.join(', '))}` : ''}${budgetsNotEnforced ? ` · budgets <b>not enforced</b>` : budgetsTotal ? ` · budgets <b class="${budgetsFailed ? 'bad' : 'ok'}">${budgetsTotal - budgetsFailed}/${budgetsTotal}</b>` : ''}</p>${refNotes}
 ${r.error ? `<p class="err">error: ${esc(r.error)}</p>` : ''}${renderNetwork(r.network)}${renderDevice(r.deviceMeta, r.previousRun?.warnings, runsOf(r).length < 2, r.labObserver)}
 ${r.mocks.length ? `<details class="mocks" open><summary>Mocks (${r.mocks.length})</summary><div class="scroll"><table><thead><tr><th>route</th><th>kind</th><th>input</th><th>fixture</th><th>hash</th><th>status</th><th>items</th></tr></thead><tbody>${mocks}</tbody></table></div></details>` : ''}
 ${crossBlock}${runsHtml}${renderCompare(r, history)}</section>`;

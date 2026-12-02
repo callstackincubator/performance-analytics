@@ -20,14 +20,9 @@ perf.platform('ios', () => {
 perf.budget('cpu', { p50: 50, p95: 70 }); // %
 perf.budget('memory', { p50: 90, p95: 100 }); // MB, ~baseline + 15% (Android anon RSS 79/87, iOS phys_footprint 65/74)
 
-// perf.device: run this file on another device than the e2e.config.ts target names, without editing the config (e.g. a CI job that
-// shares the e2e targets but measures on its own device). `perfkit-cli run` gives the file its own e2e run on that device; every test in a
-// file must resolve to the same device. A device belongs to one platform, so it is opt-in here to keep the Android run of this file:
-//   npm run 
-//   PERFKIT_POSTS_DEVICE=<name|UDID|serial> npx perfkit-cli run posts.perf.ts
-// Pass a UDID when several simulators share the name (one per iOS runtime). The app must be installed on that device.
-const postsDevice = process.env.PERFKIT_POSTS_DEVICE;
-if (postsDevice) perf.device(postsDevice);
+// perf.device is the REFERENCE device of the budgets above, not a device choice: budgets are enforced on it and shown as `not enforced` on any
+// other device (the test still runs there). Which device runs is `perfkit-cli run --device <name|UDID|serial>`, else the e2e.config.ts target.
+// Not set here, so these budgets are enforced on whatever device runs. To mark one, e.g.: perf.device({ ios: { name: 'iPhone 17 Pro', kind: 'simulator' }, android: { name: 'Pixel 8', kind: 'device' } })
 
 // Permissions are not a perf.* call: they live on the target in e2e.config.ts (`app.permissions`) and are granted before every launch,
 // so no prompt shows up mid-measurement.

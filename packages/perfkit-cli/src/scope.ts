@@ -5,6 +5,7 @@ import { parseRoute } from './native/route.ts';
 import { mergeEnvironment, splitEnvironment, type EnvironmentConfig, type EnvironmentInput, type EnvPlatform } from './environment.ts';
 import type { UnmockedPolicy } from './native/contract.ts';
 import type { DisplaySpec } from './core/metrics/lab/display.ts';
+import { parseDeviceInput, type DeviceInput, type ReferenceSpec } from './reference-device.ts';
 
 /**
  * Scoped config for contracts: `perf.mock / iterations / budget / timeout` called at file level (the file's root scope)
@@ -20,8 +21,7 @@ export type Route = `${HttpMethod} ${string}`;
 export type BudgetLimits = { p50?: number; p95?: number };
 /** `perf.budget(metric, …)` takes one set of limits or one per platform (either key optional). */
 export type BudgetInput = BudgetLimits | { ios?: BudgetLimits; android?: BudgetLimits };
-/** `perf.device(…)` takes one name or one per platform (either key optional). */
-export type DeviceInput = string | { ios?: string; android?: string };
+export type { DeviceInput } from './reference-device.ts';
 
 /** What one scope (or the merge of a chain of them) declares. */
 export type ScopeConfig = {
@@ -35,8 +35,6 @@ export type ScopeConfig = {
   /** `perf.network()`: what happens to a request no mock serves. */
   unmocked?: UnmockedPolicy;
   timeout?: number;
-  /** `perf.device()`: the device these tests must run on, taking precedence over `mobile({ device })` in e2e.config.ts. */
-  device?: string;
   /** `perf.environment()`; merged key by key over the reporter's defaults in perf(). */
   environment?: EnvironmentConfig;
   /** `perf.platform(p, …)` and per-platform `perf.environment` values: what only that platform's runs add on top of this scope. */
@@ -44,7 +42,7 @@ export type ScopeConfig = {
 };
 
 /** What can differ per platform: budgets, the environment and the device. */
-export type PlatformConfig = { budgets: Budgets; environment?: EnvironmentConfig; /** `perf.device({ ios, android })` of this scope. */ device?: string };
+export type PlatformConfig = { budgets: Budgets; environment?: EnvironmentConfig; /** `perf.device({ ios, android })` of this scope. */ device?: ReferenceSpec };
 
 /** A test's resolved config plus its identity. */
 export type Resolved = ScopeConfig & {
@@ -208,21 +206,9 @@ export class Scopes {
 
   device(device: DeviceInput, file: string): void {
     this.guard('perf.device');
-    const name = (v: unknown) => typeof v === 'string' && v.trim().length > 0;
-    const c = this.current(file);
-    if (device && typeof device === 'object' && !Array.isArray(device)) {
-      const keys = Object.keys(device);
-      const bad = keys.find((k) => k !== 'ios' && k !== 'android');
-      if (bad) throw new Error(`perf.device({ ios?, android? }): unknown platform '${bad}' (use 'ios' or 'android')`);
-      if (!keys.length || keys.some((k) => !name((device as Record<string, unknown>)[k]))) throw new Error("perf.device({ ios?, android? }): each is a non-empty device name or id, e.g. { ios: 'iPhone 16', android: 'Pixel 8' }; at least one");
-      const cur = (c.platforms ??= {});
-      for (const pl of keys as EnvPlatform[]) cur[pl] = { ...emptyPlatform(), ...cur[pl], device: (device as Record<string, string>)[pl].trim() };
-      return;
-    }
-    if (!name(device)) throw new Error("perf.device(name): name is a non-empty string, a simulator/emulator/phone name or id like 'iPhone 17' (exact match, as in mobile({ device })), or { ios?, android? } with one per platform");
-    c.device = (device as string).trim();
-    // a plain name in this scope replaces this scope's earlier per-platform ones
-    if (c.platforms) for (const pl of Object.values(c.platforms)) delete pl.device;
+    const parsed = parseDeviceInput(device);
+    const cur = (this.current(file).platforms ??= {});
+    for (const pl of Object.keys(parsed) as EnvPlatform[]) cur[pl] = { ...emptyPlatform(), ...cur[pl], device: parsed[pl] as ReferenceSpec };
   }
 
   environment(cfg: EnvironmentInput, file: string): void {
@@ -291,15 +277,13 @@ export class Scopes {
       if (s.runs !== undefined) out.runs = s.runs;
       if (s.unmocked !== undefined) out.unmocked = s.unmocked;
       if (s.timeout !== undefined) out.timeout = s.timeout;
-      if (s.device !== undefined) out.device = s.device;
       if (s.environment) out.environment = mergeEnvironment(out.environment, s.environment);
       // each scope's platform-independent values reach both platforms, then its platform's own on top (inner scopes still win)
       for (const pl of ['ios', 'android'] as const) {
         const eff = out.byPlatform[pl];
         Object.assign(eff.budgets, s.budgets, s.platforms?.[pl]?.budgets);
         eff.environment = mergeEnvironment(eff.environment, s.environment, s.platforms?.[pl]?.environment);
-        // a scope's plain perf.device reaches both platforms; its per-platform one wins for that platform (inner scopes still win)
-        if (s.device !== undefined) eff.device = s.device;
+        // the reference device is per platform (inner scopes win)
         const d = s.platforms?.[pl]?.device;
         if (d !== undefined) eff.device = d;
       }

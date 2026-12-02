@@ -183,39 +183,37 @@ perf('outer', async () => ran());
   assert.equal(existsSync(join(root, 'body-ran')), false, 'test bodies must not run');
 });
 
-test('perf.device: inner scope replaces outer, tests outside keep none, invalid names throw', () => {
-  perf.device('iPhone 17 Pro');
+test('perf.device: inner scope replaces outer per platform, tests outside keep none, old forms throw', () => {
+  perf.device({ ios: { name: 'iPhone 17 Pro', kind: 'simulator' } });
   perf.describe('small', () => {
-    perf.device('  iPhone SE  ');
+    perf.device({ ios: { name: '  iPhone SE  ', kind: 'simulator' }, android: { name: 'Pixel 8', kind: 'device' } });
     perf('inner', body);
   });
   perf('outer', body);
-  assert.equal(got('small › inner').device, 'iPhone SE');
-  assert.equal(got('outer').device, 'iPhone 17 Pro');
+  assert.deepEqual(got('small › inner').devices, { ios: { name: 'iPhone SE', kind: 'simulator' }, android: { name: 'Pixel 8', kind: 'device' } });
+  assert.deepEqual(got('outer').devices, { ios: { name: 'iPhone 17 Pro', kind: 'simulator' } });
   scopes.reset();
   perf('none', body);
-  assert.equal(got('none').device, undefined);
-  for (const bad of ['', '   ', 42, undefined, null]) assert.throws(() => perf.device(bad as never), /perf\.device\(name\)/);
+  assert.equal(got('none').devices, undefined);
+  assert.throws(() => perf.device('iPhone 17 Pro' as never), (e: Error) => e.message === "perf.device('iPhone 17 Pro') is no longer supported: use perf.device({ ios: { name: 'iPhone 17 Pro', kind: 'simulator' } })");
+  assert.throws(() => perf.device({ name: 'Pixel 8', kind: 'device' } as never), /no longer supported: use perf.device\(\{ android: \{ name: 'Pixel 8', kind: 'device' \} \}\)/);
+  assert.throws(() => perf.device({ ios: 'iPhone 16' } as never), /no longer supported/);
   scopes.begin();
-  assert.throws(() => perf.device('x'), /while a perf test is running/);
+  assert.throws(() => perf.device({ ios: { name: 'x', kind: 'simulator' } }), /while a perf test is running/);
   scopes.end();
 });
 
-test('perf.device: { ios, android } sets one per platform, the plain name reaches both, inner wins', () => {
+test('perf.device: one object per platform, inner wins per platform, invalid values throw', () => {
   const file = '/p/a.perf.ts';
   const s = new Scopes();
-  s.device({ ios: ' iPhone 16 ', android: 'Pixel 8' }, file);
+  s.device({ ios: { name: ' iPhone 16 ', kind: 'simulator' }, android: { name: 'Pixel 8', kind: 'device', os: 'Android 15' } }, file);
   let r: ReturnType<Scopes['resolve']> | undefined;
-  s.describe('only ios', () => { s.device({ ios: 'iPhone SE' }, file); r = s.resolve(file, 't'); }, file);
-  assert.equal(r?.byPlatform.ios.device, 'iPhone SE');
-  assert.equal(r?.byPlatform.android.device, 'Pixel 8');
-  s.describe('plain', () => { s.device('Galaxy', file); r = s.resolve(file, 't'); }, file);
-  assert.equal(r?.byPlatform.ios.device, 'Galaxy');
-  assert.equal(r?.byPlatform.android.device, 'Galaxy');
-  assert.equal(r?.device, 'Galaxy');
+  s.describe('only ios', () => { s.device({ ios: { name: 'iPhone SE', kind: 'device' } }, file); r = s.resolve(file, 't'); }, file);
+  assert.deepEqual(r?.byPlatform.ios.device, { name: 'iPhone SE', kind: 'device' });
+  assert.deepEqual(r?.byPlatform.android.device, { name: 'Pixel 8', kind: 'device', os: 'Android 15' });
   const o = s.resolve(file, 'outer');
-  assert.deepEqual([o.byPlatform.ios.device, o.byPlatform.android.device, o.device], ['iPhone 16', 'Pixel 8', undefined]);
-  for (const bad of [{}, { ios: '' }, { ios: 3 }, { windows: 'x' }, { ios: 'a', web: 'b' }]) assert.throws(() => s.device(bad as never, file), /perf\.device\(\{ ios\?, android\? \}\)/);
+  assert.deepEqual([o.byPlatform.ios.device, o.byPlatform.android.device], [{ name: 'iPhone 16', kind: 'simulator' }, { name: 'Pixel 8', kind: 'device', os: 'Android 15' }]);
+  for (const bad of [{}, { ios: '' }, { ios: 3 }, { windows: 'x' }, { ios: { name: 'a' } }, { android: { name: 'a', kind: 'simulator' } }]) assert.throws(() => s.device(bad as never, file), /perf\.device/);
 });
 
 test('perf.budget: { ios, android } behaves like perf.platform, merges per scope and over a shared budget', () => {

@@ -25,6 +25,8 @@ export type DoctorReport = {
   rows: Row[];
   /** Lab-mode checks, filled by the CLI (see doctor-lab.ts). */
   lab?: { label: string; ok: boolean; detail: string }[];
+  /** The project's reference device(s) (`perf.device`) and whether this device is one. Absent when the contracts could not be loaded. */
+  reference?: string[];
 };
 
 const LABELS: Record<OptionId, string> = {
@@ -340,6 +342,7 @@ export function renderReport(r: DoctorReport): string {
   const out: string[] = [`${r.name}  (${r.kind}, ${r.id})`];
   const w = Math.max(...r.profile.map((p) => p.label.length));
   for (const p of r.profile) out.push(`  ${p.label.padEnd(w)}  ${p.value}${p.error ? `  [${p.error}]` : ''}`);
+  if (r.reference?.length) out.push('', ...r.reference.map((l) => `  ${l}`));
   out.push('');
   const lw = Math.max(...r.rows.map((x) => x.label.length));
   const sw = Math.max(...r.rows.map((x) => STATUS_TEXT[x.status].length));

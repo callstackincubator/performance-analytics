@@ -51,9 +51,10 @@ export function crossRunAggregates(perRun: Aggregate[], samples: Metrics[]): { p
 }
 
 /** `skipped` = the metric has no value (e.g. a jank budget when the app reported no frames): warned about, never failed. */
-export type BudgetCheck = { metric: MetricKey; stat: 'p50' | 'p95'; limit: number; actual: number | null; pass: boolean; skipped?: string };
+export type BudgetCheck = { metric: MetricKey; stat: 'p50' | 'p95'; limit: number; actual: number | null; pass: boolean; skipped?: string; /** Why this budget did not count (the run was not on the reference device): neither pass nor fail. `pass` is true only so nothing counts it as a failure; read this first. */ notEnforced?: string };
 
-export function checkBudgets(agg: Aggregate, budgets: Budgets = {}): BudgetCheck[] {
+/** `notEnforced`: the reason budgets do not count on this run (not the reference device); each check still carries the measured value and limit. */
+export function checkBudgets(agg: Aggregate, budgets: Budgets = {}, notEnforced?: string): BudgetCheck[] {
   const out: BudgetCheck[] = [];
   for (const [metric, limits] of Object.entries(budgets) as [MetricKey, { p50?: number; p95?: number }][]) {
     for (const stat of ['p50', 'p95'] as const) {
@@ -65,7 +66,8 @@ export function checkBudgets(agg: Aggregate, budgets: Budgets = {}): BudgetCheck
           metric === 'jank' || metric === 'hitch' ? `no frames reported in the measured windows (${metric} needs a lab-mode perfkit-sdk build, and iOS 18+ on iOS)`
           : `no ${metric} samples in the measured windows`;
         out.push({ metric, stat, limit, actual: null, pass: true, skipped: why });
-      } else out.push({ metric, stat, limit, actual, pass: HIGHER_IS_BETTER.includes(metric) ? actual >= limit : actual <= limit });
+      } else if (notEnforced) out.push({ metric, stat, limit, actual, pass: true, notEnforced });
+      else out.push({ metric, stat, limit, actual, pass: HIGHER_IS_BETTER.includes(metric) ? actual >= limit : actual <= limit });
     }
   }
   return out;

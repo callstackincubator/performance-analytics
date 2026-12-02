@@ -86,7 +86,7 @@ export function missingAppMessage(missing: readonly { device: ListedDevice; appI
 }
 
 /**
- * The devices a run uses: each `perf.device` group's device, and the e2e config's device per platform for tests without one
+ * The devices a run uses: each group's device (`run --device`), and the e2e config's device per platform for a group without one
  * (`configured`, the platforms the run's targets drive). A device that cannot be found is left out: the run reports it itself.
  */
 export function devicesInRun(

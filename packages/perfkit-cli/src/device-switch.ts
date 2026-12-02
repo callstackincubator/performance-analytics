@@ -2,43 +2,14 @@ import { deviceMatches, type ListedDevice } from './device.ts';
 import { findMobileCalls } from './e2e-config.ts';
 
 /**
- * `perf.device(name)` switches the device by running the tests that name it in their own `e2e run`, against a derived copy of the
+ * `run --device` (and `compare --device`) switch the device by running the tests in their own `e2e run`, against a derived copy of the
  * e2e config whose `mobile({ device })` is that device. The e2e runner binds one device per worker when it starts (and has no env,
- * flag or hook to change it), so the device can only differ per invocation, hence per file: every test of a file must resolve to the
- * same device. Pure half (grouping, config rewrite, device lookup) plus `runByDevice`, whose e2e and filesystem calls are injected.
+ * flag or hook to change it), so the device can only differ per invocation. `perf.device` plays no part: it is the reference device
+ * for budgets (reference-device.ts), not a device choice. Pure half (config rewrite, device lookup) plus `runByDevice`, whose e2e
+ * and filesystem calls are injected.
  */
 
-export type DeviceTest = { title: string; file?: string; device?: string };
 export type DeviceGroup = { /** undefined: the config's own device. */ device?: string; files: string[] };
-
-const key = (d: string | undefined) => (d === undefined ? '' : d.trim().replace(/\s+/g, ' ').toLowerCase());
-
-/**
- * Selected tests grouped by the device they need, the config's own first. Throws when one file's tests resolve to different
- * devices (a test without `perf.device` counts as the config device).
- */
-export function groupByDevice(tests: readonly DeviceTest[]): DeviceGroup[] {
-  const perFile = new Map<string, Map<string, { device?: string; titles: string[] }>>();
-  for (const t of tests) {
-    const file = t.file ?? '<unknown>';
-    const devices = perFile.get(file) ?? new Map();
-    perFile.set(file, devices);
-    const k = key(t.device);
-    devices.set(k, { device: devices.get(k)?.device ?? t.device, titles: [...(devices.get(k)?.titles ?? []), t.title] });
-  }
-  const groups = new Map<string, DeviceGroup>();
-  for (const [file, devices] of perFile) {
-    if (devices.size > 1) {
-      const lines = [...devices.values()].map((d) => `  - ${d.device ? `perf.device('${d.device}')` : 'the e2e config device'}: ${d.titles.join(', ')}`);
-      throw new Error(`${file}: perf.device must be the same for every test in a file, because each device is its own e2e run, but this file has:\n${lines.join('\n')}\nMove the tests that need another device into their own *.perf.ts file.`);
-    }
-    const [{ device }] = [...devices.values()];
-    const g = groups.get(key(device)) ?? { device: device?.trim(), files: [] };
-    g.files.push(file);
-    groups.set(key(device), g);
-  }
-  return [...groups.values()].sort((a, b) => Number(a.device !== undefined) - Number(b.device !== undefined));
-}
 
 /** The booted/bootable device `name` refers to (name, adb serial or UDID; exact), else undefined. */
 export function findDevice(list: readonly ListedDevice[], name: string): ListedDevice | undefined {
@@ -163,16 +134,16 @@ export function resolveGroupDevice(list: readonly ListedDevice[], name: string):
   const serial = /^emulator-\d+$/i.test(name.trim())
     ? ` ${name.trim()} is the serial adb gives an emulator only while it runs; name the emulator by its AVD name instead (e.g. Pixel_10_Pro), which e2e boots when it is shut down.`
     : '';
-  throw new Error(`perf.device('${name}'): no such device (exact name, adb serial or UDID; a shut-down simulator/emulator is booted by e2e).${serial} Available: ${have}`);
+  throw new Error(`--device '${name}': no such device (exact name, adb serial or UDID; a shut-down simulator/emulator is booted by e2e).${serial} Available: ${have}`);
 }
 
-/** The derived config of the i-th `perf.device` run. It sits beside e2e.config.ts because e2e resolves `tests` and the rest from the config's directory. */
+/** The derived config of the i-th `--device` run. It sits beside e2e.config.ts because e2e resolves `tests` and the rest from the config's directory. */
 export const derivedConfigName = (i: number) => `e2e.perf-device-${i}.config.ts`;
 export const DERIVED_CONFIG_GLOB = 'e2e.perf-device-*.config.ts';
 export const isDerivedConfig = (name: string) => /^e2e\.perf-device-\d+\.config\.ts$/.test(name);
 
 /**
- * Runs each group in its own `e2e run`: the config device group as it is, every `perf.device` group against a derived config
+ * Runs each group in its own `e2e run`: the config device group as it is, every `--device` group against a derived config
  * (written beside the original so its imports resolve, removed afterwards). Every named device is checked before any run starts.
  * Returns the worst exit status. Runs do not stop at a failing group.
  */
@@ -193,11 +164,11 @@ export async function runByDevice(groups: readonly DeviceGroup[], deps: SwitchDe
       continue;
     }
     const hit = resolveGroupDevice(list, g.device);
-    // e2e's engine finds a phone by name only, so a UDID/id given to perf.device becomes the phone's name; simulators and emulators keep it (a UDID tells same-named simulators apart)
+    // e2e's engine finds a phone by name only, so a UDID/id given to --device becomes the phone's name; simulators and emulators keep it (a UDID tells same-named simulators apart)
     const text = overrideDevice(baseText, hit.platform, hit.kind === 'device' ? hit.value : g.device);
-    if (text === undefined) throw new Error(`perf.device('${g.device}') is a ${hit.platform} device, but ${deps.configPath} has no mobile({ platform: '${hit.platform}' }) target to run it on.`);
+    if (text === undefined) throw new Error(`--device '${g.device}' is a ${hit.platform} device, but ${deps.configPath} has no mobile({ platform: '${hit.platform}' }) target to run it on.`);
     const targets = targetsOf(baseText, hit.platform).filter((t) => !userTargets.length || userTargets.includes(t));
-    if (!targets.length && userTargets.length) throw new Error(`perf.device('${g.device}') is a ${hit.platform} device, but none of --target ${userTargets.join(',')} drives ${hit.platform}.`);
+    if (!targets.length && userTargets.length) throw new Error(`--device '${g.device}' is a ${hit.platform} device, but none of --target ${userTargets.join(',')} drives ${hit.platform}.`);
     const config = `${dir}/${derivedName(n++)}`;
     plans.push({ group: g, config, text, argv: [...files, ...rest, '--config', config, ...(targets.length ? ['--target', targets.join(',')] : [])] });
   }

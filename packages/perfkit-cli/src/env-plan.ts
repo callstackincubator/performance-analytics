@@ -7,12 +7,13 @@ import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { collected } from './collect.ts';
 import type { EnvironmentConfig } from './environment.ts';
+import { distinctReferences, referenceStatusLines, referenceOf, type DeviceInput, type ReferenceSpec, type RunDevice } from './reference-device.ts';
 import { planEnvironment, renderPlan, targetKindOf, type EnvTargetKind } from './environment-capabilities.ts';
 
-export type PlannedTest = { title: string; environment: EnvironmentConfig | undefined };
+export type PlannedTest = { title: string; environment: EnvironmentConfig | undefined; /** `perf.device` for the platform. */ reference?: ReferenceSpec };
 
 /** One plan block per test, identical plans folded under a shared heading. Pure. */
-export function renderEnvPlans(tests: PlannedTest[], kind: EnvTargetKind): string {
+export function renderEnvPlans(tests: PlannedTest[], kind: EnvTargetKind, devices: readonly RunDevice[] = [], platform: 'ios' | 'android' = kind.startsWith('android') ? 'android' : 'ios'): string {
   if (!tests.length) return 'no perf() tests in this file';
   const groups = new Map<string, string[]>();
   for (const t of tests) {
@@ -20,7 +21,8 @@ export function renderEnvPlans(tests: PlannedTest[], kind: EnvTargetKind): strin
     groups.set(text, [...(groups.get(text) ?? []), t.title]);
   }
   const notes = ["Scopes only: defaults from perfReporter({ environment }) in e2e.config.ts are layered on top at run time.", "Unsupported options warn, and fail under enforce: 'fail' (the default with CI)."];
-  return [...[...groups].map(([text, titles]) => `${titles.map((t) => `# ${t}`).join('\n')}\n${text}`), notes.join('\n')].join('\n\n');
+  const reference = referenceStatusLines(distinctReferences(tests.map((t) => ({ title: t.title, devices: t.reference ? { [platform]: t.reference } as DeviceInput : undefined })), platform), devices);
+  return [...[...groups].map(([text, titles]) => `${titles.map((t) => `# ${t}`).join('\n')}\n${text}`), reference.join('\n'), notes.join('\n')].join('\n\n');
 }
 
 /** Loads one contract file with perf() in registration-only mode and returns its tests' effective environment for `platform`. */
@@ -40,10 +42,11 @@ export async function loadPlannedTests(file: string, platform: 'ios' | 'android'
   } finally {
     process.emitWarning = emitWarning as typeof process.emitWarning;
   }
-  return collected.slice(before).map((c) => ({ title: c.title, environment: c.environment?.[platform] }));
+  return collected.slice(before).map((c) => ({ title: c.title, environment: c.environment?.[platform], ...(referenceOf(c, platform) ? { reference: referenceOf(c, platform) } : {}) }));
 }
 
-export async function envPlanFromFile(file: string, platform: 'ios' | 'android', target: 'device' | 'simulator' | 'emulator'): Promise<string> {
+/** `devices`: the connected devices of this platform and kind, to say whether each is the reference device. */
+export async function envPlanFromFile(file: string, platform: 'ios' | 'android', target: 'device' | 'simulator' | 'emulator', devices: readonly RunDevice[] = []): Promise<string> {
   const kind = targetKindOf({ platform, kind: target })!;
-  return renderEnvPlans(await loadPlannedTests(file, platform), kind);
+  return renderEnvPlans(await loadPlannedTests(file, platform), kind, devices, platform);
 }

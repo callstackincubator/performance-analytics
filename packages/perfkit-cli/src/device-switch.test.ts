@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ListedDevice } from './device.ts';
-import { findDevice, groupByDevice, overrideDevice, runByDevice, targetsInArgs, targetsOf, withoutConfigAndTarget, type SwitchDeps } from './device-switch.ts';
+import { findDevice, overrideDevice, runByDevice, targetsInArgs, targetsOf, withoutConfigAndTarget, type SwitchDeps } from './device-switch.ts';
 import { withoutFiles } from './args.ts';
 
 const CONFIG = `import { mobile } from '@e2e-dev/mobile';
@@ -13,28 +13,6 @@ export default {
 };
 `;
 const dev = (platform: 'ios' | 'android', value: string, extra: Partial<ListedDevice> = {}): ListedDevice => ({ platform, value, label: value, kind: 'simulator', booted: false, ...extra });
-
-test('groupByDevice: config group first, one group per device, files deduplicated', () => {
-  const g = groupByDevice([
-    { title: 'a', file: 'x.perf.ts', device: 'iPhone SE' },
-    { title: 'b', file: 'x.perf.ts', device: ' iphone  se ' },
-    { title: 'c', file: 'y.perf.ts' },
-    { title: 'd', file: 'z.perf.ts', device: 'Pixel 9' },
-    { title: 'e', file: 'w.perf.ts', device: 'iPhone SE' },
-  ]);
-  assert.deepEqual(g, [
-    { device: undefined, files: ['y.perf.ts'] },
-    { device: 'iPhone SE', files: ['x.perf.ts', 'w.perf.ts'] },
-    { device: 'Pixel 9', files: ['z.perf.ts'] },
-  ]);
-});
-
-test('groupByDevice: mixed devices in one file throw and name the tests', () => {
-  assert.throws(
-    () => groupByDevice([{ title: 'small', file: 'x.perf.ts', device: 'iPhone SE' }, { title: 'plain', file: 'x.perf.ts' }]),
-    (e: Error) => /x\.perf\.ts/.test(e.message) && /perf\.device\('iPhone SE'\): small/.test(e.message) && /config device: plain/.test(e.message),
-  );
-});
 
 test('overrideDevice replaces a literal, adds a missing key, and leaves other platforms alone', () => {
   const ios = overrideDevice(CONFIG, 'ios', 'iPhone SE')!;
@@ -121,7 +99,7 @@ test('runByDevice: the config group runs on the original config, each device on 
 
 test('runByDevice: an unavailable device fails before any run starts', async () => {
   const { deps, calls } = harness([dev('ios', 'iPhone 17 Pro')]);
-  await assert.rejects(runByDevice([{ files: ['a.perf.ts'] }, { device: 'iPhone 99', files: ['b.perf.ts'] }], deps), /perf\.device\('iPhone 99'\): no such device.*Available: iPhone 17 Pro/);
+  await assert.rejects(runByDevice([{ files: ['a.perf.ts'] }, { device: 'iPhone 99', files: ['b.perf.ts'] }], deps), /--device 'iPhone 99': no such device.*Available: iPhone 17 Pro/);
   assert.equal(calls.runs.length, 0);
   assert.deepEqual(calls.writes, {});
 });
@@ -173,7 +151,7 @@ test('runByDevice removes derived configs a killed run left behind, and stops at
   assert.equal(status, 130);
 });
 
-test('runByDevice: perf.device given a phone UDID writes the phone name (e2e finds a phone by name only); a simulator UDID stays', async () => {
+test('runByDevice: --device given a phone UDID writes the phone name (e2e finds a phone by name only); a simulator UDID stays', async () => {
   const phone = dev('ios', "Hur's iPhone", { kind: 'device', id: '00008150-0012' });
   const sim = dev('ios', 'iPhone 17 Pro Max', { id: '6AE8-OTHER' });
   const { deps, calls } = harness([phone, sim]);

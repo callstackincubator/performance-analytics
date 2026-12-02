@@ -1,6 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DeviceMeta } from './device-meta.ts';
+import type { ReferenceSpec, RunDevice } from './reference-device.ts';
 import { compareWarnings, deviceLine, reportWarnings, runDeviceNotes } from './device-meta.ts';
 import { compareNotes, compareRuns, defaultCompare, earlierRuns, fmtDelta, readSnapshots, recordRun, snapshotOf, targetOf, type PreviousRun, type RunSnapshot } from './history.ts';
 import { renderHtml } from './html.ts';
@@ -125,6 +126,17 @@ export type CrossRunMeasure = {
   budgets: { pooled: BudgetCheck[]; median: BudgetCheck[] };
 };
 
+/** The reference device `perf.device` named, compared with the device that ran. */
+export type ReferenceRecord = {
+  device: ReferenceSpec;
+  /** False: this run was not on the reference device, so its budgets are `not enforced`. */
+  enforced: boolean;
+  /** One line for people: "reference device Pixel 8, ran on Pixel 6: budgets not enforced". */
+  message: string;
+  /** Notes that leave budgets enforced (same model, other OS version). */
+  warnings: string[];
+};
+
 export type PerfReport = {
   title: string;
   startedAt: string;
@@ -139,6 +151,10 @@ export type PerfReport = {
   platform?: 'android' | 'ios';
   /** Device profile, state before/after the measured runs, and the perf.environment() outcome. Absent in older reports. */
   deviceMeta?: DeviceMeta;
+  /** The device this run happened on (platform, simulator/emulator/physical, name, model, id, OS). Absent in older reports. */
+  runDevice?: RunDevice;
+  /** `perf.device`: the reference device and whether budgets were enforced on this run's device. Absent when the test names no reference device (budgets always enforced). */
+  reference?: ReferenceRecord;
   /** iOS lab only: the in-app sampler's interval, its calibrated CPU cost and the window widening measured in this run. */
   labObserver?: LabObserver;
   /** Unmocked requests of the latest run and what was done with them. Absent when the policy is `block` and there were none. */
@@ -184,14 +200,16 @@ export function summarizeRuns(runs: RunRecord[]): CrossRunMeasure[] | undefined 
     const ms = runs.flatMap((r) => r.measures.filter((m) => m.name === name));
     const samples = ms.flatMap((m) => m.iterations.filter((i) => i.phase === 'measured').map((i) => i.metrics));
     const { pooled, median } = crossRunAggregates(ms.map((m) => m.aggregate), samples);
-    const limits = budgetsFrom(ms.flatMap((m) => m.budgets));
-    return { name, runs: ms.length, pooled, median, budgets: { pooled: checkBudgets(pooled, limits), median: checkBudgets(median, limits) } };
+    const checks = ms.flatMap((m) => m.budgets);
+    const limits = budgetsFrom(checks);
+    const notEnforced = checks.find((b) => b.notEnforced)?.notEnforced;
+    return { name, runs: ms.length, pooled, median, budgets: { pooled: checkBudgets(pooled, limits, notEnforced), median: checkBudgets(median, limits, notEnforced) } };
   });
 }
 
 /** Budget failures across runs. Pooled gates the test; median-of-runs is shown beside it. */
 export function crossRunFailures(cross: CrossRunMeasure[] | undefined): string[] {
-  return (cross ?? []).flatMap((m) => m.budgets.pooled.filter((b) => !b.skipped && !b.pass).map((b) => `${m.name}: ${b.metric}.${b.stat} ${b.actual} ${breachOp(b.metric)} ${b.limit} (pooled over ${m.runs} runs)`));
+  return (cross ?? []).flatMap((m) => m.budgets.pooled.filter((b) => !b.skipped && !b.notEnforced && !b.pass).map((b) => `${m.name}: ${b.metric}.${b.stat} ${b.actual} ${breachOp(b.metric)} ${b.limit} (pooled over ${m.runs} runs)`));
 }
 
 /** Folds one finished run into the report of this invocation (`prev`), recomputing the cross-run summary. */
@@ -275,6 +293,13 @@ export const METRIC_INFO: Record<MetricKey, { unit: string; def: string }> = {
 
 export const LEGEND = 'Measured on the device: ' + (Object.keys(METRIC_INFO) as MetricKey[]).map((k) => `${k} (${METRIC_INFO[k].unit}) = ${METRIC_INFO[k].def}`).join('; ') + '. p50/p95 cover measured iterations only (warmup excluded).';
 
+/** Reference-device lines of a report: [text, isWarning]. Empty when the test names no reference device. */
+export function referenceNotes(r: PerfReport): { text: string; warn: boolean }[] {
+  const x = r.reference;
+  if (!x) return [];
+  return [{ text: x.message, warn: !x.enforced }, ...x.warnings.map((text) => ({ text, warn: true }))];
+}
+
 export const planLine = (r: PerfReport) => `${r.device} · ${r.build} · ${r.iterations.warmup} warmup + ${r.iterations.measured} measured · ${(r.durationMs / 1000).toFixed(1)}s · ${r.startedAt.slice(0, 16).replace('T', ' ')}`;
 
 /** p50/p95 per metric with the budget (verdict and limit) beside each, so a measure is one table. */
@@ -282,7 +307,7 @@ function metricsMd(out: string[], agg: Aggregate | undefined, budgets: BudgetChe
   const cell = (k: MetricKey, stat: 'p50' | 'p95') => {
     const v = fmt(agg?.[k]?.[stat]);
     const b = budgets.find((x) => x.metric === k && x.stat === stat);
-    return b ? `${v} ${b.skipped ? `skipped (${b.skipped})` : b.pass ? '✓' : '✗'} ${budgetOp(k)} ${b.limit}` : v;
+    return b ? `${v} ${b.skipped ? `skipped (${b.skipped})` : b.notEnforced ? 'not enforced' : b.pass ? '✓' : '✗'} ${budgetOp(k)} ${b.limit}` : v;
   };
   out.push(lead, '| metric | p50 | p95 |', '|---|---|---|', ...Object.keys(agg ?? {}).map((k) => `| ${k} (${METRIC_INFO[k as MetricKey]?.unit ?? ''}) | ${cell(k as MetricKey, 'p50')} | ${cell(k as MetricKey, 'p95')} |`));
 }
@@ -305,7 +330,7 @@ export function renderMarkdown(reports: PerfReport[], history: RunSnapshot[] = [
   for (const r of reports) {
     out.push(`## ${r.title} — ${r.status.toUpperCase()}`, '', planLine(r) + (r.metricSources?.length ? ` · sources: ${r.metricSources.join(', ')}` : ''), '');
     const dl = deviceLine(r.deviceMeta);
-    const warns = [...reportWarnings(r.deviceMeta), ...(r.previousRun?.warnings ?? [])];
+    const warns = [...referenceNotes(r).filter((n) => n.warn).map((n) => n.text), ...reportWarnings(r.deviceMeta), ...(r.previousRun?.warnings ?? [])];
     if (r.error) out.push(`error: \`${r.error}\``, '');
     out.push(...warns.map((w) => `> **warning:** ${w}`), ...(warns.length ? [''] : []));
     out.push(...networkMd(r.network));

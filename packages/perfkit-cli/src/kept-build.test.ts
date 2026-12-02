@@ -32,7 +32,7 @@ test('--device: value forms, alias, missing value, and the rest is untouched', (
   assert.match(takeDeviceFlag(['--device', '--runs', '2']) as string, /needs the device/);
 });
 
-test('precedence: the flag names the device, so perf.device and the config are not consulted (one group, the flag, all files)', async () => {
+test('precedence: the flag names the device, so the config device is not consulted (one group, the flag, all files)', async () => {
   // cli.ts hands runByDevice a single group {device: <flag>, files: every selected file}; verify that contract through runByDevice itself
   const { runByDevice } = await import('./device-switch.ts');
   const cfg = "export default { targets: [{ name: 'ios', use: mobile({ platform: 'ios', device: 'Config Phone', app: { bundleId: 'com.x' } }) }] };\n";

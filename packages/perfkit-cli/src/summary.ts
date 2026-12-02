@@ -1,5 +1,5 @@
 import { compareWarnings, deviceLine, reportWarnings } from './device-meta.ts';
-import { fmt, networkWarnings, type PerfReport } from './report.ts';
+import { fmt, networkWarnings, referenceNotes, type PerfReport } from './report.ts';
 import { budgetOp, type MetricKey } from './metrics.ts';
 
 export type SummaryOptions = { color?: boolean };
@@ -33,6 +33,7 @@ export function renderCliSummary(r: PerfReport, opts: SummaryOptions = {}): stri
   );
   const dl = deviceLine(r.deviceMeta);
   if (dl) lines.push(`  ${dim(`conditions: ${dl}`)}`);
+  for (const n of referenceNotes(r)) lines.push(n.warn ? `  ${yellow(`⚠ ${n.text}`)}` : `  ${dim(n.text)}`);
   for (const w of [...reportWarnings(r.deviceMeta), ...(r.previousRun?.warnings ?? [])]) lines.push(`  ${yellow(`⚠ ${w}`)}`);
   for (const w of networkWarnings(r.network)) lines.push(`  ${yellow(`⚠ ${w}`)}`);
   if (r.error) lines.push('', `  ${red('error:')} ${r.error}`);
@@ -60,6 +61,7 @@ export function renderCliSummary(r: PerfReport, opts: SummaryOptions = {}): stri
           const med = cm.budgets.median[i];
           const label = `${b.metric}.${b.stat} ${budgetOp(b.metric)} ${b.limit}`;
           if (b.skipped) lines.push(`    ${yellow('–')} ${label}  ${dim(`skipped: ${b.skipped}`)}`);
+          else if (b.notEnforced) lines.push(`    ${yellow('–')} ${label}  ${dim(`pooled ${fmt(b.actual)}  not enforced`)}`);
           else lines.push(`    ${b.pass ? green('✓') : red('✗')} ${label}  pooled ${b.pass ? green(fmt(b.actual)) : red(fmt(b.actual))}${med && !med.skipped ? dim(`  median-of-runs ${fmt(med.actual)} ${med.pass ? '✓' : '✗'}`) : ''}`);
         }
       }
@@ -79,6 +81,10 @@ export function renderCliSummary(r: PerfReport, opts: SummaryOptions = {}): stri
       m.budgets.forEach((b, i) => {
         if (b.skipped) {
           lines.push(`    ${yellow('–')} ${pad(labels[i], wl)}  ${dim(padL(fmt(b.actual), wa))}  ${dim(`skipped: ${b.skipped}`)}`);
+          return;
+        }
+        if (b.notEnforced) {
+          lines.push(`    ${yellow('–')} ${pad(labels[i], wl)}  ${dim(padL(fmt(b.actual), wa))}  ${dim('not enforced')}`);
           return;
         }
         const mark = b.pass ? green('✓') : red('✗');
