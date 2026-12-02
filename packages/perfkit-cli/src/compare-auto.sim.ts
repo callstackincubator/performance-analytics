@@ -39,21 +39,38 @@ export function runAuto(base: SideSamples, head: SideSamples, cfg: AutoConfig): 
 }
 
 
-export type NullRates = { seeds: number; auto: number; autoMeanPairs: number; fixed: Record<number, number> };
+/** Per-metric verdict tallies over every seed and judged metric. */
+export type Mix = Record<'regression' | 'improvement' | 'same' | 'inconclusive', number>;
+export type NullRates = { seeds: number; auto: number; autoMeanPairs: number; fixed: Record<number, number>; mix: { auto: Mix; fixed: Record<number, Mix> } };
 
 /** Both sides drawn from the same distributions, so every regression is a false alarm. Counts the seeds on which any metric was flagged. */
 export function nullSimulation(seeds: number, first: number, specs: Specs, fixedPairs: number[], cfg: AutoConfig): NullRates {
-  const out: NullRates = { seeds, auto: 0, autoMeanPairs: 0, fixed: Object.fromEntries(fixedPairs.map((n) => [n, 0])) };
+  const zero = (): Mix => ({ regression: 0, improvement: 0, same: 0, inconclusive: 0 });
+  const out: NullRates = { seeds, auto: 0, autoMeanPairs: 0, fixed: Object.fromEntries(fixedPairs.map((n) => [n, 0])), mix: { auto: zero(), fixed: Object.fromEntries(fixedPairs.map((n) => [n, zero()])) } };
+  const tally = (mix: Mix, m: MeasureVerdict[]) => {
+    for (const x of m.flatMap((y) => y.metrics)) if (x.verdict in mix) mix[x.verdict as keyof Mix]++;
+  };
   const flagged = (m: MeasureVerdict[]) => (summarize(m).verdict === 'regression' ? 1 : 0);
   for (let s = first; s < first + seeds; s++) {
     const base = sideOf(s * 2, cfg.max, specs);
     const head = sideOf(s * 2 + 1, cfg.max, specs);
     const auto = runAuto(base, head, cfg);
     out.auto += flagged(auto.step.measures!);
+    tally(out.mix.auto, auto.step.measures!);
     out.autoMeanPairs += auto.pairs / seeds;
-    for (const n of fixedPairs) out.fixed[n] += flagged(compareSides(take(base, n), take(head, n)).measures);
+    for (const n of fixedPairs) {
+      const m = compareSides(take(base, n), take(head, n)).measures;
+      out.fixed[n] += flagged(m);
+      tally(out.mix.fixed[n], m);
+    }
   }
   return out;
 }
 
-export const NULL_SPECS: Specs = { fullDisplay: { center: 600, launchSd: 18, iterSd: 36 }, hitch: { center: 50, launchSd: 10, iterSd: 20 } };
+/** A noisy fullDisplay, a quieter cpu, a very noisy jank, and a hitch (informational: never judged). */
+export const NULL_SPECS: Specs = {
+  fullDisplay: { center: 600, launchSd: 18, iterSd: 36 },
+  cpu: { center: 20, launchSd: 0.6, iterSd: 1.2 },
+  jank: { center: 5, launchSd: 1.5, iterSd: 3 },
+  hitch: { center: 50, launchSd: 10, iterSd: 20 },
+};

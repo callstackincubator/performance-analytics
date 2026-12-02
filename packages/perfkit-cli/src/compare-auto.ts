@@ -9,7 +9,8 @@
  * - Peeking guard: checks before `max` use a 99.5% interval; the check at `max` (or the final look when everything is decided earlier) uses
  *   95%, and what is still undecided gets the ordinary fixed-mode verdict (`unclear`, or a `same` that was not proven).
  */
-import { compareSides, provenSame, type MeasureVerdict, type MetricVerdict, type SideSamples } from './compare.ts';
+import { compareSides, type MeasureVerdict, type MetricVerdict, type SideSamples } from './compare.ts';
+import { isInformational } from './compare-settings.ts';
 import type { MetricKey } from './metrics.ts';
 
 export const INTERIM_CONFIDENCE = 0.995;
@@ -38,26 +39,26 @@ export type AutoStep = {
 export const newAutoState = (): AutoState => ({ locked: new Map() });
 const keyOf = (title: string, measure: string, metric: MetricKey) => `${title}\u0001${measure}\u0001${metric}`;
 
-/** `regression` or `improvement`, or a `same` whose interval is inside ±threshold. */
-export const isDecided = (v: MetricVerdict, threshold: number): boolean => v.verdict === 'regression' || v.verdict === 'improvement' || (v.verdict === 'same' && provenSame(v.metric, v.p50, threshold));
+/** `regression`, `improvement`, or `same` (which is always proven). Informational metrics are never decided. */
+export const isDecided = (v: MetricVerdict): boolean => v.verdict === 'regression' || v.verdict === 'improvement' || v.verdict === 'same';
 
 /**
  * The look after `pairs` pairs (call it for pairs >= min). Before `max` it only counts: how many of the awaited metrics are decided (locking
  * the ones that just became so) and whether to stop. When it stops (all decided, or `max`) it also returns the final verdicts at 95%.
  */
 export function autoStep(base: SideSamples, head: SideSamples, pairs: number, cfg: AutoConfig, state: AutoState): AutoStep {
-  const waited = (k: MetricKey) => !cfg.waitFor || cfg.waitFor.includes(k);
+  const waited = (k: MetricKey) => !isInformational(k) && (!cfg.waitFor || cfg.waitFor.includes(k));
   const lock = (key: string, v: MetricVerdict, confidence: number) => {
     const locked = { ...v, decidedAt: pairs, confidence };
     state.locked.set(key, locked);
     return locked;
   };
   if (pairs < cfg.max) {
-    const fresh = compareSides(base, head, { threshold: cfg.threshold, alpha: 1 - INTERIM_CONFIDENCE, tail: false, skip: (t, m, k) => state.locked.has(keyOf(t, m, k)) });
+    const fresh = compareSides(base, head, { threshold: cfg.threshold, alpha: 1 - INTERIM_CONFIDENCE, tail: false, skip: (t, m, k) => isInformational(k) || state.locked.has(keyOf(t, m, k)) });
     let open = 0;
     for (const m of fresh.measures)
       for (const v of m.metrics) {
-        if (isDecided(v, cfg.threshold)) lock(keyOf(m.title, m.measure, v.metric), v, INTERIM_CONFIDENCE);
+        if (isDecided(v)) lock(keyOf(m.title, m.measure, v.metric), v, INTERIM_CONFIDENCE);
         else if (waited(v.metric)) open++;
       }
     const decided = [...state.locked.values()].filter((v) => waited(v.metric)).length;
@@ -70,7 +71,7 @@ export function autoStep(base: SideSamples, head: SideSamples, pairs: number, cf
       const key = keyOf(m.title, m.measure, v.metric);
       const locked = state.locked.get(key);
       if (locked) return { ...locked, latest: { samples: v.samples, p50: v.p50, p95: v.p95 } };
-      if (isDecided(v, cfg.threshold)) return lock(key, v, FINAL_CONFIDENCE);
+      if (isDecided(v)) return lock(key, v, FINAL_CONFIDENCE);
       return { ...v, decidedAt: null, confidence: FINAL_CONFIDENCE };
     }),
   }));

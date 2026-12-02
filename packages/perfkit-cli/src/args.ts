@@ -316,7 +316,7 @@ export type CompareArgs = {
 
 export const COMPARE_USAGE = `usage: perfkit-cli compare [ios|android] [test filters...] [--base <ref>] [--alternations <n|auto>] [--threshold <pct>] [--device <device>] [--json] [--rebuild] [--cleanup]
   Builds the base commit (a git worktree) and the working tree (head) with the HEAD's contracts, installs them alternately on one device
-  (base, head, base, head, ...) and prints one line per metric: REGRESSION / improved / same / unclear, with p50 and p95 deltas and a 95% interval.
+  (base, head, base, head, ...) and prints one line per metric: REGRESSION / improved / same (proven) / unclear, with p50 and p95 deltas and a 95% interval; hitch is shown as info and never judged.
   Exit code 0 = no regression, 1 = at least one metric regressed, 2 = could not compare (usage, build, device or run failure).
   ios|android           the platform to measure (default: the only platform of e2e.config.ts)
   test filters...       only these contracts (file name or title substring, as perfkit-cli build)

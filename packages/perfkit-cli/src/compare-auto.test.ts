@@ -8,7 +8,7 @@ import type { MetricKey } from './metrics.ts';
 
 const metricOf = (measures: MeasureVerdict[] | undefined, k: MetricKey): MetricVerdict => measures!.flatMap((m) => m.metrics).find((v) => v.metric === k)!;
 const CFG: AutoConfig = { min: 3, max: 10, threshold: 5 };
-/** A screen that is tight on fullDisplay and cpu, noisy on hitch. */
+/** A screen that is tight on fullDisplay and cpu, noisy on jank. */
 const tight = (fullDisplay: number): Specs => ({ fullDisplay: { center: fullDisplay, launchSd: 4, iterSd: 8 }, cpu: { center: 20, launchSd: 0.1, iterSd: 0.2 } });
 
 test('a clear change and a clear non-change are both decided at min: stop after 3 pairs', () => {
@@ -26,12 +26,12 @@ test('a clear change and a clear non-change are both decided at min: stop after 
 });
 
 test('a noisy metric runs to max and ends unclear, undecided', () => {
-  const noisy: Specs = { ...tight(600), hitch: { center: 100, launchSd: 40, iterSd: 30 } };
-  const head: Specs = { ...tight(600), hitch: { center: 112, launchSd: 40, iterSd: 30 } };
+  const noisy: Specs = { ...tight(600), jank: { center: 10, launchSd: 4, iterSd: 3 } };
+  const head: Specs = { ...tight(600), jank: { center: 11.5, launchSd: 4, iterSd: 3 } };
   const { step, pairs, history } = runAuto(sideOf(3, 10, noisy), sideOf(4, 10, head), CFG);
   assert.equal(pairs, 10);
   assert.equal(step.stop, 'max reached');
-  const hitch = metricOf(step.measures, 'hitch');
+  const hitch = metricOf(step.measures, 'jank');
   assert.equal(hitch.verdict, 'inconclusive');
   assert.equal(hitch.decidedAt, null);
   assert.equal(hitch.confidence, 0.95, 'the check at max is at 95%');
@@ -41,27 +41,27 @@ test('a noisy metric runs to max and ends unclear, undecided', () => {
 });
 
 test('waitFor: a noisy metric outside the list does not hold the run, but is still reported', () => {
-  const noisy: Specs = { ...tight(600), hitch: { center: 100, launchSd: 40, iterSd: 30 } };
-  const head: Specs = { ...tight(600), hitch: { center: 112, launchSd: 40, iterSd: 30 } };
+  const noisy: Specs = { ...tight(600), jank: { center: 10, launchSd: 4, iterSd: 3 } };
+  const head: Specs = { ...tight(600), jank: { center: 11.5, launchSd: 4, iterSd: 3 } };
   const { step, pairs } = runAuto(sideOf(3, 10, noisy), sideOf(4, 10, head), { ...CFG, waitFor: ['fullDisplay', 'cpu'] });
   assert.equal(pairs, 3);
   assert.equal(step.stop, 'all decided');
   assert.equal(`${step.decided}/${step.total}`, '2/2');
-  const hitch = metricOf(step.measures, 'hitch');
+  const hitch = metricOf(step.measures, 'jank');
   assert.ok(hitch, 'reported');
   assert.equal(hitch.verdict, 'inconclusive');
   assert.equal(hitch.decidedAt, null);
 });
 
 test('a decided metric is locked: later data is kept in `latest` but never changes its verdict', () => {
-  const baseSpec: Specs = { ...tight(600), hitch: { center: 100, launchSd: 40, iterSd: 30 } };
+  const baseSpec: Specs = { ...tight(600), jank: { center: 10, launchSd: 4, iterSd: 3 } };
   const base = sideOf(5, 10, baseSpec);
   // the first 3 head launches are 15% slower on fullDisplay; the rest are as fast as the base, so with every pair the picture reverses
-  const early = sideOf(6, 3, { ...baseSpec, fullDisplay: { center: 690, launchSd: 4, iterSd: 8 }, hitch: { center: 112, launchSd: 40, iterSd: 30 } });
-  const late = sideOf(7, 7, { ...baseSpec, fullDisplay: { center: 600, launchSd: 4, iterSd: 8 }, hitch: { center: 112, launchSd: 40, iterSd: 30 } });
+  const early = sideOf(6, 3, { ...baseSpec, fullDisplay: { center: 690, launchSd: 4, iterSd: 8 }, jank: { center: 11.5, launchSd: 4, iterSd: 3 } });
+  const late = sideOf(7, 7, { ...baseSpec, fullDisplay: { center: 600, launchSd: 4, iterSd: 8 }, jank: { center: 11.5, launchSd: 4, iterSd: 3 } });
   const head: SideSamples = [{ ...early[0], metrics: Object.fromEntries(Object.entries(early[0].metrics).map(([k, c]) => [k, [...c, ...late[0].metrics[k as MetricKey]!]])) }];
   const { step, pairs, history } = runAuto(base, head, CFG);
-  assert.equal(pairs, 10, 'hitch keeps it running');
+  assert.equal(pairs, 10, 'jank keeps it running');
   const fd = metricOf(step.measures, 'fullDisplay');
   assert.equal(fd.verdict, 'regression');
   assert.equal(fd.decidedAt, 3);
@@ -109,12 +109,33 @@ test('alternations setting: flag over config, auto defaults 3 to 10, config { mi
 
 /**
  * Null simulation: both sides drawn from the same distributions, so every regression is a false alarm. Full-size run (1000 seeds, 10 launches
- * of 10 iterations, a noisy fullDisplay and hitch; `nullSimulation` in compare-auto.sim.ts), seeds 1000-1999, any metric flagged REGRESSION:
- * auto 3.6% (99.5% looks), fixed 3 pairs 5.1%, fixed 4 pairs 3.7%, fixed 10 pairs 2.1%. A 30-seed run is too small to rank them, so this one only guards
+ * of 10 iterations; fullDisplay, cpu and jank noisy, hitch informational; `nullSimulation` in compare-auto.sim.ts), seeds 1000-1999, any metric
+ * flagged REGRESSION: auto 4.2%, fixed 3 pairs 7.8%, fixed 4 pairs 4.9%, fixed 10 pairs 1.9%. Verdict mix over the 3000 judged metrics: auto
+ * 1.4% regression, 1.1% improved, 32.9% same, 64.6% unclear. A 30-seed run is too small to rank them, so this one only guards
  * against a gross inflation (the peeks at 99.5% must not push auto mode far above what fixed mode flags).
  */
 test('null simulation: auto mode stays near the false-alarm rate of fixed mode at 95%', () => {
   const r = nullSimulation(30, 1, NULL_SPECS, [3, 4, 10], CFG);
   console.log(`null simulation, ${r.seeds} seeds, any metric flagged REGRESSION: auto ${r.auto} (mean ${r.autoMeanPairs.toFixed(1)} pairs), fixed 3 pairs ${r.fixed[3]}, fixed 4 pairs ${r.fixed[4]}, fixed 10 pairs ${r.fixed[10]}`);
   assert.ok(r.auto <= Math.max(r.fixed[3], r.fixed[4]) + 2, `auto ${r.auto} vs fixed(3) ${r.fixed[3]}, fixed(4) ${r.fixed[4]}`);
+});
+
+test('hitch is informational: shown, never judged, never waited for, not counted', () => {
+  const noisy: Specs = { ...tight(600), hitch: { center: 100, launchSd: 40, iterSd: 30 } };
+  const head: Specs = { ...tight(700), hitch: { center: 250, launchSd: 40, iterSd: 30 } };
+  const { step, pairs } = runAuto(sideOf(3, 10, noisy), sideOf(4, 10, head), CFG);
+  assert.equal(pairs, 3, 'a hitch that never settles does not hold the run');
+  assert.equal(`${step.decided}/${step.total}`, '2/2');
+  const hitch = metricOf(step.measures, 'hitch');
+  assert.equal(hitch.verdict, 'informational');
+  assert.ok(hitch.p50.delta! > 100, 'the numbers are still there');
+  assert.equal(hitch.decidedAt, null);
+  const { verdict, counts } = summarize(step.measures!);
+  assert.equal(verdict, 'regression', 'fullDisplay regressed');
+  assert.equal(counts.regression + counts.same + counts.inconclusive + counts.improvement + counts['n/a'], 2, 'hitch is not counted');
+  // fixed mode: a hitch that doubled alone does not fail the compare
+  const only = compareSides(sideOf(3, 4, { hitch: noisy.hitch! }), sideOf(4, 4, { hitch: { center: 250, launchSd: 5, iterSd: 5 } }));
+  assert.equal(only.measures[0].metrics[0].verdict, 'informational');
+  assert.equal(summarize(only.measures).verdict, 'ok');
+  assert.match(waitForError(['cpu', 'hitch'])!, /cannot list hitch: it is informational/);
 });

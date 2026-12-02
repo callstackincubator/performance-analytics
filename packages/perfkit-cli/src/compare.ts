@@ -14,7 +14,8 @@ import { bootstrapDelta, flatten, type Clusters } from './stats.ts';
 
 /** A metric is a regression when its p50 is more than this many percent worse (and the change is significant). */
 export const DEFAULT_THRESHOLD_PCT = 5;
-export { DEFAULT_ALTERNATIONS, MIN_ALTERNATIONS } from './compare-settings.ts';
+import { isInformational } from './compare-settings.ts';
+export { DEFAULT_ALTERNATIONS, INFORMATIONAL_METRICS, MIN_ALTERNATIONS } from './compare-settings.ts';
 /** Two-sided confidence level of the interval a verdict needs to clear zero. */
 export const CONFIDENCE = 0.95;
 
@@ -45,7 +46,10 @@ export function addLaunch(side: SideSamples, reports: readonly PerfReport[]): vo
   }
 }
 
-export type Verdict = 'regression' | 'improvement' | 'same' | 'inconclusive' | 'n/a';
+/** `same` is always proven (see `provenSame`); `informational` metrics are shown but never judged (INFORMATIONAL_METRICS). */
+export type Verdict = 'regression' | 'improvement' | 'same' | 'inconclusive' | 'informational' | 'n/a';
+/** The verdicts that are counted (and can fail the compare). */
+export type CountedVerdict = Exclude<Verdict, 'informational'>;
 
 /** p50 or p95 of one metric on both sides: `base`/`head` values, their delta, and the bootstrap interval of the relative change (percent, absolute when base is 0). */
 export type StatRow = {
@@ -114,14 +118,21 @@ function statRow(metric: MetricKey, base: Clusters, head: Clusters, p: number, s
   };
 }
 
-/** The p50 rule: past the percent threshold and the unit floor, in a direction, with an interval that excludes zero in that direction. */
+/**
+ * The p50 rule. A change past the percent threshold and the unit floor, in a direction, with an interval that excludes zero in that direction,
+ * is a regression / improvement. `same` means proven: the whole interval is inside ±threshold (or ±the unit floor for a change under it). A small
+ * point change with a wide interval is `inconclusive`, like a big one whose interval includes zero.
+ */
 export function classify(metric: MetricKey, row: StatRow, threshold: number): Verdict {
   if (row.delta === null || row.change === null) return 'n/a';
   const bigPct = pct(row) === null ? true : Math.abs(pct(row)!) > threshold;
-  if (!bigPct || Math.abs(row.delta) < MIN_ABS_DELTA[metric] || row.change === 'same') return 'same';
-  const worse = row.change === 'worse';
-  const clear = row.ci !== null && (worse ? row.ci.lo > 0 : row.ci.hi < 0);
-  return clear ? (worse ? 'regression' : 'improvement') : 'inconclusive';
+  const moved = bigPct && Math.abs(row.delta) >= MIN_ABS_DELTA[metric] && row.change !== 'same';
+  if (moved) {
+    const worse = row.change === 'worse';
+    if (row.ci !== null && (worse ? row.ci.lo > 0 : row.ci.hi < 0)) return worse ? 'regression' : 'improvement';
+    return 'inconclusive';
+  }
+  return provenSame(metric, row, threshold) ? 'same' : 'inconclusive';
 }
 
 /**
@@ -164,7 +175,7 @@ export function compareSides(base: SideSamples, head: SideSamples, opts: Compare
       }
       const p50 = statRow(k, bc, hc, 50, seed, alpha);
       const tail = HIGHER_IS_BETTER.includes(k) ? 5 : 95;
-      metrics.push({ metric: k, unit: METRIC_INFO[k].unit, samples: { base: flatten(bc).length, head: flatten(hc).length }, p50, p95: withTail ? statRow(k, bc, hc, tail, seed + 1, alpha) : p50, verdict: classify(k, p50, threshold) });
+      metrics.push({ metric: k, unit: METRIC_INFO[k].unit, samples: { base: flatten(bc).length, head: flatten(hc).length }, p50, p95: withTail ? statRow(k, bc, hc, tail, seed + 1, alpha) : p50, verdict: isInformational(k) ? 'informational' : classify(k, p50, threshold) });
     }
     measures.push({ title: h.title, measure: h.measure, metrics });
   }
@@ -176,7 +187,7 @@ export type CompareSummary = {
   schema: 1;
   /** `regression` when any metric regressed (exit code 1); else `ok`. `inconclusive` metrics are listed, they do not fail the compare. */
   verdict: 'regression' | 'ok';
-  counts: Record<Verdict, number>;
+  counts: Record<CountedVerdict, number>;
   threshold: { pct: number; stat: 'p50'; confidence: number; minAbsDelta: typeof MIN_ABS_DELTA };
   base: { ref: string; sha: string };
   head: { ref: string; sha: string; dirty: boolean };
@@ -201,7 +212,7 @@ export type CompareSummary = {
 
 export function summarize(measures: MeasureVerdict[]): { verdict: CompareSummary['verdict']; counts: CompareSummary['counts'] } {
   const counts: CompareSummary['counts'] = { regression: 0, improvement: 0, same: 0, inconclusive: 0, 'n/a': 0 };
-  for (const m of measures) for (const x of m.metrics) counts[x.verdict]++;
+  for (const m of measures) for (const x of m.metrics) if (x.verdict !== 'informational') counts[x.verdict]++;
   return { verdict: counts.regression ? 'regression' : 'ok', counts };
 }
 

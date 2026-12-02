@@ -19,11 +19,19 @@ test('classify: the same size change with an interval that includes zero is uncl
   assert.equal(classify('fullDisplay', row({ ci: { lo: -3, hi: 20 }, significant: false }), 5), 'inconclusive');
 });
 
-test('classify: under the percent threshold, or under the unit floor, is same', () => {
-  assert.equal(classify('fullDisplay', row({ pct: 3, delta: 3 }), 5), 'same');
-  assert.equal(classify('fullDisplay', row({ base: 4, head: 6, delta: 2, pct: 50 }), 5), 'same'); // 2 ms < 10 ms floor
-  assert.equal(classify('cpu', row({ base: 2, head: 2.8, delta: 0.8, pct: 40 }), 5), 'same'); // 0.8 pp < 1 pp floor
+test('classify: same is proven: the whole interval inside ±threshold, or inside the unit floor for a change under it', () => {
+  assert.equal(classify('fullDisplay', row({ pct: 3, delta: 3, ci: { lo: -2, hi: 4 } }), 5), 'same');
+  assert.equal(classify('fullDisplay', row({ base: 4, head: 6, delta: 2, pct: 50, ci: { lo: -50, hi: 75 } }), 5), 'same'); // 2 ms < 10 ms floor, interval ±3 ms
+  assert.equal(classify('cpu', row({ base: 2, head: 2.8, delta: 0.8, pct: 40, ci: { lo: -10, hi: 40 } }), 5), 'same'); // 0.8 pp < 1 pp floor, interval -0.2…+0.8 pp
   assert.ok(MIN_ABS_DELTA.cpu === 1);
+});
+
+test('classify: a small point change with a wide interval is unclear, not same', () => {
+  // a real iPhone run: jank p50 -2.7%, 95% interval -12…+20.4%
+  assert.equal(classify('jank', row({ base: 10, head: 9.73, delta: -0.27, pct: -2.7, change: 'better', ci: { lo: -12, hi: 20.4 }, significant: false }), 5), 'inconclusive');
+  assert.equal(classify('fullDisplay', row({ pct: 3, delta: 3, ci: { lo: -20, hi: 20 } }), 5), 'inconclusive');
+  assert.equal(classify('fullDisplay', row({ pct: 3, delta: 3, ci: null }), 5), 'inconclusive', 'no interval, no proof');
+  assert.equal(classify('fullDisplay', row({ base: 1000, head: 1030, pct: 3, delta: 30, ci: { lo: 1, hi: 8 } }), 5), 'inconclusive', 'significant but not proven small');
 });
 
 test('classify: a significant improvement is reported but is not a regression', () => {

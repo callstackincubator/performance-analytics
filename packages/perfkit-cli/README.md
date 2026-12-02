@@ -529,22 +529,24 @@ Exit code **0** = no regression, **1** = at least one metric regressed, **2** = 
 **Statistics.** Per metric, p50 and p95 of each side pool all measured iterations of all its launches (like `crossRun.pooled` in a report); the delta is the same number the HTML report shows against an earlier run. Iterations of one launch share warm state, so a plain test over all iterations would overstate the evidence. Significance is a **hierarchical bootstrap**: 2000 resamples that draw launches with replacement, then iterations inside each drawn launch, giving a 95% interval of the relative change of the percentile (seeded, so the same samples always give the same verdict). A metric is:
 
 - **REGRESSION** when its p50 is worse by more than `--threshold` percent, by at least a unit floor (`initialDisplay`/`fullDisplay` 10 ms, `cpu` 1 pp, `memory` 1 MB, `jank` 0.5 pp, `hitch` 1 ms/s), and the whole interval is on the worse side of zero;
-- **unclear** when it passes the size tests but the interval includes zero (noisy: re-run with more `--alternations`, or use `--alternations auto`); this does not fail the compare;
-- **improved** when the same holds in the better direction, **same** otherwise.
+- **improved** when the same holds in the better direction;
+- **same** only when it is **proven**: the whole interval is inside ±`--threshold` percent (for a change under the metric's unit floor, inside ±the floor). A small point change with a wide interval is not `same`;
+- **unclear** otherwise: a big change whose interval includes zero, or a small one whose interval is too wide to call it the same (noisy: re-run with more `--alternations`, or use `--alternations auto`); this does not fail the compare;
+- **info** for `hitch`: measured and shown (numbers, Δ, range) but never judged, never counted as a regression and never part of the adaptive stop check (it is too unstable on a device to gate on). The set is `INFORMATIONAL_METRICS` in `src/compare-settings.ts`; the footer says so, and `compare.json` has `verdict: "informational"` for it.
 
-The verdict is decided on p50; p95 is shown beside it. In fixed mode **same** only says the measured change was under the threshold (a small change with a wide interval reads `same`); adaptive mode asks for more, below. Warnings (a different device, battery saver, thermal status or CPU caps between launches, a measure only one build ran) come from the same checks as the report's warnings.
+The verdict is decided on p50; p95 is shown beside it. Warnings (a different device, battery saver, thermal status or CPU caps between launches, a measure only one build ran) come from the same checks as the report's warnings.
 
 ### Adaptive mode (`--alternations auto`)
 
 A fixed count is predictable for CI but wastes launches on a clear result and still ends `unclear` on a real change that needed more. `--alternations auto` (or `compare: { alternations: 'auto' }`, or `{ min, max }`; defaults **3 and 10**) runs `min` pairs, then looks after each further pair and stops when every metric it waits for is **decided**, or at `max`.
 
 - A metric is **decided** when it is a `REGRESSION` or `improved` (the interval is on one side of 0, as in fixed mode), or **proven same**: the whole interval is inside ±`--threshold` percent (for a change under the metric's unit floor, inside ±the floor). Anything else is still open.
-- **Peeking guard.** Looks before `max` use a 99.5% interval; the look at `max` uses 95%. What is still open at `max` gets the ordinary fixed-mode verdict at 95%: `unclear`, or a `same` that was not proven. The 3-pair minimum always runs (with 2 launches the bootstrap can only draw 3 combinations per side).
+- **Peeking guard.** Looks before `max` use a 99.5% interval; the look at `max` uses 95%. What is still open at `max` gets the ordinary fixed-mode verdict at 95% (`unclear`, or a `same` that is proven at 95%). The 3-pair minimum always runs (with 2 launches the bootstrap can only draw 3 combinations per side).
 - **Decided metrics lock.** The pair that decides a metric fixes its verdict; the table shows `(decided at N)`. Later pairs still run for the open metrics, and their data for a locked metric is saved in `compare.json` (`latest`) but never changes its verdict, so a verdict cannot flip and each metric is its own early-stopping test.
-- **`compare.waitFor`** (`['fullDisplay', 'cpu']`, default all) lists the metrics the stop check waits for, so a noisy metric such as `hitch` does not force every run to `max`. The others are still reported (and lock if they get decided).
+- **`compare.waitFor`** (`['fullDisplay', 'cpu']`, default every judged metric) lists the metrics the stop check waits for, so a noisy metric such as `jank` does not force every run to `max`. `hitch` is informational and cannot be listed. The others are still reported (and lock if they get decided).
 - Progress lines show `decided 3/4` after each pair; the footer and `compare.json` (`alternations` = pairs run, `adaptive.stop`) record `all decided` or `max reached`. Ranges in the table are 99.5% when decided early, 95% otherwise (`ci` confidence is per metric in the JSON).
 
-Fixed mode (a plain number) keeps today's `same` rule; proven same applies in adaptive mode only.
+Fixed mode (a plain number) uses the same rules, at 95%, without early stopping.
 
 ```
 [ 5/…] base #3 ✓ 34s  10 iterations measured

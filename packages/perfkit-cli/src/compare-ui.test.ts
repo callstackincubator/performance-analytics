@@ -96,6 +96,19 @@ test('auto mode: launch lines count up to an unknown total, the table says when 
   assert.doesNotMatch(renderTable(measures, plain).join('\n'), /decided/);
 });
 
+test('hitch is shown as info and the footer says it never counts', () => {
+  const m: MeasureVerdict[] = [{ title: 'posts', measure: 'open', metrics: [
+    metric('jank', '%', 'inconclusive', row(10, 9.7, -12, 20.4), row(12, 11, -12, 20)),
+    metric('hitch', 'ms/s', 'informational', row(50, 120, 10, 300), row(60, 150, 20, 300)),
+  ] }];
+  const t = renderTable(m, plain);
+  assert.match(t.find((l) => l.includes('hitch'))!, /^info\s+hitch\s+50 ms\/s\s+120 ms\/s\s+\+140%\s+\+10…\+300%/);
+  assert.match(t.find((l) => l.includes('jank'))!, /^unclear\s+jank/);
+  const r = renderResult({ ...summary, measures: m, verdict: 'ok', counts: { regression: 0, improvement: 0, same: 0, inconclusive: 1, 'n/a': 0 } }, undefined, '/x', plain);
+  assert.ok(r.includes('hitch is informational (unstable); it never counts as a regression'));
+  assert.ok(!renderResult(summary, undefined, '/x', plain).join('\n').includes('informational'));
+});
+
 test('colour: on only for TTY without NO_COLOR and not with --json', () => {
   assert.equal(colorFor({ isTTY: true }, false, {}), true);
   assert.equal(colorFor({ isTTY: false }, false, {}), false);

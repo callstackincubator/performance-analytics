@@ -36,7 +36,10 @@ export function alternationsError(v: unknown): string | undefined {
 
 /** An error message when `v` is not a valid `compare.waitFor` (a list of metric keys), else undefined. */
 export function waitForError(v: unknown): string | undefined {
-  if (!Array.isArray(v) || !v.length || !v.every((k) => (METRIC_KEYS as readonly unknown[]).includes(k))) return `compare.waitFor must be a non-empty list of metric keys (${METRIC_KEYS.join(', ')})`;
+  const judged = METRIC_KEYS.filter((k) => !isInformational(k));
+  if (!Array.isArray(v) || !v.length || !v.every((k) => (METRIC_KEYS as readonly unknown[]).includes(k))) return `compare.waitFor must be a non-empty list of metric keys (${judged.join(', ')})`;
+  const info = v.filter((k) => isInformational(k));
+  if (info.length) return `compare.waitFor cannot list ${info.join(', ')}: ${info.length === 1 ? 'it is' : 'they are'} informational (unstable) and never part of the stop check`;
   return undefined;
 }
 
@@ -50,5 +53,12 @@ export function resolveAlternations(flag: number | 'auto' | undefined, config: A
 
 /** Most launches per side. */
 export const maxLaunches = (a: Alternations): number => (a.mode === 'fixed' ? a.n : a.max);
+
+/**
+ * Metrics that are measured, shown and saved but never judged: too unstable on a device to gate on. Their verdict is `informational`; they
+ * never count as a regression, never take part in the auto-mode stop check, and `compare.waitFor` may not list them.
+ */
+export const INFORMATIONAL_METRICS: readonly MetricKey[] = ['hitch'];
+export const isInformational = (k: MetricKey): boolean => INFORMATIONAL_METRICS.includes(k);
 
 export type WaitFor = readonly MetricKey[] | undefined;

@@ -70,8 +70,8 @@ export function launchLine(i: number, total: number | null, side: 'base' | 'head
 }
 
 const signed = (n: number, d = 1) => `${n > 0 ? '+' : ''}${Math.round(n * 10 ** d) / 10 ** d}`;
-const LABEL: Record<Verdict, string> = { regression: 'REGRESSION', improvement: 'improved', same: 'same', inconclusive: 'unclear', 'n/a': 'n/a' };
-const VERDICT_STYLE: Record<Verdict, Style[]> = { regression: ['bold', 'red'], improvement: ['green'], inconclusive: ['yellow'], same: ['dim'], 'n/a': ['dim'] };
+const LABEL: Record<Verdict, string> = { regression: 'REGRESSION', improvement: 'improved', same: 'same', inconclusive: 'unclear', informational: 'info', 'n/a': 'n/a' };
+const VERDICT_STYLE: Record<Verdict, Style[]> = { regression: ['bold', 'red'], improvement: ['green'], inconclusive: ['yellow'], same: ['dim'], informational: ['dim'], 'n/a': ['dim'] };
 
 const value = (v: number | null, unit: string) => (v === null ? 'n/a' : `${v}${unit ? ` ${unit}` : ''}`);
 const change = (s: StatRow, unit: string) => (s.delta === null ? 'n/a' : s.pct === null ? `${signed(s.delta, 2)}${unit ? ` ${unit}` : ''}` : `${signed(s.pct)}%`);
@@ -114,14 +114,16 @@ export function renderTable(measures: MeasureVerdict[], paint: Paint, width = MA
 }
 
 /** Totals, what the exit code means, and where compare.json is. */
-export function renderFooter(s: Pick<CompareSummary, 'counts' | 'verdict'> & Partial<Pick<CompareSummary, 'adaptive' | 'alternations'>>, samples: { base: number; head: number } | undefined, summaryPath: string, paint: Paint): string[] {
+export function renderFooter(s: Pick<CompareSummary, 'counts' | 'verdict'> & Partial<Pick<CompareSummary, 'adaptive' | 'alternations' | 'measures'>>, samples: { base: number; head: number } | undefined, summaryPath: string, paint: Paint): string[] {
   const c = s.counts;
   const part = (n: number, label: string, style: Style) => paint(n ? style : 'dim', `${n} ${label}`);
   const totals = [part(c.regression, c.regression === 1 ? 'regression' : 'regressions', 'red'), part(c.inconclusive, 'unclear', 'yellow'), part(c.improvement, 'improved', 'green'), part(c.same, 'same', 'dim')].join(paint('dim', ' · '));
   const exit = c.regression ? paint(['bold', 'red'], `${c.regression === 1 ? '1 regression' : `${c.regression} regressions`} → exit 1`) : paint(['bold', 'green'], 'no regression → exit 0');
   const a = s.adaptive;
   const auto = a ? [paint('dim', `${s.alternations} ${s.alternations === 1 ? 'pair' : 'pairs'} run (min ${a.min}, max ${a.max}) · stopped: ${a.stop} · ranges are ${Math.round(a.interimConfidence * 1000) / 10}% when decided early, 95% at max`)] : [];
-  return [totals + (samples ? paint('dim', `  (${samples.base}/${samples.head} measured iterations)`) : ''), ...auto, exit, `${paint('dim', 'summary:')} ${summaryPath}`];
+  const info = [...new Set((s.measures ?? []).flatMap((m) => m.metrics).filter((x) => x.verdict === 'informational').map((x) => x.metric))];
+  const note = info.length ? [paint('dim', `${info.join(', ')} ${info.length === 1 ? 'is' : 'are'} informational (unstable); ${info.length === 1 ? 'it' : 'they'} never ${info.length === 1 ? 'counts' : 'count'} as a regression`)] : [];
+  return [totals + (samples ? paint('dim', `  (${samples.base}/${samples.head} measured iterations)`) : ''), ...auto, ...note, exit, `${paint('dim', 'summary:')} ${summaryPath}`];
 }
 
 /** Everything printed on stdout after the launches. */
