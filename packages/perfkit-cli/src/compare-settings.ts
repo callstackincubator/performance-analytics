@@ -4,8 +4,8 @@
  */
 import { METRIC_KEYS, type MetricKey } from './metrics.ts';
 
-/** App launches per side in fixed mode. ABAB with 4 gives 8 launches: base, head, base, head, ... */
-export const DEFAULT_ALTERNATIONS = 4;
+/** Default when neither `--alternations` nor `compare.alternations` is set: adaptive, 3 to 10 pairs (a count gives fixed mode). */
+export const DEFAULT_ALTERNATIONS: AlternationsInput = 'auto';
 /**
  * Fewest launches per side. With 2 launches the bootstrap can only draw 3 distinct combinations per side, so its interval says nothing;
  * this holds for fixed mode too.
@@ -45,7 +45,7 @@ export function waitForError(v: unknown): string | undefined {
 
 /** The flag wins over the config. `auto` on the command line uses the config's `{ min, max }` when it has them. */
 export function resolveAlternations(flag: number | 'auto' | undefined, config: AlternationsInput | undefined): Alternations {
-  const pick = flag ?? config ?? DEFAULT_ALTERNATIONS;
+  const pick: AlternationsInput = flag ?? config ?? DEFAULT_ALTERNATIONS;
   if (typeof pick === 'number') return { mode: 'fixed', n: pick };
   const o = flag === 'auto' ? (typeof config === 'object' ? config : {}) : typeof pick === 'object' ? pick : {};
   return { mode: 'auto', min: o.min ?? DEFAULT_AUTO_MIN, max: o.max ?? DEFAULT_AUTO_MAX };

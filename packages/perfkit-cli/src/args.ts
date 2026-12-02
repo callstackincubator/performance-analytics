@@ -321,7 +321,7 @@ export const COMPARE_USAGE = `usage: perfkit-cli compare [ios|android] [test fil
   ios|android           the platform to measure (default: the only platform of e2e.config.ts)
   test filters...       only these contracts (file name or title substring, as perfkit-cli build)
   --base <ref>          the commit to compare against: any branch, tag or commit (default: where HEAD left main; perf.config.ts compare.base)
-  --alternations <n>    app launches per side, interleaved (default 4, min 3; more = narrower intervals, longer run; compare.alternations)
+  --alternations <n|auto>  app launches per side, interleaved (default auto: 3 to 10 pairs, stops once every verdict is decided; a count n >= 3 runs exactly n; compare.alternations)
   --alternations auto   run 3 to 10 pairs and stop as soon as every metric is decided (a regression, an improvement, or proven same); compare.alternations { min, max }, compare.waitFor
   --threshold <pct>     a metric regresses when its p50 is more than this % worse and the change is significant (default 5; compare.threshold)
   --device <device>     the simulator, emulator or phone (name, UDID, adb serial or AVD name; default: the e2e target's device)

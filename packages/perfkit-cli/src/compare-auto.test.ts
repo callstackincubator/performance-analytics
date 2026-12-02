@@ -86,8 +86,9 @@ test('provenSame: the interval inside ±threshold, or inside the unit floor for 
   assert.equal(provenSame('cpu', row({ base: 0, head: 0.2, delta: 0.2, pct: null, ci: { lo: -0.5, hi: 2 }, ciUnit: 'abs' }), 5), false);
 });
 
-test('alternations setting: flag over config, auto defaults 3 to 10, config { min, max } used by --alternations auto', () => {
-  assert.deepEqual(resolveAlternations(undefined, undefined), { mode: 'fixed', n: 4 });
+test('alternations setting: auto by default, flag over config, auto defaults 3 to 10, config { min, max } used by --alternations auto', () => {
+  assert.deepEqual(resolveAlternations(undefined, undefined), { mode: 'auto', min: 3, max: 10 });
+  assert.deepEqual(resolveAlternations(undefined, 4), { mode: 'fixed', n: 4 });
   assert.deepEqual(resolveAlternations(6, 'auto'), { mode: 'fixed', n: 6 });
   assert.deepEqual(resolveAlternations('auto', undefined), { mode: 'auto', min: 3, max: 10 });
   assert.deepEqual(resolveAlternations('auto', 5), { mode: 'auto', min: 3, max: 10 });

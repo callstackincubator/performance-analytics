@@ -47,8 +47,8 @@ export type PerfConfig = {
     /** The commit to compare against: a branch, tag or commit. Default: where HEAD left main. */
     base?: string;
     /**
-     * App launches per side, interleaved: a count (default 4, min 3), or `'auto'` / `{ min, max }` to stop as soon as the verdicts are
-     * decided (default 3 to 10 pairs).
+     * App launches per side, interleaved: `'auto'` (default) or `{ min, max }` stops as soon as the verdicts are decided (3 to 10 pairs
+     * unless set); a count (min 3) runs exactly that many.
      */
     alternations?: number | 'auto' | { min?: number; max?: number };
     /** Auto mode: the metrics the stop check waits for (default all); the others are still reported. */
