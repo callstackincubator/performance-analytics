@@ -31,6 +31,9 @@ perf.budget('jank', {
   android: { p50: 70, p95: 80 },
 }); // % of frames that missed their deadline
 perf.network({ unmocked: 'passthrough' });
+// initialDisplay = first frame of the comments screen (spinner), fullDisplay = first frame with the comments; both measured
+// by PostCommentsScreen from the SDK's route-change mark at the tap.
+perf.display({ initial: 'comments.fcp', full: 'comments.lcp' });
 
 /**
  * Mock the API responses the screen loads.
