@@ -32,7 +32,7 @@ import { enforceDevice } from './device.ts';
 import { describeReference, matchReference, runDeviceOf, sessionDeviceName, type ReferenceSpec, type RunDevice } from './reference-device.ts';
 import { configuredBundleId, configuredPermissions, configuredTransitionMs, DEFAULT_TRANSITION_MS } from './e2e-config.ts';
 import { remainingMs } from './core/wait.ts';
-import { callerFile, scopes, type BudgetInput, type DeviceInput, type Iterations, type Route } from './scope.ts';
+import { callerFile, callerSite, scopes, type BudgetInput, type DeviceInput, type Iterations, type Route } from './scope.ts';
 import { breachOp, type MetricKey } from './metrics.ts';
 import { LabSink } from './core/metrics/lab/sink.ts';
 import { summarizeThermal, type IterationWindow, type LabWireState } from './core/metrics/lab/state.ts';
@@ -143,7 +143,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
   const fullTitle = r.title;
 
   if (process.env.PERF_COLLECT_ONLY) {
-    collected.push({ title: fullTitle, mocks: { ...r.mocks }, ...(r.runs !== undefined ? { runs: r.runs } : {}), ...(r.unmocked ? { unmocked: r.unmocked } : {}), file: basename(callerFile()), ...(r.byPlatform.ios.device || r.byPlatform.android.device ? { devices: { ...(r.byPlatform.ios.device ? { ios: r.byPlatform.ios.device } : {}), ...(r.byPlatform.android.device ? { android: r.byPlatform.android.device } : {}) } as DeviceInput } : {}), environment: { ios: r.byPlatform.ios.environment, android: r.byPlatform.android.environment } });
+    collected.push({ title: fullTitle, mocks: { ...r.mocks }, ...(r.runs !== undefined ? { runs: r.runs } : {}), ...(r.unmocked ? { unmocked: r.unmocked } : {}), file: basename(callerFile()), ...(callerSite() ? { site: callerSite() } : {}), ...(r.byPlatform.ios.device || r.byPlatform.android.device ? { devices: { ...(r.byPlatform.ios.device ? { ios: r.byPlatform.ios.device } : {}), ...(r.byPlatform.android.device ? { android: r.byPlatform.android.device } : {}) } as DeviceInput } : {}), environment: { ios: r.byPlatform.ios.environment, android: r.byPlatform.android.environment } });
     return;
   }
   const iterations = r.iterations ?? { warmup: 1, measured: 5 };

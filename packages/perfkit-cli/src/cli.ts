@@ -24,7 +24,7 @@ const USAGE = `usage: perfkit-cli init [--yes] [--dry-run] [--api-url <url>] [--
        perfkit-cli mocks [files...] [--grep <title>] [--prune]   # generate/reuse fixtures for performance/*.perf.ts
        perfkit-cli build ios|android [--device <device>] [--dry-run]   # Release build with mocking enabled, installed on that device
        perfkit-cli compare [ios|android] [--base <ref>] [--alternations <n>] [--threshold <pct>] [--device <device>] [--json]   # base vs head on one device, one line per metric, exit 1 on regression (see compare --help)
-       perfkit-cli doctor [--platform ios|android] [--device <id|name>] [--json]   # read-only: what perfkit-cli can control; several devices → list, --device for details\n       perfkit-cli env apply|restore --device <serial> [--options <json>]   # internal, Android only\n       perfkit-cli history clear [test filter]   # delete the kept per-test run history\n       perfkit-cli guide   # print the agent skill (SKILL.md) shipped with this version
+       perfkit-cli budget capture [ios|android] [test filters...] [--runs <n>] [--headroom <pct>] [--device <device>] [--replace-reference] [--dry-run]   # measure on one device, write perf.budget + perf.device into the contract (see budget capture --help)\n       perfkit-cli doctor [--platform ios|android] [--device <id|name>] [--json]   # read-only: what perfkit-cli can control; several devices → list, --device for details\n       perfkit-cli env apply|restore --device <serial> [--options <json>]   # internal, Android only\n       perfkit-cli history clear [test filter]   # delete the kept per-test run history\n       perfkit-cli guide   # print the agent skill (SKILL.md) shipped with this version
   files...        only these contracts (e.g. user-list.perf.ts)
   --grep <title>  only contracts whose title contains <title> (case-insensitive)
   --prune         after resolving ALL contracts, delete performance/generated/*.mock.json no contract uses (cannot combine with files/--grep)`;
@@ -204,6 +204,28 @@ if (cmd === 'compare') {
   } catch (e) {
     console.error(`perfkit-cli compare: ${(e as Error).message}`);
     process.exit(2);
+  }
+}
+if (cmd === 'budget') {
+  // `budget capture`: measure on one device and write perf.budget + perf.device into the contract (budget-capture-run.ts)
+  const { BUDGET_USAGE, parseBudgetCaptureArgs } = await import('./args.ts');
+  if (rest[0] !== 'capture' || rest.includes('--help') || rest.includes('-h')) {
+    console.log(BUDGET_USAGE);
+    process.exit(rest[0] === 'capture' || rest.includes('--help') || rest.includes('-h') ? 0 : 2);
+  }
+  const args = parseBudgetCaptureArgs(rest.slice(1));
+  if (typeof args === 'string') {
+    console.error(`perfkit-cli budget capture: ${args}\n${BUDGET_USAGE}`);
+    process.exit(2);
+  }
+  const { runBudgetCapture } = await import('./budget-capture-run.ts');
+  try {
+    const { lines, exitCode } = await runBudgetCapture(args, projectRoot());
+    console.log(lines.join('\n'));
+    process.exit(exitCode);
+  } catch (e) {
+    console.error(`perfkit-cli budget capture: ${(e as Error).message}`);
+    process.exit(1);
   }
 }
 if (cmd === 'history') {

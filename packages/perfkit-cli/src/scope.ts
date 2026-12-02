@@ -79,6 +79,28 @@ export function callerFile(stack = new Error().stack ?? ''): string {
   return '<unknown>';
 }
 
+/** Where a contract file called into perf: 1-based line and column of the call (the stack frame's own numbers). */
+export type CallSite = { file: string; line: number; col: number };
+
+/** Like `callerFile`, with the position of the call: `budget capture` finds the `perf(...)` call in the file's source from it. */
+export function callerSite(stack = new Error().stack ?? ''): CallSite | undefined {
+  for (const line of stack.split('\n').slice(1)) {
+    const m = /\(?((?:file:\/\/)?[\\/][^():]*?):(\d+):(\d+)\)?\s*$/.exec(line);
+    if (!m) continue;
+    let file = m[1];
+    if (file.startsWith('file://')) {
+      try {
+        file = fileURLToPath(file);
+      } catch {
+        continue;
+      }
+    }
+    if (OWN.test(file)) continue;
+    return { file, line: Number(m[2]), col: Number(m[3]) };
+  }
+  return undefined;
+}
+
 export class Scopes {
   private roots = new Map<string, ScopeConfig>();
   private stack: { title: string; config: ScopeConfig; platform?: EnvPlatform }[] = [];

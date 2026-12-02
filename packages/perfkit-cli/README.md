@@ -237,7 +237,40 @@ perf.budget('fullDisplay', { p95: 1200 });
 - **The only shape** is one object per platform (either key optional), and `kind` is required, so a simulator is never taken for a phone. TypeScript rejects `emulator` under `ios` and `simulator` under `android`, and the same is checked at load. A string, a top-level `{ name, kind }` or a string per platform throws at load with the line to migrate to, e.g. `perf.device('iPhone 17 Pro') is no longer supported: use perf.device({ ios: { name: 'iPhone 17 Pro', kind: 'simulator' } })`.
 - **What matches.** Same platform, same kind and same model. `name` is the device's name or model, exact, case-insensitive (`iPhone 17` does not match `iPhone 17 Pro`; an AVD `Pixel_8` counts as `Pixel 8`), or a UDID / adb serial. `os` is optional: same model on another OS version still enforces, with a warning.
 - **`compare` is unchanged:** it ignores budgets on both sides.
+- **Don't pick the numbers by hand:** [`perfkit-cli budget capture`](#capturing-budgets-perfkit-cli-budget-capture) measures on the reference device and writes budgets and `perf.device` together.
 - `perfkit-cli doctor` and `perfkit-cli env plan` show the reference device(s) the contracts declare and whether the connected device is one.
+
+### Capturing budgets (`perfkit-cli budget capture`)
+
+Budgets are optional, and picking numbers by hand is guesswork. `budget capture` measures the tests on one device and writes the numbers into the contract, **together with `perf.device` naming that device**, so the git diff shows both changing and a budget never sits next to a device it was not measured on.
+
+```bash
+npx perfkit-cli budget capture ios posts --device "iPhone 17 Pro"     # on main: measure, write, review the diff, commit
+npx perfkit-cli budget capture android --runs 8 --headroom 15 --dry-run
+```
+
+`perfkit-cli budget capture [ios|android] [test filters...] [--runs <n>] [--headroom <pct>] [--device <device>] [--replace-reference] [--dry-run]`
+
+- **Capture on `main`, commit the change, use [`compare`](#comparing-against-a-base-perfkit-cli-compare) on branches.** A captured budget is the absolute limit `run` enforces on the reference device from then on; `compare` always measures its base fresh and never reads budgets, so capturing does not feed it. Capture on a branch only to make a deliberate change to the numbers.
+- **What is measured.** `--runs n` app launches (default 5) of the test on one device (`--device`, else the e2e target's), through an ordinary `perfkit-cli run --runs n --device …`. p50 and p95 of every metric are **pooled over every measured iteration of every launch** (the report's `crossRun.pooled`); with several `measure()` calls in a test the worst one per stat is used, because a budget is checked against each. The build must already be on the device or kept (`perfkit-cli build`), as for `run --device`.
+- **Headroom and rounding.** `--headroom pct` (default 20) is added to p50 and p95, then the result is rounded **up** per unit: display times to 5 ms (under 100), 10 ms (under 1000) or 50 ms; `cpu` and `memory` to 1; `jank` to 0.5; `hitch` to 1. A budget is a limit, not a baseline, and is never 0.
+- **`perf.device` is never typed.** It is written from the device that ran (`referenceFromRunDevice`: name, `kind`, `os`). For the platform being captured:
+
+  | `perf.device` for this platform | result |
+  | --- | --- |
+  | not set | written, with the budgets |
+  | the same reference device (`matchReference`) | only the numbers change; `perf.device` stays as written (another OS version only warns) |
+  | a different device | **refused**, nothing is measured or written; `--replace-reference` makes this device the reference |
+
+  Budgets and device always change together: if a write cannot include both (see placement), nothing is written.
+- **Per platform.** Capturing `ios` never changes android's budgets or reference device. A platform-independent budget `{ p50, p95 }` becomes `{ ios: <new>, android: <old> }`, so android keeps its value; a test with no budget gets `{ ios: … }` only.
+- **No data, no budget.** A metric with no samples (`hitch` and `jank` without frames, display times without `perf.display`) is skipped and listed with the reason; an existing budget for it is left alone.
+- **`--dry-run`** measures, prints the diff and writes nothing.
+- **The edit is made with the TypeScript parser** (the project's own `typescript`, an optional peer dependency): the file's formatting and comments outside the edited calls stay as they are, and an edit that would leave a syntax error is not written.
+
+**Where the calls go.** A metric that already has a budget for the platform is edited where it is declared (the nearest `perf.budget` in the test's scope chain, including inside `perf.platform`). A metric without one gets a new `perf.budget` in the **test's own scope**: its innermost `perf.describe`, else the file level, above the first test of that scope, under a one-line comment saying where the numbers came from. `perf.device` goes with the budgets (the outermost scope written), or is edited where it is declared.
+
+**A scoped call applies to every test under it**, so capture refuses, writes nothing and names the tests when one call would reach a test that was not measured in this capture, or tests that measured different numbers (including one `perf()` call in a loop that registers several tests). Give those tests their own `perf.describe(...)`, or capture them together when equal numbers are fine.
 
 ### Permissions (`e2e.config.ts`)
 
@@ -675,6 +708,7 @@ The launch picks the active contract: iOS reads the launch argument `-PERF_CONTR
 | `perfkit-cli run --target <name> [--device <device>] [files...] [e2e flags]` | `e2e run` on `performance/**/*.perf.ts`; files you pass replace that default, see [Running and building](#running-and-building) |
 | `perfkit-cli build ios\|android [--device] [--dry-run] [args...]` | perf Release build, keeps a copy of the app, see [Building](#building) |
 | `perfkit-cli compare [ios\|android] [filters...] [--base <ref>] [--alternations <n>] [--threshold <pct>] [--device] [--json]` | base vs head on one device, a verdict per metric, exit 1 on regression, see [Comparing against a base](#comparing-against-a-base-perfkit-cli-compare) |
+| `perfkit-cli budget capture [ios\|android] [filters...] [--runs <n>] [--headroom <pct>] [--device] [--replace-reference] [--dry-run]` | measure on one device, write `perf.budget` + `perf.device` into the contract, see [Capturing budgets](#capturing-budgets-perfkit-cli-budget-capture) |
 | `perfkit-cli guide` | print the agent skill shipped with this version, see [Agent skill](#agent-skill) |
 
 ### Environment variables

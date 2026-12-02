@@ -387,3 +387,63 @@ export function takeDeviceFlag(argv: string[]): { device?: string; args: string[
   }
   return { ...(device ? { device } : {}), args };
 }
+
+export type BudgetCaptureArgs = {
+  platform?: 'ios' | 'android';
+  /** Contract file names or title substrings; none = every contract. */
+  filters: string[];
+  runs?: number;
+  headroom?: number;
+  device?: string;
+  replaceReference: boolean;
+  dryRun: boolean;
+};
+
+export const BUDGET_USAGE = `usage: perfkit-cli budget capture [ios|android] [test filters...] [--runs <n>] [--headroom <pct>] [--device <device>] [--replace-reference] [--dry-run]
+  Measures the tests on one device and writes what it measured into the contract file as perf.budget(...) calls, together with perf.device(...)
+  naming that device as the reference device. Review the git diff, commit it, and from then on \`run\` enforces the budgets on that device.
+  Run it on the main branch (a healthy baseline); on a branch use \`perfkit-cli compare\`, which measures the base fresh and needs no budgets.
+  ios|android           the platform to measure (default: the only platform of e2e.config.ts)
+  test filters...       only these contracts (file name or title substring, as perfkit-cli build); default: every contract
+  --runs <n>            app launches to measure (default 5); p50/p95 are pooled over every measured iteration of every launch
+  --headroom <pct>      added to the measured p50 and p95 before rounding up (default 20): the budget is the limit, not the baseline
+  --device <device>     the simulator, emulator or phone to measure on (name, UDID, adb serial or AVD name; default: the e2e target's device).
+                        perf.device is written from this device, you never type it
+  --replace-reference   the test already names another reference device for this platform: replace it (default: refuse, write nothing)
+  --dry-run             measure, then print the diff and write nothing
+  Only this platform's numbers change: the other platform's budgets and reference device are kept (a platform-independent budget
+  { p50, p95 } becomes { ios: <new>, android: <old> }). A metric with no data (e.g. hitch without frames) is skipped and listed.`;
+
+/** Parses `perfkit-cli budget capture` arguments (after `budget capture`); returns an error message string on bad input. */
+export function parseBudgetCaptureArgs(argv: string[]): BudgetCaptureArgs | string {
+  const out: BudgetCaptureArgs = { filters: [], replaceReference: false, dryRun: false };
+  const value = (flag: string, i: number): { v: string; next: number } | string => {
+    const a = argv[i];
+    if (a.includes('=')) return { v: a.slice(a.indexOf('=') + 1), next: i };
+    const v = argv[i + 1];
+    return v === undefined || v.startsWith('--') ? `${flag} needs a value` : { v, next: i + 1 };
+  };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const flag = a.split('=')[0];
+    if (a === '--dry-run') out.dryRun = true;
+    else if (a === '--replace-reference') out.replaceReference = true;
+    else if (flag === '--runs' || flag === '--headroom' || flag === '--device') {
+      const r = value(flag, i);
+      if (typeof r === 'string') return r;
+      i = r.next;
+      if (flag === '--device') out.device = r.v;
+      else if (flag === '--runs') {
+        if (!/^\d+$/.test(r.v) || Number(r.v) < 1) return '--runs needs an integer >= 1 (app launches to measure)';
+        out.runs = Number(r.v);
+      } else {
+        const n = Number(r.v);
+        if (!Number.isFinite(n) || n < 0) return '--headroom needs a number >= 0 (percent added to the measured p50 and p95)';
+        out.headroom = n;
+      }
+    } else if (a.startsWith('--')) return `unknown option ${a}`;
+    else if ((a === 'ios' || a === 'android') && !out.platform && !out.filters.length) out.platform = a;
+    else out.filters.push(a);
+  }
+  return out;
+}

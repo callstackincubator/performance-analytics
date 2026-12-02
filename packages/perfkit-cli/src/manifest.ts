@@ -46,7 +46,7 @@ export type BuildRecord = {
   installedOn: string[];
 };
 
-export type ContractTest = { title: string; mocks: Record<string, MockSpec>; /** `perf.runs(n)`, when declared. */ runs?: number; file?: string; /** `perf.device`: the reference device per platform. */ devices?: DeviceInput; /** `perf.network({ unmocked })`; absent = `block`. */ unmocked?: UnmockedPolicy };
+export type ContractTest = { title: string; mocks: Record<string, MockSpec>; /** `perf.runs(n)`, when declared. */ runs?: number; file?: string; /** Where the perf() call is in the contract file (absolute path, 1-based line/column). */ site?: { file: string; line: number; col: number }; /** `perf.device`: the reference device per platform. */ devices?: DeviceInput; /** `perf.network({ unmocked })`; absent = `block`. */ unmocked?: UnmockedPolicy };
 
 /**
  * Identity of a test's merged mocks: per-route fixture hashes (type source/description/options), order independent. A `passthrough`

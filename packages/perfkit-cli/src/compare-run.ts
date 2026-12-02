@@ -21,12 +21,13 @@ import {
 import { colorFor, launchLine, painter, progress, renderHeader, renderResult, stepLine } from './compare-ui.ts';
 import { artifactDir, artifactExists, captureInstalled, installArtifact, type Artifact, type CompareDevice } from './compare-device.ts';
 import { contractsFingerprint, copyContracts, ensureWorktree, headInfo, prepareDeps, projectInWorktree, removeWorktree, repoRootOf, resolveBase, worktreeDir } from './compare-git.ts';
-import { listDevices } from './device.ts';
-import { findDevice, overrideDevice, targetsOf } from './device-switch.ts';
+import { overrideDevice, targetsOf } from './device-switch.ts';
 import { configuredBundleId, DEVICE_OVERRIDE_ENV, e2eConfigName, readConfiguredDevices } from './e2e-config.ts';
 import { detectPlatforms } from './init.ts';
 import { filterContracts, loadAllContracts } from './manifest.ts';
 import { reportDir, type PerfReport } from './report.ts';
+import { readReports, resolveDevice, runCli, tail } from './run-child.ts';
+import { titleGrepArgs } from './title-grep.ts';
 
 /** Progress output (stderr). Set per run by `runCompare`: colour follows the stream and `--json`. */
 let ui = progress(process.stderr, painter(false), false);
@@ -39,60 +40,6 @@ type Side = 'base' | 'head';
 
 /** The launch order: base, head, base, head, ... (ABAB). */
 export const schedule = (alternations: number): Side[] => Array.from({ length: alternations * 2 }, (_, i) => (i % 2 === 0 ? 'base' : 'head'));
-
-/**
- * The CLI to spawn: this one, or its copy inside the base worktree for base steps. The base's contracts import `perfkit-cli` from the base's
- * own node_modules, so the process that loads them must be that same copy; two module instances would not share the contract registry.
- */
-const cliArgv = (inWorktree?: { head: string; base: string }): string[] => {
-  const self = realpathSync(process.argv[1]);
-  const rel = inWorktree ? relative(realpathSync(inWorktree.head), self) : '';
-  const path = inWorktree && !rel.startsWith('..') && existsSync(join(inWorktree.base, rel)) ? join(inWorktree.base, rel) : process.argv[1];
-  return [process.execPath, ...process.execArgv, path];
-};
-
-/** Runs a perfkit-cli subcommand as a child, its output in `logFile`. Resolves with the exit status. */
-function runCli(args: string[], opts: { cwd: string; env?: NodeJS.ProcessEnv; logFile: string; worktree?: { head: string; base: string } }): Promise<number> {
-  mkdirSync(dirname(opts.logFile), { recursive: true });
-  const fd = openSync(opts.logFile, 'w');
-  const [cmd, ...pre] = cliArgv(opts.worktree);
-  return new Promise((done) => {
-    const child = spawn(cmd, [...pre, ...args], { cwd: opts.cwd, env: { ...process.env, ...opts.env }, stdio: ['ignore', fd, fd] });
-    child.on('error', () => done(1));
-    child.on('exit', (code) => {
-      closeSync(fd);
-      done(code ?? 1);
-    });
-  });
-}
-
-const tail = (file: string, lines = 25): string => {
-  try {
-    return readFileSync(file, 'utf8').split('\n').slice(-lines).join('\n');
-  } catch {
-    return '';
-  }
-};
-
-function readReports(dir: string): PerfReport[] {
-  try {
-    return readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')) as PerfReport);
-  } catch {
-    return [];
-  }
-}
-
-async function resolveDevice(root: string, platform: 'ios' | 'android', wanted: string | undefined): Promise<{ device: CompareDevice; value: string }> {
-  const want = wanted ?? readConfiguredDevices(root)[platform];
-  const list = (await listDevices(root, true)).filter((d) => d.platform === platform);
-  if (!want) throw new CompareError(`no ${platform} device: pass --device <name|UDID|serial> (or set mobile({ device }) in e2e.config.ts)`);
-  const hit = findDevice(list, want);
-  if (!hit) throw new CompareError(`no ${platform} device '${want}' (a name, UDID, adb serial or AVD name; exact). Available: ${list.map((d) => d.label).join(', ') || 'none found'}`);
-  if (!hit.booted) throw new CompareError(`'${want}' is not running; boot it first (compare installs builds on a running device)`);
-  const id = platform === 'android' ? (hit.id ?? hit.value) : hit.id;
-  if (!id) throw new CompareError(`could not tell the id of '${want}'; pass its UDID`);
-  return { device: { platform, kind: hit.kind, id, name: hit.name ?? hit.value }, value: hit.kind === 'device' ? hit.value : (wanted ?? hit.value) };
-}
 
 /** Builds the app of `project` for the device (a `perfkit-cli build` child, as the user would run it) and saves what it installed. */
 async function buildAndCapture(label: string, project: string, worktree: { head: string; base: string } | undefined, platform: 'ios' | 'android', device: CompareDevice, appId: string, filters: string[], out: string, logFile: string): Promise<Artifact> {
@@ -133,7 +80,9 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
   if (!target) throw new CompareError(`e2e.config.ts has no ${platform} target`);
 
   // contracts: fail on a bad filter before any build, and run exactly these files in every launch
-  const contracts = filterContracts(await loadAllContracts(root), args.filters);
+  const allContracts = await loadAllContracts(root);
+  const contracts = filterContracts(allContracts, args.filters);
+  const grep = titleGrepArgs(allContracts, contracts);
   delete process.env.PERF_COLLECT_ONLY;
   const files = [...new Set(contracts.flatMap((t) => (t.file ? [`performance/${t.file}`] : [])))];
   if (!files.length) throw new CompareError('no perf contracts selected (performance/*.perf.ts)');
@@ -184,7 +133,7 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
 
   // 4. the launches
   let runConfig: string | undefined;
-  const runArgs = ['run', ...files, '--target', target, '--runs', '1'];
+  const runArgs = ['run', ...files, '--target', target, '--runs', '1', ...grep];
   try {
     if (args.device) {
       const text = overrideDevice(configText, platform, deviceValue);
