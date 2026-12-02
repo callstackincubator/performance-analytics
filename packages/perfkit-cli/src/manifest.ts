@@ -5,6 +5,7 @@ import type { MockSpec } from './mock.ts';
 import { sha } from './hash.ts';
 import type { UnmockedPolicy } from './native/contract.ts';
 import type { DeviceInput } from './reference-device.ts';
+import { assertUniqueTitles } from './duplicate-titles.ts';
 
 export const MANIFEST_FILE = '.perf/build-manifest.json';
 
@@ -238,6 +239,7 @@ export async function loadAllContracts(root: string): Promise<ContractTest[]> {
   } finally {
     process.emitWarning = emitWarning as typeof process.emitWarning;
   }
+  assertUniqueTitles(collected); // before any build or device work: titles select tests (--grep) and match reports
   return [...collected];
 }
 

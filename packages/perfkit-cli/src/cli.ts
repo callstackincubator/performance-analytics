@@ -110,6 +110,9 @@ if (cmd === 'env') {
       const { discoverDevices } = await import('./doctor-probe.ts');
       const { runDeviceFromDiscovered } = await import('./reference-device.ts');
       const current = (await discoverDevices().catch(() => [])).map(runDeviceFromDiscovered).filter((d) => d.platform === args.platform && d.kind === args.target);
+      // titles must be unique across every contract in performance/, not only in this file
+      await (await import('./manifest.ts')).loadAllContracts(projectRoot());
+      delete process.env.PERF_COLLECT_ONLY;
       console.log(await envPlanFromFile(resolve(args.file), args.platform, args.target, current));
     } catch (e) {
       console.error(`perfkit-cli env plan: ${(e as Error).message}`);
@@ -179,7 +182,11 @@ if (cmd === 'doctor') {
     }
     const check = { label: 'mock origins', ok: !problems.length, detail: problems.length ? problems.join(' ') : 'every origin the contracts mock is set in the mocking file' };
     labs.forEach((l) => l?.push(check));
-  } catch {}
+  } catch (e) {
+    // other load failures are skipped (best effort), but duplicate titles break every run: say so
+    const { DuplicateTitlesError } = await import('./duplicate-titles.ts');
+    if (e instanceof DuplicateTitlesError) labs.forEach((l) => l?.push({ label: 'unique test titles', ok: false, detail: e.message.replace(/\n/g, ' ') }));
+  }
   reports.forEach((r, i) => labs[i] && (r.lab = labs[i]));
   console.log(args.json ? JSON.stringify({ devices: reports }, null, 2) : reports.map((r) => renderReport(r) + (r.lab ? renderLabChecks(r.lab) : '')).join('\n\n'));
   process.exit(0);
@@ -713,6 +720,14 @@ const files = args.files.length
   : all;
 const { collected } = await import('./collect.ts');
 for (const f of files) await import(pathToFileURL(resolve(dir, f)).href);
+{
+  const { duplicateTitlesProblem } = await import('./duplicate-titles.ts');
+  const dup = duplicateTitlesProblem(collected);
+  if (dup) {
+    console.error(`perfkit-cli mocks: ${dup}`);
+    process.exit(2);
+  }
+}
 const selected = args.grep ? collected.filter((c) => c.title.toLowerCase().includes(args.grep!.toLowerCase())) : collected;
 if (args.grep && !selected.length) {
   console.error(`perfkit-cli mocks: no contract title contains '${args.grep}' (have: ${collected.map((c) => c.title).join(' | ')})`);

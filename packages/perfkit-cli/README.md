@@ -155,6 +155,8 @@ The device and the build are **not** in the contract: the device is the e2e targ
 | `perf.platform('ios' \| 'android', body)` | `perf.budget` / `perf.environment` calls in the synchronous `body` apply to that platform's runs only and win over the same scope's platform-independent calls (e.g. display budgets on iOS only, since Android reports n/a). In `perf.environment` any option can also be per platform: `{ install: { ios: 'keep', android: 'clear-data' } }`. The device environment the report records is the effective one for the platform that ran |
 | `perf.describe(title, body)` | a scope: calls inside apply to its tests only. The body is synchronous. Reports and `perfkit-cli mocks` show `describe › test` |
 
+Full titles (`describe › test`) must be unique across `performance/`: runs select tests by them and reports are matched by them. Every command that loads contracts fails early, naming the files, when two tests share one.
+
 - **Where.** At the top of the file (the file's own scope) or inside `perf.describe`. Calls take effect for the `perf(...)` tests registered **after** them, so put them before the tests.
 - **Inheritance.** A test sees file scope → enclosing describes (outermost first). Inner scopes override: `perf.mock` per route, `perf.budget` per metric, `perf.iterations`, `perf.timeout` and `perf.device` replace. One file's scope never leaks into another file.
 - **Only at load time.** Like e2e's `describe`, they run while the file is imported. Calling one inside a running test body throws (`perf.mock() was called while a perf test is running…`).
