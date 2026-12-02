@@ -99,4 +99,4 @@ apps/example-expo/.perf/
 apps/example-expo/performance/reports/
 apps/example-expo/performance/generated/__bundle__.js
 
-apps/bare-rn-demo/
+# apps/bare-rn-demo/
