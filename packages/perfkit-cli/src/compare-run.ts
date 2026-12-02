@@ -15,11 +15,12 @@ import { dirname, join, relative, resolve } from 'node:path';
 import type { CompareArgs } from './args.ts';
 import { loadPerfConfig } from './build.ts';
 import {
-  addLaunch, compareSides, conditionWarnings, DEFAULT_THRESHOLD_PCT, CONFIDENCE, MIN_ABS_DELTA, runsNotes, summarize,
-  type CompareSummary, type MeasureVerdict, type SideSamples,
+  addLaunch, attachLaunches, compareSides, conditionWarnings, DEFAULT_THRESHOLD_PCT, CONFIDENCE, MIN_ABS_DELTA, runsNotes, summarize,
+  type CompareSummary, type LaunchSamples, type MeasureVerdict, type SideSamples,
 } from './compare.ts';
 import { autoStep, INTERIM_CONFIDENCE, newAutoState, type AutoStep } from './compare-auto.ts';
 import { maxLaunches, resolveAlternations } from './compare-settings.ts';
+import { renderCompareHtml } from './compare-html.ts';
 import { colorFor, launchLine, painter, progress, renderHeader, renderResult, stepLine } from './compare-ui.ts';
 import { artifactDir, artifactExists, captureInstalled, installArtifact, type Artifact, type CompareDevice } from './compare-device.ts';
 import { contractsFingerprint, copyContracts, ensureWorktree, headInfo, prepareDeps, projectInWorktree, removeWorktree, repoRootOf, resolveBase, worktreeDir } from './compare-git.ts';
@@ -102,6 +103,7 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
   writeFileSync(join(reportDir(root), '.gitignore'), '*\n');
   const sides = { base: [] as { reports: PerfReport[] }[], head: [] as { reports: PerfReport[] }[] };
   const samples: Record<Side, SideSamples> = { base: [], head: [] };
+  const perLaunch: LaunchSamples[] = [];
 
   // 1. base worktree with the head's contracts
   const wt = worktreeDir(repo, base.sha);
@@ -174,6 +176,7 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
           throw new CompareError(`the ${side} launch #${n} measured nothing (exit ${status}): ${reports.map((r) => r.error).find(Boolean) ?? 'no measured iteration passed'}\nlog: ${log}`);
         }
         sides[side].push({ reports });
+        perLaunch.push({ side, n, samples: measured });
         addLaunch(samples[side], reports);
         const iterations = `${measured.reduce((t, e) => t + (Object.values(e.metrics)[0]?.flat().length ?? 0), 0)} iterations measured`;
         // auto mode: after each pair from `min` on, look at which metrics are decided (and stop when the awaited ones all are)
@@ -202,6 +205,7 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
   let notes: string[];
   if (auto?.measures) ({ measures, notes } = { measures: auto.measures, notes: auto.notes ?? [] });
   else ({ measures, notes } = compareSides(samples.base, samples.head, { threshold }));
+  attachLaunches(measures, perLaunch);
   const { verdict, counts } = summarize(measures);
   const warnings = [
     ...conditionWarnings([...sides.base.map((l, i) => ({ label: `base #${i + 1}`, reports: l.reports })), ...sides.head.map((l, i) => ({ label: `head #${i + 1}`, reports: l.reports }))]),
@@ -220,10 +224,12 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
     alternations: sides.head.length,
     ...(plan.mode === 'auto' && auto?.stop ? { adaptive: { min: plan.min, max: plan.max, waitFor: waitFor ? [...waitFor] : ('all' as const), stop: auto.stop, interimConfidence: INTERIM_CONFIDENCE } } : {}),
     iterations: { base: iterationsOf(samples.base), head: iterationsOf(samples.head) },
+    launches: perLaunch.map((l) => ({ side: l.side, n: l.n, report: `${l.side}-${l.n}/index.html` })),
     warnings,
     measures,
   };
   writeFileSync(join(out, 'compare.json'), JSON.stringify(summary, null, 2) + '\n');
-  const text = renderResult(summary, summary.iterations, join(out, 'compare.json'), painter(colorFor(process.stdout, Boolean(args.json))));
+  writeFileSync(join(out, 'index.html'), renderCompareHtml(summary));
+  const text = renderResult(summary, summary.iterations, join(out, 'compare.json'), painter(colorFor(process.stdout, Boolean(args.json))), join(out, 'index.html'));
   return { summary, text };
 }

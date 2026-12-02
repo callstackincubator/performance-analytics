@@ -24,7 +24,7 @@ const USAGE = `usage: perfkit-cli init [--yes] [--dry-run] [--api-url <url>] [--
        perfkit-cli mocks [files...] [--grep <title>] [--prune]   # generate/reuse fixtures for performance/*.perf.ts
        perfkit-cli build ios|android [--device <device>] [--dry-run]   # Release build with mocking enabled, installed on that device
        perfkit-cli compare [ios|android] [--base <ref>] [--alternations <n|auto>] [--threshold <pct>] [--device <device>] [--json]   # base vs head on one device, one line per metric, exit 1 on regression (see compare --help)
-       perfkit-cli compare show [path] [--format text|md]   # re-render the latest (or a given) saved compare.json, no build, no device
+       perfkit-cli compare show [path] [--format text|md|html]   # re-render the latest (or a given) saved compare.json, no build, no device
        perfkit-cli budget capture [ios|android] [test filters...] [--runs <n>] [--headroom <pct>] [--device <device>] [--replace-reference] [--dry-run]   # measure on one device, write perf.budget + perf.device into the contract (see budget capture --help)\n       perfkit-cli doctor [--platform ios|android] [--device <id|name>] [--json]   # read-only: what perfkit-cli can control; several devices → list, --device for details\n       perfkit-cli env apply|restore --device <serial> [--options <json>]   # internal, Android only\n       perfkit-cli history clear [test filter]   # delete the kept per-test run history\n       perfkit-cli guide   # print the agent skill (SKILL.md) shipped with this version
   files...        only these contracts (e.g. user-list.perf.ts)
   --grep <title>  only contracts whose title contains <title> (case-insensitive)
@@ -197,7 +197,7 @@ if (cmd === 'compare') {
   const { COMPARE_USAGE, parseCompareArgs } = await import('./args.ts');
   if (rest[0] === 'show') {
     // re-render a saved compare.json (compare-show.ts): no build, no device; the exit code is the saved verdict's
-    const { SHOW_USAGE, findCompareJson, parseShowArgs, readSummary, renderSaved } = await import('./compare-show.ts');
+    const { SHOW_USAGE, findCompareJson, parseShowArgs, readSummary, renderSaved, writeHtmlReport } = await import('./compare-show.ts');
     if (rest.includes('--help') || rest.includes('-h')) {
       console.log(SHOW_USAGE);
       process.exit(0);
@@ -211,7 +211,7 @@ if (cmd === 'compare') {
       const file = findCompareJson(projectRoot(), show.path);
       const summary = readSummary(file);
       const { colorFor } = await import('./compare-ui.ts');
-      console.log(renderSaved(summary, file, show.format, colorFor(process.stdout, false)));
+      console.log(show.format === 'html' ? writeHtmlReport(summary, file) : renderSaved(summary, file, show.format, colorFor(process.stdout, false)));
       process.exit(summary.verdict === 'regression' ? 1 : 0);
     } catch (e) {
       console.error(`perfkit-cli compare show: ${(e as Error).message}`);

@@ -67,6 +67,9 @@ export type StatRow = {
   significant: boolean | null;
 };
 
+/** One launch's p50 of a metric: `n` is the pair (1-based), `side` which build. */
+export type LaunchValue = { side: 'base' | 'head'; n: number; p50: number };
+
 export type MetricVerdict = {
   metric: MetricKey;
   unit: string;
@@ -76,6 +79,8 @@ export type MetricVerdict = {
   p95: StatRow;
   /** Decided on the p50 row; p95 is shown beside it. */
   verdict: Verdict;
+  /** p50 of this metric in each launch that measured it, in launch order (base, head, base, head, ...): the drift between launches. Absent in older summaries. */
+  launches?: LaunchValue[];
   /** Auto mode: the pair after which the verdict was final and locked; null when still undecided at the maximum. Absent in fixed mode. */
   decidedAt?: number | null;
   /** Auto mode: confidence level of the intervals in this verdict (0.995 when decided before the maximum, else 0.95). */
@@ -150,6 +155,21 @@ export function provenSame(metric: MetricKey, row: StatRow, threshold: number): 
   return Math.abs(row.delta) < floor && within(row.ci.lo * scale, row.ci.hi * scale, floor);
 }
 
+/** What one launch measured, for `attachLaunches`. */
+export type LaunchSamples = { side: 'base' | 'head'; n: number; samples: SideSamples };
+
+/** Sets `launches` on every metric: its p50 in each launch that measured it, in launch order. */
+export function attachLaunches(measures: MeasureVerdict[], launches: readonly LaunchSamples[]): void {
+  for (const m of measures) {
+    for (const x of m.metrics) {
+      x.launches = launches.flatMap((l) => {
+        const c = l.samples.find((e) => e.title === m.title && e.measure === m.measure)?.metrics[x.metric]?.flat();
+        return c?.length ? [{ side: l.side, n: l.n, p50: round(percentile(c, 50), 1) }] : [];
+      });
+    }
+  }
+}
+
 export type MeasureVerdict = { title: string; measure: string; metrics: MetricVerdict[] };
 
 /** Per metric of every measure both sides have: p50/p95 deltas, intervals and the verdict. Metrics neither side reported are left out. */
@@ -207,6 +227,8 @@ export type CompareSummary = {
   };
   /** Measured iterations per side (all launches pooled), for the totals line. */
   iterations?: { base: number; head: number };
+  /** Every launch in the order it ran, with its run report relative to the directory of compare.json. */
+  launches?: { side: 'base' | 'head'; n: number; report: string }[];
   /** Conditions that differ between launches, and anything that weakens the comparison. */
   warnings: string[];
   measures: MeasureVerdict[];

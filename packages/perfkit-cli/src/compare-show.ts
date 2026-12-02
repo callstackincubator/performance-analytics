@@ -1,22 +1,23 @@
 /**
- * `perfkit-cli compare show [path] [--format text|md]`: re-renders a saved compare.json without building or touching a device.
- * `text` is the table `compare` printed (the same renderer), `md` is for pasting into a chat or a pull request comment.
+ * `perfkit-cli compare show [path] [--format text|md|html]`: re-renders a saved compare.json without building or touching a device.
+ * `text` is the table `compare` printed (the same renderer), `md` is for pasting into a chat or a pull request comment, `html` is the report page.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import type { CompareSummary } from './compare.ts';
+import { renderCompareHtml } from './compare-html.ts';
 import { renderMarkdown } from './compare-md.ts';
 import { painter, renderResult } from './compare-ui.ts';
 import { reportDir } from './report.ts';
 
-export const SHOW_FORMATS = ['text', 'md'] as const;
+export const SHOW_FORMATS = ['text', 'md', 'html'] as const;
 export type ShowFormat = (typeof SHOW_FORMATS)[number];
 export type ShowArgs = { path?: string; format: ShowFormat };
 
-export const SHOW_USAGE = `usage: perfkit-cli compare show [path] [--format text|md]
+export const SHOW_USAGE = `usage: perfkit-cli compare show [path] [--format text|md|html]
   Re-renders a saved compare.json: no build, no device. The exit code is the saved verdict's (0 no regression, 1 regression); 2 when there is nothing to show.
   path                  a compare.json, or the directory holding it (default: the latest under performance/reports/compare/)
-  --format text|md      text = the terminal table compare printed (default); md = Markdown for a chat or a pull request comment`;
+  --format text|md|html  text = the terminal table compare printed (default); md = Markdown for a chat or a pull request comment; html = rewrites the self-contained index.html next to compare.json and prints its path`;
 
 /** Parses `compare show` arguments; returns an error message string on bad input. */
 export function parseShowArgs(argv: string[]): ShowArgs | string {
@@ -62,5 +63,13 @@ export function readSummary(file: string): CompareSummary {
 
 /** The text of `compare show`: terminal text identical to what `compare` printed, or Markdown. `color` follows the stream. */
 export function renderSaved(s: CompareSummary, file: string, format: ShowFormat, color = false): string {
+  if (format === 'html') return renderCompareHtml(s);
   return format === 'md' ? renderMarkdown(s) : renderResult(s, s.iterations, file, painter(color)).join('\n');
+}
+
+/** Writes the HTML report next to `file` (links to the launch reports are relative to it) and returns its path. */
+export function writeHtmlReport(s: CompareSummary, file: string): string {
+  const out = join(dirname(file), 'index.html');
+  writeFileSync(out, renderCompareHtml(s));
+  return out;
 }

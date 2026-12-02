@@ -7,7 +7,7 @@ import { isProblem } from './environment-capabilities.ts';
 import { compareNotes, compareRuns, defaultCompare, earlierRuns, fmtDelta, snapshotOf, type RunSnapshot, type StatDelta } from './history.ts';
 import { LEGEND, METRIC_INFO, fmt, networkWarnings, planLine, referenceNotes, runsOf, type MeasureRecord, type NetworkRecord, type PerfReport, type PhaseRecord, type StepRecord } from './report.ts';
 
-const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+export const esc = (s: unknown) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 const stepSrc = (s: StepRecord) =>
   s.kind !== 'act' ? `${s.kind}: live` : s.source === 'cache-replay' ? 'CACHE HIT' : s.source === 'cache-handoff' ? `hand-off (${s.cacheReason ?? '?'})` : `MODEL x${s.modelCalls}`;
@@ -181,7 +181,7 @@ function renderNetwork(n: NetworkRecord | undefined): string {
   return `${warns}${rows ? `<details class="mocks"${n.flaggedIterations ? ' open' : ''}><summary>Unmocked requests: ${n.unmocked === 'passthrough' ? 'passed through' : 'blocked (503)'} · ${n.requests.length} seen, ${inside} in a measured window</summary><div class="scroll"><table><thead><tr><th>time</th><th>request</th><th>in flight</th><th>in a measured window</th></tr></thead><tbody>${rows}</tbody></table></div></details>` : `<p class="meta">unmocked requests: ${n.unmocked === 'passthrough' ? 'passed through' : 'blocked (503)'} · none seen</p>`}`;
 }
 
-const CSS = `:root{color-scheme:light dark;--bg:#fff;--card:#f6f8fa;--fg:#1b1f24;--mut:#6a737d;--line:#d0d7de;--ok:#1a7f37;--bad:#cf222e;--okbg:#dafbe1;--badbg:#ffebe9}
+export const CSS = `:root{color-scheme:light dark;--bg:#fff;--card:#f6f8fa;--fg:#1b1f24;--mut:#6a737d;--line:#d0d7de;--ok:#1a7f37;--bad:#cf222e;--okbg:#dafbe1;--badbg:#ffebe9}
 @media(prefers-color-scheme:dark){:root{--bg:#0d1117;--card:#161b22;--fg:#e6edf3;--mut:#8b949e;--line:#30363d;--ok:#3fb950;--bad:#f85149;--okbg:#12261e;--badbg:#2d1214}}
 *{box-sizing:border-box}body{font:14px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--fg);margin:0 auto;padding:16px;max-width:1400px}
 h1{margin:0 0 4px}h2{margin:0;font-size:18px}h4{margin:16px 0 4px}h5{margin:8px 0 4px;font-size:12px;text-transform:uppercase;color:var(--mut)}

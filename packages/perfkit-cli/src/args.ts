@@ -318,7 +318,7 @@ export const COMPARE_USAGE = `usage: perfkit-cli compare [ios|android] [test fil
   Builds the base commit (a git worktree) and the working tree (head) with the HEAD's contracts, installs them alternately on one device
   (base, head, base, head, ...) and prints one line per metric: REGRESSION / improved / same (proven) / unclear, with p50 and p95 deltas and a 95% interval; hitch is shown as info and never judged.
   Exit code 0 = no regression, 1 = at least one metric regressed, 2 = could not compare (usage, build, device or run failure).
-  perfkit-cli compare show [path] [--format text|md] re-renders the saved compare.json (default: the latest) without building or running anything.
+  perfkit-cli compare show [path] [--format text|md|html] re-renders the saved compare.json (default: the latest) without building or running anything; compare also writes index.html (the HTML report) next to compare.json.
   ios|android           the platform to measure (default: the only platform of e2e.config.ts)
   test filters...       only these contracts (file name or title substring, as perfkit-cli build)
   --base <ref>          the commit to compare against: any branch, tag or commit (default: where HEAD left main; perf.config.ts compare.base)
