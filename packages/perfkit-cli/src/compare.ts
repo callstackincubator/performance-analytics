@@ -14,9 +14,7 @@ import { bootstrapDelta, flatten, type Clusters } from './stats.ts';
 
 /** A metric is a regression when its p50 is more than this many percent worse (and the change is significant). */
 export const DEFAULT_THRESHOLD_PCT = 5;
-/** App launches per side. ABAB with 4 gives 8 launches: base, head, base, head, ... */
-export const DEFAULT_ALTERNATIONS = 4;
-export const MIN_ALTERNATIONS = 2;
+export { DEFAULT_ALTERNATIONS, MIN_ALTERNATIONS } from './compare-settings.ts';
 /** Two-sided confidence level of the interval a verdict needs to clear zero. */
 export const CONFIDENCE = 0.95;
 
@@ -74,6 +72,12 @@ export type MetricVerdict = {
   p95: StatRow;
   /** Decided on the p50 row; p95 is shown beside it. */
   verdict: Verdict;
+  /** Auto mode: the pair after which the verdict was final and locked; null when still undecided at the maximum. Absent in fixed mode. */
+  decidedAt?: number | null;
+  /** Auto mode: confidence level of the intervals in this verdict (0.995 when decided before the maximum, else 0.95). */
+  confidence?: number;
+  /** Auto mode, locked verdicts only: the numbers with every pair that ran. Saved for reference, never used for the verdict. */
+  latest?: { samples: { base: number; head: number }; p50: StatRow; p95: StatRow };
 };
 
 export type CompareOptions = {
@@ -81,17 +85,23 @@ export type CompareOptions = {
   threshold?: number;
   /** Bootstrap seed (fixed: the same samples give the same verdict). */
   seed?: number;
+  /** Two-sided error level of the intervals (default 0.05: 95%). */
+  alpha?: number;
+  /** Compute the p95 row (default true); false reuses the p50 row there, for looks that only need the verdict. */
+  tail?: boolean;
+  /** Leave out the metrics this returns true for (their verdict is locked and not recomputed). */
+  skip?: (title: string, measure: string, metric: MetricKey) => boolean;
 };
 
 const pct = (r: StatRow): number | null => r.pct;
 
-function statRow(metric: MetricKey, base: Clusters, head: Clusters, p: number, seed: number): StatRow {
+function statRow(metric: MetricKey, base: Clusters, head: Clusters, p: number, seed: number, alpha: number): StatRow {
   const b = flatten(base);
   const h = flatten(head);
   const q = (v: number[]) => (v.length ? round(percentile(v, p), 1) : null);
   const d = statDelta(metric, q(h), q(b));
   const relative = d.prev !== 0;
-  const ci = bootstrapDelta(base, head, p, { relative, seed });
+  const ci = bootstrapDelta(base, head, p, { relative, seed, alpha });
   return {
     base: d.prev,
     head: d.cur,
@@ -114,11 +124,26 @@ export function classify(metric: MetricKey, row: StatRow, threshold: number): Ve
   return clear ? (worse ? 'regression' : 'improvement') : 'inconclusive';
 }
 
+/**
+ * Proven `same`: the whole interval of the change is inside ±threshold percent, or, for a change under the metric's unit floor, inside
+ * ±floor (the percent interval scaled by the base value, or already in the unit when the base is 0). Stricter than the fixed-mode `same`,
+ * which only says the measured change was small.
+ */
+export function provenSame(metric: MetricKey, row: StatRow, threshold: number): boolean {
+  if (!row.ci || row.delta === null) return false;
+  const floor = MIN_ABS_DELTA[metric];
+  const within = (lo: number, hi: number, limit: number) => lo >= -limit && hi <= limit;
+  if (row.ciUnit === 'abs') return within(row.ci.lo, row.ci.hi, floor);
+  if (within(row.ci.lo, row.ci.hi, threshold)) return true;
+  const scale = Math.abs(row.base ?? 0) / 100;
+  return Math.abs(row.delta) < floor && within(row.ci.lo * scale, row.ci.hi * scale, floor);
+}
+
 export type MeasureVerdict = { title: string; measure: string; metrics: MetricVerdict[] };
 
 /** Per metric of every measure both sides have: p50/p95 deltas, intervals and the verdict. Metrics neither side reported are left out. */
 export function compareSides(base: SideSamples, head: SideSamples, opts: CompareOptions = {}): { measures: MeasureVerdict[]; notes: string[] } {
-  const { threshold = DEFAULT_THRESHOLD_PCT, seed = 1 } = opts;
+  const { threshold = DEFAULT_THRESHOLD_PCT, seed = 1, alpha = 0.05, skip, tail: withTail = true } = opts;
   const notes: string[] = [];
   const measures: MeasureVerdict[] = [];
   for (const h of head) {
@@ -132,13 +157,14 @@ export function compareSides(base: SideSamples, head: SideSamples, opts: Compare
       const bc = b.metrics[k];
       const hc = h.metrics[k];
       if (!bc && !hc) continue;
+      if (skip?.(h.title, h.measure, k)) continue;
       if (!bc || !hc) {
         notes.push(`'${h.title}' › ${h.measure}: ${k} reported by the ${bc ? 'base' : 'head'} build only, not compared`);
         continue;
       }
-      const p50 = statRow(k, bc, hc, 50, seed);
+      const p50 = statRow(k, bc, hc, 50, seed, alpha);
       const tail = HIGHER_IS_BETTER.includes(k) ? 5 : 95;
-      metrics.push({ metric: k, unit: METRIC_INFO[k].unit, samples: { base: flatten(bc).length, head: flatten(hc).length }, p50, p95: statRow(k, bc, hc, tail, seed + 1), verdict: classify(k, p50, threshold) });
+      metrics.push({ metric: k, unit: METRIC_INFO[k].unit, samples: { base: flatten(bc).length, head: flatten(hc).length }, p50, p95: withTail ? statRow(k, bc, hc, tail, seed + 1, alpha) : p50, verdict: classify(k, p50, threshold) });
     }
     measures.push({ title: h.title, measure: h.measure, metrics });
   }
@@ -156,8 +182,18 @@ export type CompareSummary = {
   head: { ref: string; sha: string; dirty: boolean };
   platform: 'ios' | 'android';
   device?: string;
-  /** Launches per side, interleaved base, head, base, head, ... */
+  /** Launches per side that ran, interleaved base, head, base, head, ... */
   alternations: number;
+  /** Auto mode (`--alternations auto`): the settings and why it stopped. Absent in fixed mode. */
+  adaptive?: {
+    min: number;
+    max: number;
+    /** The metrics the stop check waited for; 'all' by default. */
+    waitFor: MetricKey[] | 'all';
+    stop: 'all decided' | 'max reached';
+    /** Confidence of the checks before `max`; the check at `max` uses `threshold.confidence`. */
+    interimConfidence: number;
+  };
   /** Conditions that differ between launches, and anything that weakens the comparison. */
   warnings: string[];
   measures: MeasureVerdict[];
@@ -176,6 +212,7 @@ export function conditionWarnings(launches: { label: string; reports: readonly P
 }
 
 /** One note per selected test declaring `perf.runs(n)` with n > 1: compare launches each side `--runs 1`, so the declared runs do not apply. */
-export function runsNotes(tests: readonly { title: string; runs?: number }[], alternations: number): string[] {
-  return tests.filter((t) => (t.runs ?? 1) > 1).map((t) => `${t.title}: perf.runs(${t.runs}) ignored in compare; using --alternations ${alternations} (${alternations} launches per side)`);
+export function runsNotes(tests: readonly { title: string; runs?: number }[], alternations: number | { min: number; max: number }): string[] {
+  const what = typeof alternations === 'number' ? `${alternations} (${alternations} launches per side)` : `auto (${alternations.min} to ${alternations.max} launches per side)`;
+  return tests.filter((t) => (t.runs ?? 1) > 1).map((t) => `${t.title}: perf.runs(${t.runs}) ignored in compare; using --alternations ${what}`);
 }

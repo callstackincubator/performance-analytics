@@ -2,6 +2,8 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { alternationsError, waitForError } from './compare-settings.ts';
+import type { MetricKey } from './metrics.ts';
 
 /**
  * The env contract of `perfkit-cli build`: `perfkit-cli build` always runs the build command with this variable set. The names are the
@@ -44,8 +46,13 @@ export type PerfConfig = {
   compare?: {
     /** The commit to compare against: a branch, tag or commit. Default: where HEAD left main. */
     base?: string;
-    /** App launches per side, interleaved (default 4). */
-    alternations?: number;
+    /**
+     * App launches per side, interleaved: a count (default 4, min 3), or `'auto'` / `{ min, max }` to stop as soon as the verdicts are
+     * decided (default 3 to 10 pairs).
+     */
+    alternations?: number | 'auto' | { min?: number; max?: number };
+    /** Auto mode: the metrics the stop check waits for (default all); the others are still reported. */
+    waitFor?: MetricKey[];
     /** A metric regresses when its p50 is more than this percent worse and the change is significant (default 5). */
     threshold?: number;
   };
@@ -95,10 +102,13 @@ export function validatePerfConfig(value: unknown, file = 'perf.config.ts'): Per
   if (config.workers !== undefined && !(Number.isInteger(config.workers) && (config.workers as number) >= 1)) bad('workers must be an integer >= 1');
   if (config.compare !== undefined) {
     const c = config.compare as Record<string, unknown>;
-    if (typeof c !== 'object' || c === null || Array.isArray(c)) bad('compare must be an object { base?, alternations?, threshold? }');
-    for (const k of Object.keys(c)) if (!['base', 'alternations', 'threshold'].includes(k)) bad(`unknown key "compare.${k}" (known: base, alternations, threshold)`);
+    if (typeof c !== 'object' || c === null || Array.isArray(c)) bad('compare must be an object { base?, alternations?, threshold?, waitFor? }');
+    for (const k of Object.keys(c)) if (!['base', 'alternations', 'threshold', 'waitFor'].includes(k)) bad(`unknown key "compare.${k}" (known: base, alternations, threshold, waitFor)`);
     if (c.base !== undefined && (typeof c.base !== 'string' || !c.base.trim())) bad('compare.base must be a branch, tag or commit');
-    if (c.alternations !== undefined && !(Number.isInteger(c.alternations) && (c.alternations as number) >= 2)) bad('compare.alternations must be an integer >= 2');
+    const altError = c.alternations === undefined ? undefined : alternationsError(c.alternations);
+    if (altError) bad(altError);
+    const waitError = c.waitFor === undefined ? undefined : waitForError(c.waitFor);
+    if (waitError) bad(waitError);
     if (c.threshold !== undefined && !(typeof c.threshold === 'number' && c.threshold > 0)) bad('compare.threshold must be a positive number (percent)');
   }
   if (config.mocks !== undefined) {

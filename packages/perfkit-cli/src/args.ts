@@ -1,3 +1,5 @@
+import { MIN_ALTERNATIONS } from './compare-settings.ts';
+
 export type MocksArgs = { files: string[]; grep?: string; prune: boolean };
 
 /** Parses `perfkit-cli mocks` arguments; returns an error message string on bad input. */
@@ -303,7 +305,8 @@ export type CompareArgs = {
   /** Contract file names or title substrings (as `perfkit-cli build`); none = every contract. */
   filters: string[];
   base?: string;
-  alternations?: number;
+  /** A count (fixed), or 'auto' (adaptive: between the configured min and max). */
+  alternations?: number | 'auto';
   threshold?: number;
   device?: string;
   json: boolean;
@@ -311,14 +314,15 @@ export type CompareArgs = {
   cleanup: boolean;
 };
 
-export const COMPARE_USAGE = `usage: perfkit-cli compare [ios|android] [test filters...] [--base <ref>] [--alternations <n>] [--threshold <pct>] [--device <device>] [--json] [--rebuild] [--cleanup]
+export const COMPARE_USAGE = `usage: perfkit-cli compare [ios|android] [test filters...] [--base <ref>] [--alternations <n|auto>] [--threshold <pct>] [--device <device>] [--json] [--rebuild] [--cleanup]
   Builds the base commit (a git worktree) and the working tree (head) with the HEAD's contracts, installs them alternately on one device
   (base, head, base, head, ...) and prints one line per metric: REGRESSION / improved / same / unclear, with p50 and p95 deltas and a 95% interval.
   Exit code 0 = no regression, 1 = at least one metric regressed, 2 = could not compare (usage, build, device or run failure).
   ios|android           the platform to measure (default: the only platform of e2e.config.ts)
   test filters...       only these contracts (file name or title substring, as perfkit-cli build)
   --base <ref>          the commit to compare against: any branch, tag or commit (default: where HEAD left main; perf.config.ts compare.base)
-  --alternations <n>    app launches per side, interleaved (default 4, min 2; more = narrower intervals, longer run; compare.alternations)
+  --alternations <n>    app launches per side, interleaved (default 4, min 3; more = narrower intervals, longer run; compare.alternations)
+  --alternations auto   run 3 to 10 pairs and stop as soon as every metric is decided (a regression, an improvement, or proven same); compare.alternations { min, max }, compare.waitFor
   --threshold <pct>     a metric regresses when its p50 is more than this % worse and the change is significant (default 5; compare.threshold)
   --device <device>     the simulator, emulator or phone (name, UDID, adb serial or AVD name; default: the e2e target's device)
   --json                print only the JSON summary on stdout (progress goes to stderr); the summary is also saved next to the reports
@@ -347,8 +351,9 @@ export function parseCompareArgs(argv: string[]): CompareArgs | string {
       if (flag === '--base') out.base = r.v;
       else if (flag === '--device') out.device = r.v;
       else if (flag === '--alternations') {
-        if (!/^\d+$/.test(r.v) || Number(r.v) < 2) return '--alternations needs an integer >= 2 (launches per side)';
-        out.alternations = Number(r.v);
+        if (r.v === 'auto') out.alternations = 'auto';
+        else if (!/^\d+$/.test(r.v) || Number(r.v) < MIN_ALTERNATIONS) return `--alternations needs an integer >= ${MIN_ALTERNATIONS} (launches per side) or "auto"`;
+        else out.alternations = Number(r.v);
       } else {
         const n = Number(r.v);
         if (!Number.isFinite(n) || n <= 0) return '--threshold needs a positive number (percent)';

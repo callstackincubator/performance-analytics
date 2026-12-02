@@ -15,9 +15,11 @@ import { dirname, join, relative, resolve } from 'node:path';
 import type { CompareArgs } from './args.ts';
 import { loadPerfConfig } from './build.ts';
 import {
-  addLaunch, compareSides, conditionWarnings, DEFAULT_ALTERNATIONS, DEFAULT_THRESHOLD_PCT, CONFIDENCE, MIN_ABS_DELTA, runsNotes, summarize,
-  type CompareSummary, type SideSamples,
+  addLaunch, compareSides, conditionWarnings, DEFAULT_THRESHOLD_PCT, CONFIDENCE, MIN_ABS_DELTA, runsNotes, summarize,
+  type CompareSummary, type MeasureVerdict, type SideSamples,
 } from './compare.ts';
+import { autoStep, INTERIM_CONFIDENCE, newAutoState, type AutoStep } from './compare-auto.ts';
+import { maxLaunches, resolveAlternations } from './compare-settings.ts';
 import { colorFor, launchLine, painter, progress, renderHeader, renderResult, stepLine } from './compare-ui.ts';
 import { artifactDir, artifactExists, captureInstalled, installArtifact, type Artifact, type CompareDevice } from './compare-device.ts';
 import { contractsFingerprint, copyContracts, ensureWorktree, headInfo, prepareDeps, projectInWorktree, removeWorktree, repoRootOf, resolveBase, worktreeDir } from './compare-git.ts';
@@ -57,7 +59,8 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
   ui = progress(process.stderr, paint, true);
   const repo = repoRootOf(root);
   const config = await loadPerfConfig(root);
-  const alternations = args.alternations ?? config?.compare?.alternations ?? DEFAULT_ALTERNATIONS;
+  const plan = resolveAlternations(args.alternations, config?.compare?.alternations);
+  const waitFor = config?.compare?.waitFor;
   const threshold = args.threshold ?? config?.compare?.threshold ?? DEFAULT_THRESHOLD_PCT;
   const head = headInfo(repo);
   const base = (() => {
@@ -87,7 +90,7 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
   const files = [...new Set(contracts.flatMap((t) => (t.file ? [`performance/${t.file}`] : [])))];
   if (!files.length) throw new CompareError('no perf contracts selected (performance/*.perf.ts)');
 
-  for (const n of runsNotes(contracts, alternations)) say(stepLine('warn', n, paint));
+  for (const n of runsNotes(contracts, plan.mode === 'fixed' ? plan.n : plan)) say(stepLine('warn', n, paint));
 
   const { device, value: deviceValue } = await resolveDevice(root, platform, args.device);
   const stamp = new Date().toISOString().slice(0, 19).replace(/:/g, '-');
@@ -95,11 +98,12 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
   mkdirSync(out, { recursive: true });
   writeFileSync(join(reportDir(root), '.gitignore'), '*\n');
   const sides = { base: [] as { reports: PerfReport[] }[], head: [] as { reports: PerfReport[] }[] };
+  const samples: Record<Side, SideSamples> = { base: [], head: [] };
 
   // 1. base worktree with the head's contracts
   const wt = worktreeDir(repo, base.sha);
   const cacheRoot = dirname(wt);
-  for (const l of renderHeader({ base: { ref: base.ref, sha: base.sha }, head: { ref: head.ref, sha: head.sha, dirty: head.dirty }, platform, device: device.name, alternations }, paint)) say(l);
+  for (const l of renderHeader({ base: { ref: base.ref, sha: base.sha }, head: { ref: head.ref, sha: head.sha, dirty: head.dirty }, platform, device: device.name, alternations: maxLaunches(plan), auto: plan.mode === 'auto' ? plan : undefined }, paint)) say(l);
   ensureWorktree(repo, base.sha, wt);
   const baseProject = projectInWorktree(repo, root, wt);
   const pkg = (() => {
@@ -133,6 +137,7 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
 
   // 4. the launches
   let runConfig: string | undefined;
+  let auto: AutoStep | undefined;
   const runArgs = ['run', ...files, '--target', target, '--runs', '1', ...grep];
   try {
     if (args.device) {
@@ -142,28 +147,40 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
       writeFileSync(runConfig, text);
       runArgs.push('--config', runConfig);
     }
-    const order = schedule(alternations);
-    for (const [i, side] of order.entries()) {
-      const n = sides[side].length + 1;
-      const dir = join(out, `${side}-${n}`);
-      installArtifact(device, appId, side === 'base' ? baseArt : headArt);
-      ui.running(launchLine(i + 1, order.length, side, n, paint));
-      const t0 = Date.now();
-      const log = join(out, `${side}-${n}.log`);
-      const status = await runCli(runArgs, { cwd: root, env: { PERFKIT_REPORT_DIR: dir, ...(args.device ? { [DEVICE_OVERRIDE_ENV]: `${platform}:${device.name}` } : {}) }, logFile: log });
-      const reports = readReports(dir);
-      const finish = (ok: boolean, detail?: string) => ui.line(launchLine(i + 1, order.length, side, n, paint, { ok, ms: Date.now() - t0, detail }));
-      if (!reports.length) finish(false, `no report (exit ${status})`);
-      if (!reports.length) throw new CompareError(`the ${side} launch #${n} produced no report (exit ${status}); last lines of ${log}:\n${tail(log)}`);
-      // a launch that measured nothing (the app never reached the screen, wrong device, ...) cannot be compared: say why, do not average it away
-      const measured: SideSamples = [];
-      addLaunch(measured, reports);
-      if (!measured.some((e) => Object.keys(e.metrics).length)) {
-        finish(false, 'measured nothing');
-        throw new CompareError(`the ${side} launch #${n} measured nothing (exit ${status}): ${reports.map((r) => r.error).find(Boolean) ?? 'no measured iteration passed'}\nlog: ${log}`);
+    const autoState = newAutoState();
+    const total = plan.mode === 'fixed' ? plan.n * 2 : null;
+    for (let pair = 1; pair <= maxLaunches(plan); pair++) {
+      for (const [k, side] of (['base', 'head'] as const).entries()) {
+        const i = (pair - 1) * 2 + k + 1;
+        const n = pair;
+        const dir = join(out, `${side}-${n}`);
+        installArtifact(device, appId, side === 'base' ? baseArt : headArt);
+        ui.running(launchLine(i, total, side, n, paint));
+        const t0 = Date.now();
+        const log = join(out, `${side}-${n}.log`);
+        const status = await runCli(runArgs, { cwd: root, env: { PERFKIT_REPORT_DIR: dir, ...(args.device ? { [DEVICE_OVERRIDE_ENV]: `${platform}:${device.name}` } : {}) }, logFile: log });
+        const reports = readReports(dir);
+        const finish = (ok: boolean, detail?: string) => ui.line(launchLine(i, total, side, n, paint, { ok, ms: Date.now() - t0, detail }));
+        if (!reports.length) finish(false, `no report (exit ${status})`);
+        if (!reports.length) throw new CompareError(`the ${side} launch #${n} produced no report (exit ${status}); last lines of ${log}:\n${tail(log)}`);
+        // a launch that measured nothing (the app never reached the screen, wrong device, ...) cannot be compared: say why, do not average it away
+        const measured: SideSamples = [];
+        addLaunch(measured, reports);
+        if (!measured.some((e) => Object.keys(e.metrics).length)) {
+          finish(false, 'measured nothing');
+          throw new CompareError(`the ${side} launch #${n} measured nothing (exit ${status}): ${reports.map((r) => r.error).find(Boolean) ?? 'no measured iteration passed'}\nlog: ${log}`);
+        }
+        sides[side].push({ reports });
+        addLaunch(samples[side], reports);
+        const iterations = `${measured.reduce((t, e) => t + (Object.values(e.metrics)[0]?.flat().length ?? 0), 0)} iterations measured`;
+        // auto mode: after each pair from `min` on, look at which metrics are decided (and stop when the awaited ones all are)
+        if (plan.mode === 'auto' && side === 'head' && pair >= plan.min) {
+          auto = autoStep(samples.base, samples.head, pair, { min: plan.min, max: plan.max, threshold, waitFor }, autoState);
+          finish(true, `${iterations} · decided ${auto.decided}/${auto.total}`);
+          if (auto.stop) break;
+        } else finish(true, iterations);
       }
-      finish(true, `${measured.reduce((t, e) => t + (Object.values(e.metrics)[0]?.flat().length ?? 0), 0)} iterations measured`);
-      sides[side].push({ reports });
+      if (auto?.stop) break;
     }
   } finally {
     if (runConfig) rmSync(runConfig, { force: true });
@@ -178,9 +195,10 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
   }
 
   // 5. verdict
-  const samples: Record<Side, SideSamples> = { base: [], head: [] };
-  for (const s of ['base', 'head'] as const) for (const l of sides[s]) addLaunch(samples[s], l.reports);
-  const { measures, notes } = compareSides(samples.base, samples.head, { threshold });
+  let measures: MeasureVerdict[];
+  let notes: string[];
+  if (auto?.measures) ({ measures, notes } = { measures: auto.measures, notes: auto.notes ?? [] });
+  else ({ measures, notes } = compareSides(samples.base, samples.head, { threshold }));
   const { verdict, counts } = summarize(measures);
   const warnings = [
     ...conditionWarnings([...sides.base.map((l, i) => ({ label: `base #${i + 1}`, reports: l.reports })), ...sides.head.map((l, i) => ({ label: `head #${i + 1}`, reports: l.reports }))]),
@@ -196,7 +214,8 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
     head: { ref: head.ref, sha: head.sha, dirty: head.dirty },
     platform,
     device: device.name,
-    alternations,
+    alternations: sides.head.length,
+    ...(plan.mode === 'auto' && auto?.stop ? { adaptive: { min: plan.min, max: plan.max, waitFor: waitFor ? [...waitFor] : ('all' as const), stop: auto.stop, interimConfidence: INTERIM_CONFIDENCE } } : {}),
     warnings,
     measures,
   };

@@ -31,7 +31,7 @@ export const formatDuration = (ms: number): string => {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m${String(s % 60).padStart(2, '0')}s`;
 };
 
-type HeaderInfo = Pick<CompareSummary, 'base' | 'head' | 'platform' | 'alternations'> & { device?: string };
+type HeaderInfo = Pick<CompareSummary, 'base' | 'head' | 'platform' | 'alternations'> & { device?: string; auto?: { min: number; max: number } };
 
 const refAt = (r: { ref: string; sha: string }) => `${r.ref} @ ${r.sha.slice(0, 9)}`;
 
@@ -41,7 +41,7 @@ export function renderHeader(h: HeaderInfo, paint: Paint): string[] {
     ['base', refAt(h.base), sideColor('base')],
     ['head', `${refAt(h.head)}${h.head.dirty ? ' + uncommitted' : ''}`, sideColor('head')],
     ['device', `${h.device ?? 'default device'} (${h.platform})`],
-    ['launches', `${h.alternations} per side, interleaved (ABAB)`],
+    ['launches', h.auto ? `${h.auto.min} to ${h.auto.max} per side, interleaved (ABAB), stops when decided` : `${h.alternations} per side, interleaved (ABAB)`],
   ];
   const w = Math.min(MAX_WIDTH - 4, Math.max(...rows.map(([k, v]) => 9 + v.length), 'perfkit-cli compare'.length));
   const line = (plain: string, colored: string) => `${paint('dim', '│')} ${colored}${' '.repeat(Math.max(0, w - plain.length))} ${paint('dim', '│')}`;
@@ -61,9 +61,9 @@ export function stepLine(ok: boolean | 'skip' | 'warn', label: string, paint: Pa
   return `${sym} ${label}${time}${opts.detail ? `  ${paint('dim', opts.detail)}` : ''}`;
 }
 
-/** A launch that is running (`pending`) or finished: `[1/4] base #1 ✓ 34s  20 iterations`. */
-export function launchLine(i: number, total: number, side: 'base' | 'head', n: number, paint: Paint, done?: { ok: boolean; ms: number; detail?: string }): string {
-  const tag = paint('dim', `[${padL(String(i), String(total).length)}/${total}]`);
+/** A launch that is running (`pending`) or finished: `[1/4] base #1 ✓ 34s  20 iterations`. `total` is null in auto mode (the count is not known; `…`). */
+export function launchLine(i: number, total: number | null, side: 'base' | 'head', n: number, paint: Paint, done?: { ok: boolean; ms: number; detail?: string }): string {
+  const tag = paint('dim', `[${padL(String(i), total === null ? 2 : String(total).length)}/${total ?? '…'}]`);
   const who = paint(['bold', sideColor(side)], `${side} #${n}`);
   if (!done) return `${tag} ${who} ${paint('dim', '⠿ running…')}`;
   return `${tag} ${who} ${done.ok ? paint('green', '✓') : paint('red', '✗')} ${formatDuration(done.ms)}${done.detail ? `  ${paint('dim', done.detail)}` : ''}`;
@@ -78,6 +78,8 @@ const change = (s: StatRow, unit: string) => (s.delta === null ? 'n/a' : s.pct =
 const interval = (s: StatRow, unit: string) => (s.ci ? `${signed(s.ci.lo)}…${signed(s.ci.hi)}${s.ciUnit === 'pct' ? '%' : unit ? ` ${unit}` : ''}` : 'n/a');
 
 const HEAD = ['verdict', 'metric', 'base p50', 'head p50', 'Δ p50', '95% range', 'p95 Δ'];
+/** Auto mode: intervals are 99.5% when decided early, 95% otherwise, and a last column says when each verdict was decided. */
+const AUTO_HEAD = ['verdict', 'metric', 'base p50', 'head p50', 'Δ p50', 'range', 'p95 Δ', 'decided'];
 
 /**
  * The result table, grouped by test: a heading line `test › measure` per group, then one row per metric, with rules around the header and each group. Rows never exceed `width`
@@ -85,13 +87,15 @@ const HEAD = ['verdict', 'metric', 'base p50', 'head p50', 'Δ p50', '95% range'
  */
 export function renderTable(measures: MeasureVerdict[], paint: Paint, width = MAX_WIDTH): string[] {
   const groups = measures.filter((m) => m.metrics.length);
-  const rows = groups.flatMap((m) => m.metrics.map((x) => [LABEL[x.verdict], x.metric, value(x.p50.base, x.unit), value(x.p50.head, x.unit), change(x.p50, x.unit), interval(x.p50, x.unit), change(x.p95, x.unit)]));
+  const auto = groups.some((m) => m.metrics.some((x) => x.decidedAt !== undefined));
+  const HEAD_ROW = auto ? AUTO_HEAD : HEAD;
+  const rows = groups.flatMap((m) => m.metrics.map((x) => [LABEL[x.verdict], x.metric, value(x.p50.base, x.unit), value(x.p50.head, x.unit), change(x.p50, x.unit), interval(x.p50, x.unit), change(x.p95, x.unit), ...(auto ? [x.decidedAt == null ? '' : `(decided at ${x.decidedAt})`] : [])]));
   if (!rows.length) return [paint('dim', 'no metric was compared')];
-  const w = HEAD.map((h, c) => Math.max(h.length, ...rows.map((r) => r[c].length)));
+  const w = HEAD_ROW.map((h, c) => Math.max(h.length, ...rows.map((r) => r[c].length)));
   const numeric = new Set([2, 3, 4, 5, 6]);
-  const fit = (cells: string[]) => cells.map((t, c) => (numeric.has(c) ? padL(t, w[c]) : padR(t, w[c]))).join('  ');
-  const rule = paint('dim', '─'.repeat(Math.min(width, fit(HEAD).length)));
-  const out = [rule, paint('dim', fit(HEAD)), rule];
+  const fit = (cells: string[]) => cells.map((t, c) => (numeric.has(c) ? padL(t, w[c]) : padR(t, w[c]))).join('  ').trimEnd();
+  const rule = paint('dim', '─'.repeat(Math.min(width, fit(HEAD_ROW).length)));
+  const out = [rule, paint('dim', fit(HEAD_ROW)), rule];
   let r = 0;
   for (const [gi, m] of groups.entries()) {
     out.push(paint('bold', ellipsize(`${m.title} › ${m.measure}`, width)), rule);
@@ -101,7 +105,8 @@ export function renderTable(measures: MeasureVerdict[], paint: Paint, width = MA
       text[0] = paint(VERDICT_STYLE[x.verdict], text[0]);
       text[4] = x.verdict === 'regression' ? paint('red', text[4]) : x.verdict === 'improvement' ? paint('green', text[4]) : text[4];
       text[6] = paint('dim', text[6]);
-      out.push(text.join('  '));
+      if (auto) text[7] = paint('dim', text[7].trimEnd());
+      out.push(text.join('  ').trimEnd());
     }
     out.push(rule);
   }
@@ -109,12 +114,14 @@ export function renderTable(measures: MeasureVerdict[], paint: Paint, width = MA
 }
 
 /** Totals, what the exit code means, and where compare.json is. */
-export function renderFooter(s: Pick<CompareSummary, 'counts' | 'verdict'>, samples: { base: number; head: number } | undefined, summaryPath: string, paint: Paint): string[] {
+export function renderFooter(s: Pick<CompareSummary, 'counts' | 'verdict'> & Partial<Pick<CompareSummary, 'adaptive' | 'alternations'>>, samples: { base: number; head: number } | undefined, summaryPath: string, paint: Paint): string[] {
   const c = s.counts;
   const part = (n: number, label: string, style: Style) => paint(n ? style : 'dim', `${n} ${label}`);
   const totals = [part(c.regression, c.regression === 1 ? 'regression' : 'regressions', 'red'), part(c.inconclusive, 'unclear', 'yellow'), part(c.improvement, 'improved', 'green'), part(c.same, 'same', 'dim')].join(paint('dim', ' · '));
   const exit = c.regression ? paint(['bold', 'red'], `${c.regression === 1 ? '1 regression' : `${c.regression} regressions`} → exit 1`) : paint(['bold', 'green'], 'no regression → exit 0');
-  return [totals + (samples ? paint('dim', `  (${samples.base}/${samples.head} measured iterations)`) : ''), exit, `${paint('dim', 'summary:')} ${summaryPath}`];
+  const a = s.adaptive;
+  const auto = a ? [paint('dim', `${s.alternations} ${s.alternations === 1 ? 'pair' : 'pairs'} run (min ${a.min}, max ${a.max}) · stopped: ${a.stop} · ranges are ${Math.round(a.interimConfidence * 1000) / 10}% when decided early, 95% at max`)] : [];
+  return [totals + (samples ? paint('dim', `  (${samples.base}/${samples.head} measured iterations)`) : ''), ...auto, exit, `${paint('dim', 'summary:')} ${summaryPath}`];
 }
 
 /** Everything printed on stdout after the launches. */

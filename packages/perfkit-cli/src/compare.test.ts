@@ -102,7 +102,8 @@ test('compare args', () => {
   assert.deepEqual(parseCompareArgs(['ios', 'posts', '--base', 'main', '--alternations=6', '--threshold', '7.5', '--json']), {
     platform: 'ios', filters: ['posts'], base: 'main', alternations: 6, threshold: 7.5, json: true, rebuild: false, cleanup: false,
   });
-  assert.match(parseCompareArgs(['--alternations', '1']) as string, />= 2/);
+  assert.match(parseCompareArgs(['--alternations', '2']) as string, />= 3/);
+  assert.equal((parseCompareArgs(['--alternations', 'auto']) as { alternations: unknown }).alternations, 'auto');
   assert.match(parseCompareArgs(['--threshold', '0']) as string, /positive/);
   assert.match(parseCompareArgs(['--base']) as string, /needs a value/);
   assert.match(parseCompareArgs(['--nope']) as string, /unknown option/);
@@ -110,7 +111,10 @@ test('compare args', () => {
 
 test('perf.config compare section is validated', () => {
   assert.deepEqual(validatePerfConfig({ compare: { base: 'main', alternations: 5, threshold: 3 } }).compare, { base: 'main', alternations: 5, threshold: 3 });
-  assert.throws(() => validatePerfConfig({ compare: { alternations: 1 } }), /compare.alternations/);
+  assert.throws(() => validatePerfConfig({ compare: { alternations: 2 } }), /compare.alternations/);
+  assert.deepEqual(validatePerfConfig({ compare: { alternations: { min: 3, max: 8 }, waitFor: ['cpu'] } }).compare, { alternations: { min: 3, max: 8 }, waitFor: ['cpu'] });
+  assert.throws(() => validatePerfConfig({ compare: { alternations: { min: 6, max: 4 } } }), /max must be >= min/);
+  assert.throws(() => validatePerfConfig({ compare: { waitFor: ['fps'] } }), /compare.waitFor/);
   assert.throws(() => validatePerfConfig({ compare: { nope: 1 } }), /compare.nope/);
 });
 

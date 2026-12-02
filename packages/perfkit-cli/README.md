@@ -471,6 +471,7 @@ A budget says "this screen must stay under X". `compare` answers the question a 
 npx perfkit-cli build ios            # once: mock fixtures current, perf Release build installed
 npx perfkit-cli compare ios          # base = where HEAD left main, head = the working tree as it is
 npx perfkit-cli compare ios posts --base v1.4.0 --alternations 6 --json
+npx perfkit-cli compare ios --alternations auto   # stop as soon as every metric is decided
 ```
 
 ```
@@ -509,12 +510,12 @@ Exit code **0** = no regression, **1** = at least one metric regressed, **2** = 
 | `ios\|android` | the only platform of `e2e.config.ts` | the platform to measure |
 | `[test filters...]` | every contract | contract file names or title substrings, as in `perfkit-cli build` |
 | `--base <ref>` | merge-base of `HEAD` and `main` (`origin/main`, `master` as fallbacks) | any branch, tag or commit |
-| `--alternations <n>` | 4 | app launches per side (min 2); more launches give narrower intervals and take longer |
+| `--alternations <n\|auto>` | 4 | app launches per side (min 3); more launches give narrower intervals and take longer. `auto` runs 3 to 10 pairs and stops once the verdicts are decided, see [Adaptive mode](#adaptive-mode---alternations-auto) |
 | `--threshold <pct>` | 5 | a metric regresses when its p50 is more than this % worse **and** the change is significant |
 | `--device <device>` | the e2e target's device | simulator, emulator or phone (name, UDID, adb serial or AVD name); it must be running |
 | `--rebuild` / `--cleanup` | | rebuild the cached base even if its commit and contracts are unchanged / remove the base worktree and cache afterwards |
 
-`perf.config.ts` can set the defaults: `compare: { base: 'main', alternations: 4, threshold: 5 }`.
+`perf.config.ts` can set the defaults: `compare: { base: 'main', alternations: 4, threshold: 5 }`, or `compare: { alternations: { min: 3, max: 10 }, waitFor: ['fullDisplay', 'cpu'] }` for adaptive mode.
 
 `perf.runs(n)` and budgets do not apply in compare: `--alternations` sets the launches per side (each is a `--runs 1` launch), the iterations per launch come from the test, and a note on stderr names every test whose `perf.runs` is ignored.
 
@@ -528,10 +529,34 @@ Exit code **0** = no regression, **1** = at least one metric regressed, **2** = 
 **Statistics.** Per metric, p50 and p95 of each side pool all measured iterations of all its launches (like `crossRun.pooled` in a report); the delta is the same number the HTML report shows against an earlier run. Iterations of one launch share warm state, so a plain test over all iterations would overstate the evidence. Significance is a **hierarchical bootstrap**: 2000 resamples that draw launches with replacement, then iterations inside each drawn launch, giving a 95% interval of the relative change of the percentile (seeded, so the same samples always give the same verdict). A metric is:
 
 - **REGRESSION** when its p50 is worse by more than `--threshold` percent, by at least a unit floor (`initialDisplay`/`fullDisplay` 10 ms, `cpu` 1 pp, `memory` 1 MB, `jank` 0.5 pp, `hitch` 1 ms/s), and the whole interval is on the worse side of zero;
-- **unclear** when it passes the size tests but the interval includes zero (noisy: re-run with more `--alternations`); this does not fail the compare;
+- **unclear** when it passes the size tests but the interval includes zero (noisy: re-run with more `--alternations`, or use `--alternations auto`); this does not fail the compare;
 - **improved** when the same holds in the better direction, **same** otherwise.
 
-The verdict is decided on p50; p95 is shown beside it. Warnings (a different device, battery saver, thermal status or CPU caps between launches, a measure only one build ran) come from the same checks as the report's warnings.
+The verdict is decided on p50; p95 is shown beside it. In fixed mode **same** only says the measured change was under the threshold (a small change with a wide interval reads `same`); adaptive mode asks for more, below. Warnings (a different device, battery saver, thermal status or CPU caps between launches, a measure only one build ran) come from the same checks as the report's warnings.
+
+### Adaptive mode (`--alternations auto`)
+
+A fixed count is predictable for CI but wastes launches on a clear result and still ends `unclear` on a real change that needed more. `--alternations auto` (or `compare: { alternations: 'auto' }`, or `{ min, max }`; defaults **3 and 10**) runs `min` pairs, then looks after each further pair and stops when every metric it waits for is **decided**, or at `max`.
+
+- A metric is **decided** when it is a `REGRESSION` or `improved` (the interval is on one side of 0, as in fixed mode), or **proven same**: the whole interval is inside ±`--threshold` percent (for a change under the metric's unit floor, inside ±the floor). Anything else is still open.
+- **Peeking guard.** Looks before `max` use a 99.5% interval; the look at `max` uses 95%. What is still open at `max` gets the ordinary fixed-mode verdict at 95%: `unclear`, or a `same` that was not proven. The 3-pair minimum always runs (with 2 launches the bootstrap can only draw 3 combinations per side).
+- **Decided metrics lock.** The pair that decides a metric fixes its verdict; the table shows `(decided at N)`. Later pairs still run for the open metrics, and their data for a locked metric is saved in `compare.json` (`latest`) but never changes its verdict, so a verdict cannot flip and each metric is its own early-stopping test.
+- **`compare.waitFor`** (`['fullDisplay', 'cpu']`, default all) lists the metrics the stop check waits for, so a noisy metric such as `hitch` does not force every run to `max`. The others are still reported (and lock if they get decided).
+- Progress lines show `decided 3/4` after each pair; the footer and `compare.json` (`alternations` = pairs run, `adaptive.stop`) record `all decided` or `max reached`. Ranges in the table are 99.5% when decided early, 95% otherwise (`ci` confidence is per metric in the JSON).
+
+Fixed mode (a plain number) keeps today's `same` rule; proven same applies in adaptive mode only.
+
+```
+[ 5/…] base #3 ✓ 34s  10 iterations measured
+[ 6/…] head #3 ✓ 34s  10 iterations measured · decided 3/4
+[ 7/…] base #4 ✓ 33s  10 iterations measured
+[ 8/…] head #4 ✓ 34s  10 iterations measured · decided 4/4
+...
+verdict     metric       base p50  head p50   Δ p50     range  p95 Δ  decided
+REGRESSION  fullDisplay    638 ms    745 ms  +16.8%  +9.1…+25.3%  +15.5%  (decided at 3)
+same        cpu            21.3 %    21.8 %   +2.3%   -2.1…+4.2%   +3.4%  (decided at 4)
+4 pairs run (min 3, max 10) · stopped: all decided · ranges are 99.5% when decided early, 95% at max
+```
 
 Simulator and emulator numbers are for catching gross regressions; they are noisy in absolute terms. Confirm a borderline result on a physical device.
 
@@ -709,7 +734,7 @@ The launch picks the active contract: iOS reads the launch argument `-PERF_CONTR
 | `perfkit-cli mocks [files...] [--grep <title>] [--prune]` | resolve fixtures, see [Fixtures and caching](#fixtures-and-caching) |
 | `perfkit-cli run --target <name> [--device <device>] [files...] [e2e flags]` | `e2e run` on `performance/**/*.perf.ts`; files you pass replace that default, see [Running and building](#running-and-building) |
 | `perfkit-cli build ios\|android [--device] [--dry-run] [args...]` | perf Release build, keeps a copy of the app, see [Building](#building) |
-| `perfkit-cli compare [ios\|android] [filters...] [--base <ref>] [--alternations <n>] [--threshold <pct>] [--device] [--json]` | base vs head on one device, a verdict per metric, exit 1 on regression, see [Comparing against a base](#comparing-against-a-base-perfkit-cli-compare) |
+| `perfkit-cli compare [ios\|android] [filters...] [--base <ref>] [--alternations <n\|auto>] [--threshold <pct>] [--device] [--json]` | base vs head on one device, a verdict per metric, exit 1 on regression, see [Comparing against a base](#comparing-against-a-base-perfkit-cli-compare) |
 | `perfkit-cli budget capture [ios\|android] [filters...] [--runs <n>] [--headroom <pct>] [--device] [--replace-reference] [--dry-run]` | measure on one device, write `perf.budget` + `perf.device` into the contract, see [Capturing budgets](#capturing-budgets-perfkit-cli-budget-capture) |
 | `perfkit-cli guide` | print the agent skill shipped with this version, see [Agent skill](#agent-skill) |
 

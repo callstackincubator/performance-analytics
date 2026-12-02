@@ -73,6 +73,29 @@ test('header, step and launch lines', () => {
   assert.equal(launchLine(2, 8, 'head', 1, plain, { ok: false, ms: 5000 }), '[2/8] head #1 ✗ 5s');
 });
 
+test('auto mode: launch lines count up to an unknown total, the table says when each verdict was decided, the footer says why it stopped', () => {
+  assert.equal(launchLine(7, null, 'base', 4, plain, { ok: true, ms: 34000, detail: '10 iterations measured' }), '[ 7/…] base #4 ✓ 34s  10 iterations measured');
+  assert.equal(launchLine(8, null, 'head', 4, plain, { ok: true, ms: 34000, detail: '10 iterations measured · decided 3/4' }), '[ 8/…] head #4 ✓ 34s  10 iterations measured · decided 3/4');
+  const auto: MeasureVerdict[] = [{ title: 'posts', measure: 'open-posts', metrics: [
+    { ...metric('fullDisplay', 'ms', 'regression', row(600, 700, 9, 25), row(700, 800, 9, 25)), decidedAt: 3 },
+    { ...metric('cpu', 'ms', 'same', row(20, 20.2, -2, 2), row(20, 20.2, -2, 2)), decidedAt: 5 },
+    { ...metric('hitch', 'ms/s', 'inconclusive', row(50, 56, -20, 30), row(50, 56, -20, 30)), decidedAt: null },
+  ] }];
+  const t = renderTable(auto, plain);
+  for (const l of t) assert.ok(l.length <= 100, `${l.length}: ${l}`);
+  assert.match(t[1], /range\s+p95 Δ\s+decided$/);
+  assert.match(t.find((l) => l.startsWith('REGRESSION'))!, /\(decided at 3\)$/);
+  assert.match(t.find((l) => l.startsWith('same'))!, /\(decided at 5\)$/);
+  assert.ok(!t.find((l) => l.startsWith('unclear'))!.includes('decided at'));
+  const s = { ...summary, alternations: 5, adaptive: { min: 3, max: 10, waitFor: 'all' as const, stop: 'all decided' as const, interimConfidence: 0.995 } };
+  const footer = renderResult(s, undefined, '/x', plain).join('\n');
+  assert.match(footer, /5 pairs run \(min 3, max 10\) · stopped: all decided · ranges are 99.5% when decided early, 95% at max/);
+  assert.match(renderResult({ ...s, adaptive: { ...s.adaptive, stop: 'max reached' } }, undefined, '/x', plain).join('\n'), /stopped: max reached/);
+  assert.match(renderHeader({ ...summary, auto: { min: 3, max: 10 } }, plain).join('\n'), /launches\s+3 to 10 per side, interleaved \(ABAB\), stops when decided/);
+  assert.doesNotMatch(renderResult(summary, undefined, '/x', plain).join('\n'), /pairs run/);
+  assert.doesNotMatch(renderTable(measures, plain).join('\n'), /decided/);
+});
+
 test('colour: on only for TTY without NO_COLOR and not with --json', () => {
   assert.equal(colorFor({ isTTY: true }, false, {}), true);
   assert.equal(colorFor({ isTTY: false }, false, {}), false);

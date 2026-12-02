@@ -1,0 +1,54 @@
+/**
+ * How many launches `perfkit-cli compare` runs: a fixed number of ABAB pairs, or `auto` (an adaptive count between `min` and `max`).
+ * Light module (no imports beyond metrics.ts): the argument parser and the perf.config.ts validator both use it.
+ */
+import { METRIC_KEYS, type MetricKey } from './metrics.ts';
+
+/** App launches per side in fixed mode. ABAB with 4 gives 8 launches: base, head, base, head, ... */
+export const DEFAULT_ALTERNATIONS = 4;
+/**
+ * Fewest launches per side. With 2 launches the bootstrap can only draw 3 distinct combinations per side, so its interval says nothing;
+ * this holds for fixed mode too.
+ */
+export const MIN_ALTERNATIONS = 3;
+export const DEFAULT_AUTO_MIN = MIN_ALTERNATIONS;
+export const DEFAULT_AUTO_MAX = 10;
+
+/** What `--alternations` / `compare.alternations` accept: a count, `'auto'`, or `{ min, max }` (each defaulting to 3 / 10). */
+export type AlternationsInput = number | 'auto' | { min?: number; max?: number };
+export type Alternations = { mode: 'fixed'; n: number } | { mode: 'auto'; min: number; max: number };
+
+const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= MIN_ALTERNATIONS;
+
+/** An error message when `v` is not a valid `compare.alternations`, else undefined. */
+export function alternationsError(v: unknown): string | undefined {
+  if (v === 'auto' || isCount(v)) return undefined;
+  if (typeof v === 'object' && v !== null && !Array.isArray(v)) {
+    const o = v as Record<string, unknown>;
+    for (const k of Object.keys(o)) if (k !== 'min' && k !== 'max') return `unknown key "compare.alternations.${k}" (known: min, max)`;
+    if (o.min !== undefined && !isCount(o.min)) return `compare.alternations.min must be an integer >= ${MIN_ALTERNATIONS}`;
+    if (o.max !== undefined && !isCount(o.max)) return `compare.alternations.max must be an integer >= ${MIN_ALTERNATIONS}`;
+    if ((o.max ?? DEFAULT_AUTO_MAX) < (o.min ?? DEFAULT_AUTO_MIN)) return 'compare.alternations.max must be >= min';
+    return undefined;
+  }
+  return `compare.alternations must be an integer >= ${MIN_ALTERNATIONS}, "auto", or { min, max }`;
+}
+
+/** An error message when `v` is not a valid `compare.waitFor` (a list of metric keys), else undefined. */
+export function waitForError(v: unknown): string | undefined {
+  if (!Array.isArray(v) || !v.length || !v.every((k) => (METRIC_KEYS as readonly unknown[]).includes(k))) return `compare.waitFor must be a non-empty list of metric keys (${METRIC_KEYS.join(', ')})`;
+  return undefined;
+}
+
+/** The flag wins over the config. `auto` on the command line uses the config's `{ min, max }` when it has them. */
+export function resolveAlternations(flag: number | 'auto' | undefined, config: AlternationsInput | undefined): Alternations {
+  const pick = flag ?? config ?? DEFAULT_ALTERNATIONS;
+  if (typeof pick === 'number') return { mode: 'fixed', n: pick };
+  const o = flag === 'auto' ? (typeof config === 'object' ? config : {}) : typeof pick === 'object' ? pick : {};
+  return { mode: 'auto', min: o.min ?? DEFAULT_AUTO_MIN, max: o.max ?? DEFAULT_AUTO_MAX };
+}
+
+/** Most launches per side. */
+export const maxLaunches = (a: Alternations): number => (a.mode === 'fixed' ? a.n : a.max);
+
+export type WaitFor = readonly MetricKey[] | undefined;
