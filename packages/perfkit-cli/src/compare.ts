@@ -205,6 +205,8 @@ export type CompareSummary = {
     /** Confidence of the checks before `max`; the check at `max` uses `threshold.confidence`. */
     interimConfidence: number;
   };
+  /** Measured iterations per side (all launches pooled), for the totals line. */
+  iterations?: { base: number; head: number };
   /** Conditions that differ between launches, and anything that weakens the comparison. */
   warnings: string[];
   measures: MeasureVerdict[];

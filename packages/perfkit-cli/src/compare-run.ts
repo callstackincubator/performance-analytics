@@ -35,6 +35,9 @@ import { titleGrepArgs } from './title-grep.ts';
 let ui = progress(process.stderr, painter(false), false);
 const say = (m: string) => ui.line(m);
 
+/** Measured iterations of a side, all launches pooled. */
+const iterationsOf = (side: SideSamples): number => side.reduce((t, e) => t + (Object.values(e.metrics)[0]?.flat().length ?? 0), 0);
+
 /** A failure that exits 2 (could not compare), as opposed to a verdict. */
 export class CompareError extends Error {}
 
@@ -216,11 +219,11 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
     device: device.name,
     alternations: sides.head.length,
     ...(plan.mode === 'auto' && auto?.stop ? { adaptive: { min: plan.min, max: plan.max, waitFor: waitFor ? [...waitFor] : ('all' as const), stop: auto.stop, interimConfidence: INTERIM_CONFIDENCE } } : {}),
+    iterations: { base: iterationsOf(samples.base), head: iterationsOf(samples.head) },
     warnings,
     measures,
   };
   writeFileSync(join(out, 'compare.json'), JSON.stringify(summary, null, 2) + '\n');
-  const n = (s: Side) => samples[s].reduce((t, e) => t + (Object.values(e.metrics)[0]?.flat().length ?? 0), 0);
-  const text = renderResult(summary, { base: n('base'), head: n('head') }, join(out, 'compare.json'), painter(colorFor(process.stdout, Boolean(args.json))));
+  const text = renderResult(summary, summary.iterations, join(out, 'compare.json'), painter(colorFor(process.stdout, Boolean(args.json))));
   return { summary, text };
 }

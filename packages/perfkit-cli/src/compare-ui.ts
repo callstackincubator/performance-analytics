@@ -2,7 +2,7 @@
  * Terminal output of `perfkit-cli compare`: boxed header, one status line per step, one line per launch, and the result table.
  * Pure string builders (a `Paint` decides colour), so tests render them colourless from a fake `CompareSummary`.
  */
-import type { CompareSummary, MeasureVerdict, StatRow, Verdict } from './compare.ts';
+import type { CompareSummary, MeasureVerdict, MetricVerdict, StatRow, Verdict } from './compare.ts';
 import { supportsColor } from './summary.ts';
 
 export const MAX_WIDTH = 100;
@@ -70,16 +70,22 @@ export function launchLine(i: number, total: number | null, side: 'base' | 'head
 }
 
 const signed = (n: number, d = 1) => `${n > 0 ? '+' : ''}${Math.round(n * 10 ** d) / 10 ** d}`;
-const LABEL: Record<Verdict, string> = { regression: 'REGRESSION', improvement: 'improved', same: 'same', inconclusive: 'unclear', informational: 'info', 'n/a': 'n/a' };
+export const LABEL: Record<Verdict, string> = { regression: 'REGRESSION', improvement: 'improved', same: 'same', inconclusive: 'unclear', informational: 'info', 'n/a': 'n/a' };
 const VERDICT_STYLE: Record<Verdict, Style[]> = { regression: ['bold', 'red'], improvement: ['green'], inconclusive: ['yellow'], same: ['dim'], informational: ['dim'], 'n/a': ['dim'] };
 
 const value = (v: number | null, unit: string) => (v === null ? 'n/a' : `${v}${unit ? ` ${unit}` : ''}`);
 const change = (s: StatRow, unit: string) => (s.delta === null ? 'n/a' : s.pct === null ? `${signed(s.delta, 2)}${unit ? ` ${unit}` : ''}` : `${signed(s.pct)}%`);
 const interval = (s: StatRow, unit: string) => (s.ci ? `${signed(s.ci.lo)}…${signed(s.ci.hi)}${s.ciUnit === 'pct' ? '%' : unit ? ` ${unit}` : ''}` : 'n/a');
 
-const HEAD = ['verdict', 'metric', 'base p50', 'head p50', 'Δ p50', '95% range', 'p95 Δ'];
+export const HEAD = ['verdict', 'metric', 'base p50', 'head p50', 'Δ p50', '95% range', 'p95 Δ'];
 /** Auto mode: intervals are 99.5% when decided early, 95% otherwise, and a last column says when each verdict was decided. */
-const AUTO_HEAD = ['verdict', 'metric', 'base p50', 'head p50', 'Δ p50', 'range', 'p95 Δ', 'decided'];
+export const AUTO_HEAD = ['verdict', 'metric', 'base p50', 'head p50', 'Δ p50', 'range', 'p95 Δ', 'decided'];
+
+/** Whether any metric carries a `decidedAt` (auto mode): the table then has a last `decided` column. */
+export const isAuto = (measures: MeasureVerdict[]): boolean => measures.some((m) => m.metrics.some((x) => x.decidedAt !== undefined));
+
+/** The cells of one metric row, in the order of HEAD / AUTO_HEAD; `label` is the verdict text (the terminal and markdown renderers differ only there). */
+export const metricCells = (x: MetricVerdict, auto: boolean, label: string): string[] => [label, x.metric, value(x.p50.base, x.unit), value(x.p50.head, x.unit), change(x.p50, x.unit), interval(x.p50, x.unit), change(x.p95, x.unit), ...(auto ? [x.decidedAt == null ? '' : `(decided at ${x.decidedAt})`] : [])];
 
 /**
  * The result table, grouped by test: a heading line `test › measure` per group, then one row per metric, with rules around the header and each group. Rows never exceed `width`
@@ -87,9 +93,9 @@ const AUTO_HEAD = ['verdict', 'metric', 'base p50', 'head p50', 'Δ p50', 'range
  */
 export function renderTable(measures: MeasureVerdict[], paint: Paint, width = MAX_WIDTH): string[] {
   const groups = measures.filter((m) => m.metrics.length);
-  const auto = groups.some((m) => m.metrics.some((x) => x.decidedAt !== undefined));
+  const auto = isAuto(groups);
   const HEAD_ROW = auto ? AUTO_HEAD : HEAD;
-  const rows = groups.flatMap((m) => m.metrics.map((x) => [LABEL[x.verdict], x.metric, value(x.p50.base, x.unit), value(x.p50.head, x.unit), change(x.p50, x.unit), interval(x.p50, x.unit), change(x.p95, x.unit), ...(auto ? [x.decidedAt == null ? '' : `(decided at ${x.decidedAt})`] : [])]));
+  const rows = groups.flatMap((m) => m.metrics.map((x) => metricCells(x, auto, LABEL[x.verdict])));
   if (!rows.length) return [paint('dim', 'no metric was compared')];
   const w = HEAD_ROW.map((h, c) => Math.max(h.length, ...rows.map((r) => r[c].length)));
   const numeric = new Set([2, 3, 4, 5, 6]);
