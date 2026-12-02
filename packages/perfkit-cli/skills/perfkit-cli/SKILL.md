@@ -121,6 +121,10 @@ The device is the e2e target's own, in `e2e.config.ts`, never in a contract:
 
 It is enforced after `app.open()`: it must equal the actual device name **exactly** (case-insensitive, whitespace-collapsed; a UDID or adb serial in `device` also matches), else the test fails early with `perf device mismatch`. `iPhone 17` does NOT match `iPhone 17 Pro`. No literal `device` on the target: nothing is enforced. The actual device comes from the live `e2e-*` agent-device session, falling back to booted simulators (`xcrun simctl`). `perfkit-cli init` lists the booted simulators/connected devices and writes the pick into the target unless it already has one. Builds are always Release; the report records `build: release`.
 
+### Another device without a rebuild: `perfkit-cli run --device <name|UDID|serial|AVD>`
+
+Precedence: `--device` flag > `perf.device` > `e2e.config.ts` `mobile({ device })`. `perfkit-cli build` keeps a copy of the app it installed (`.perf/build/<platform>/`) and records it in `.perf/build-manifest.json`; `run --device X` runs if X has that build, installs the kept copy first if the app is missing or something else is there (it says so), and stops with the reason and the exact `perfkit-cli build <platform> --device X` command when no copy was kept, the contracts changed since the build (`rebuild: contracts changed`), or a simulator build meets a phone. A phone that refuses the kept build (signing) gets "rebuild for this phone". Switching simulators/emulators/arm64 phones never needs a rebuild; an Android emulator must be running. Do not use physical devices unless the user asked.
+
 ## Permissions
 
 A permission prompt during a run skews the metrics. Grant up front with the e2e target's `app.permissions` in `e2e.config.ts` (`{ camera: 'grant', notifications: 'grant', ... }`); perfkit-cli has no option of its own. iOS simulator: e2e presets it on launch. Android: perfkit-cli applies the literal map via `device.setPermission` before each contract launch. Physical iPhone: grant by hand first. If a prompt shows in a failing run, add the permission to `app.permissions`. Details: README "Permissions".

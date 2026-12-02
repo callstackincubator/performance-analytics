@@ -21,6 +21,28 @@ export type BuildManifest = {
   tests: ManifestTest[];
   /** The test filters `perfkit-cli build` was given (none = every test); shown when a run selects a test the bundle lacks. */
   filters?: string[];
+  /** The app each platform's last build left, and the copy kept of it (see kept-build.ts). */
+  builds?: Partial<Record<'ios' | 'android', BuildRecord>>;
+};
+
+/** What `perfkit-cli build <platform>` made, recorded so `perfkit-cli run --device` can tell whether a device has it, and re-install it. */
+export type BuildRecord = {
+  /** Identity of this build (a new one per build). */
+  id: string;
+  builtAt: string;
+  /** The app's bundle id / package. */
+  appId: string;
+  /** What the build was made for: a simulator `.app` cannot go on a phone, nor the reverse. */
+  deviceKind: 'simulator' | 'emulator' | 'device';
+  /** The tests and filters this build bundled (the manifest's `tests` / `filters` at that time): the build is stale when the contracts no longer match them. */
+  tests: ManifestTest[];
+  filters: string[];
+  /** The kept copy (apk files / the `.app`), paths relative to the project root. Absent when it could not be saved. */
+  kept?: string[];
+  /** Why no copy was kept. */
+  keptError?: string;
+  /** Ids of the devices that have this build installed, as perfkit-cli last put it there. */
+  installedOn: string[];
 };
 
 export type ContractTest = { title: string; mocks: Record<string, MockSpec>; /** `perf.runs(n)`, when declared. */ runs?: number; file?: string; device?: string; /** `perf.network({ unmocked })`; absent = `block`. */ unmocked?: UnmockedPolicy };
@@ -39,7 +61,8 @@ export function mocksHash(mocks: Record<string, MockSpec>, root: string, unmocke
 export function writeManifest(root: string, tests: ManifestTest[], now = new Date(), filters: string[] = []): string {
   const abs = join(root, MANIFEST_FILE);
   mkdirSync(join(abs, '..'), { recursive: true });
-  const manifest: BuildManifest = { version: 1, builtAt: now.toISOString(), tests, filters };
+  const builds = readManifest(root)?.builds; // the other platform's record survives
+  const manifest: BuildManifest = { version: 1, builtAt: now.toISOString(), tests, filters, ...(builds ? { builds } : {}) };
   writeFileSync(abs, JSON.stringify(manifest, null, 2) + '\n');
   return abs;
 }
@@ -54,6 +77,13 @@ export function readManifest(root: string): BuildManifest | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** Replaces one platform's build record in the manifest (which must exist: `perfkit-cli build` writes it first). */
+export function writeBuildRecord(root: string, platform: 'ios' | 'android', record: BuildRecord): void {
+  const m = readManifest(root);
+  if (!m) return;
+  writeFileSync(join(root, MANIFEST_FILE), JSON.stringify({ ...m, builds: { ...m.builds, [platform]: record } }, null, 2) + '\n');
 }
 
 /** Fail-fast check `perfkit-cli run` does before launching the app. Returns the error message, or undefined when the build matches. */

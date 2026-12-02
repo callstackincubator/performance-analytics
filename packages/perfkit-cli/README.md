@@ -215,11 +215,11 @@ targets: [
 
 - **Written by init.** `perfkit-cli init` lists the simulators/emulators (booted first; a shut-down one is booted by e2e when the run starts) and connected phones (`agent-device devices`, else `xcrun simctl list devices available -j` and `adb devices -l`; that fallback cannot see a physical iPhone) and writes the one you pick into the target, unless that `mobile({...})` already has a `device`.
 - **Enforced**, exact match: compared case-insensitively with whitespace collapsed; `iPhone 17` does not match `iPhone 17 Pro`. The device of the e2e agent-device session (else the booted simulators) must match the target's `device` (a name, a UDID or an adb serial). A mismatch fails the test right after the app opens, before measuring, with a message that names both devices; the report records the actual device. A target with no literal `device` (none, a list, an expression) is not checked.
-- **Per test: `perf.device(name)`.** Runs the tests in its scope (file or `perf.describe`) on that device instead of the target's `device`, **without touching `e2e.config.ts`**: the regular e2e suite and perfkit-cli share one target, and perf tests name their own device. With none set the config applies. Precedence: `perf.device` (inner scope over outer) > `mobile({ device })`. The name is a device name, UDID or adb serial, exact match as above.
+- **Per test: `perf.device(name)`.** Runs the tests in its scope (file or `perf.describe`) on that device instead of the target's `device`, **without touching `e2e.config.ts`**: the regular e2e suite and perfkit-cli share one target, and perf tests name their own device. With none set the config applies. Precedence: `perfkit-cli run --device` > `perf.device` (inner scope over outer) > `mobile({ device })`. The name is a device name, UDID or adb serial, exact match as above.
   - **How it switches.** The e2e runner binds one device per worker when a run starts and has no env var, flag or hook to change it, so `perfkit-cli run` starts one `e2e run` per device: tests without `perf.device` first on the config as it is, then each named device against a derived copy of the config (`e2e.perf-device-<n>.config.ts` beside it, with that platform's `mobile({ device })` set to the device, removed afterwards), limited with `--target` to the targets of that device's platform. agent-device is stopped between runs. A shut-down simulator/emulator is booted by e2e when its run starts; a phone must be connected.
   - **Limit: one device per file.** Each device is its own run, so every test in a `*.perf.ts` file must resolve to the same device (a test without `perf.device` counts as the config device). Mixed devices in one file fail before anything runs and name the tests; move them into separate files. Several files may share a device and run together.
   - **Unavailable device.** Every named device is looked up (`agent-device devices`, else `simctl` + `adb`) before the first run; an unknown one fails with the list of available devices, before any measuring. If a device's platform has no `mobile({ platform })` target in the config, or `--target` excludes it, that is an error too.
-  - **App not installed.** perfkit-cli never installs the app; `perfkit-cli build` builds and installs it. Before e2e starts, `perfkit-cli run` checks every device the run uses (each `perf.device`, and the config's device for tests without one) and stops if the app is missing, with the command that installs it there: `perfkit-cli build ios --device <UDID>` for a simulator or iPhone, `perfkit-cli build android --device <serial>` for Android. A shut-down emulator cannot be checked until e2e boots it.
+  - **App not installed.** `perfkit-cli build` builds and installs the app (without `--device`, `run` never installs; `run --device X` installs the kept copy, see [Running and building](#running-and-building)). Before e2e starts, `perfkit-cli run` checks every device the run uses (each `perf.device`, and the config's device for tests without one) and stops if the app is missing, with the command that installs it there: `perfkit-cli build ios --device <UDID>` for a simulator or iPhone, `perfkit-cli build android --device <serial>` for Android. A shut-down emulator cannot be checked until e2e boots it.
   - **Recorded device.** The check above still runs inside each test against the device the run is actually on, so the report and `deviceMeta` record the device that ran, and a mismatch fails the test. Running `e2e run` directly (not through `perfkit-cli run`) does no switching: the check then fails a test whose device is not the one the target runs on.
   - `perf.device('')` or a non-string throws at load. Not covered: runner signing for a physical iPhone is still planned from the config's iOS device.
 - **Builds are always Release.** There is no build type: the report says `build: release`.
@@ -272,12 +272,26 @@ npx perfkit-cli build ios                 # Release build with mocking enabled (
 npx perfkit-cli build android
 npx perfkit-cli build ios --device "iPhone 17 Pro Max"     # a specific simulator or iPhone (name or UDID)
 npx perfkit-cli build android --device emulator-5554       # a specific running emulator or phone (serial, name or AVD name)
+npx perfkit-cli run --target ios --device "iPhone 17"      # the same build on another simulator/phone, no rebuild (see below)
 npm run perf:ios                   # = perfkit-cli run --target ios = e2e run 'performance/**/*.perf.ts' --target ios
 npm run perf:ios -- performance/user-list.perf.ts   # only that file
 npm run perf:android
 ```
 
 **`perfkit-cli run --target <name> [files...] [e2e run flags]`** runs `e2e run` on `performance/**/*.perf.ts` when you pass no files; any files you pass (paths, directories, globs, bare names) **replace** that default. **Exactly one `--target`** is required: a perf run measures one target at a time. Without it, with several (`--target ios --target android`, `--target ios,android`) or with a name `e2e.config.ts` does not have, `run` exits with code 2 before any device work and lists the target names from `e2e.config.ts`. Every other flag goes to `e2e run` untouched (`--grep`, `--no-cache`, `--workers`, …). Builds stay one platform per invocation (`perfkit-cli build ios|android`).
+
+**`--device <name|UDID|serial|AVD>`** (alias `--udid`) runs on that device instead, resolved like `build --device` and `compare --device`. Precedence: **`--device` > `perf.device` > `mobile({ device })`** (the flag puts every selected file on that device in one run and says which `perf.device` it overrode). It must be a device of the `--target`'s platform. A Release build does not depend on the device it was installed on (the same APK installs on any arm64 phone, a simulator `.app` on any simulator), so switching devices needs no rebuild: `perfkit-cli build` keeps a copy of the app it installed in `.perf/build/<platform>/`, and records it, the tests it bundled and the devices that have it in `.perf/build-manifest.json` (`builds.<platform>`). On `run --device X`:
+
+| State | What happens |
+| --- | --- |
+| X has that build (`build` or an earlier `run --device` put it there, and the app is still installed) | runs, installs nothing |
+| the app is missing on X, or something else is there | installs the kept copy, says so, runs. An in-place install keeps the app's data |
+| no build was made, or no copy was kept (e.g. `build` without `--device`) | stops (exit 2) with the reason and `perfkit-cli build <platform> --device X` |
+| contracts changed since the build (mocks, the `unmocked` policy, a test the build lacks) | stops with `rebuild: contracts changed since the build…` and the same command |
+| the kept iOS build is for a simulator and X is a phone, or the reverse | stops, asking for a build for that kind of device |
+| installing on a physical iPhone fails (a build signed for another phone or team) | says **rebuild for this phone** with the command, plus the installer's own text |
+
+A shut-down simulator is booted; an Android emulator must be running (the check and install need adb). A custom `build` command in `perf.config.ts` is not touched: the kept copy is whatever it installed on the `--device` it was given.
 
 > **The `--` before files.** `npm run perf:ios -- performance/user-list.perf.ts`: npm keeps anything before `--` for itself. A flag such as `--runs 3` needs it too.
 
@@ -643,8 +657,8 @@ The launch picks the active contract: iOS reads the launch argument `-PERF_CONTR
 | --- | --- |
 | `perfkit-cli init [--yes] [--dry-run] [flags]` | see [`perfkit-cli init`](#perfkit-cli-init) (`perfkit-cli init --help` lists the flags) |
 | `perfkit-cli mocks [files...] [--grep <title>] [--prune]` | resolve fixtures, see [Fixtures and caching](#fixtures-and-caching) |
-| `perfkit-cli run --target <name> [files...] [e2e flags]` | `e2e run` on `performance/**/*.perf.ts`; files you pass replace that default, see [Running and building](#running-and-building) |
-| `perfkit-cli build ios\|android [--device] [--dry-run] [args...]` | perf Release build, see [Building](#building) |
+| `perfkit-cli run --target <name> [--device <device>] [files...] [e2e flags]` | `e2e run` on `performance/**/*.perf.ts`; files you pass replace that default, see [Running and building](#running-and-building) |
+| `perfkit-cli build ios\|android [--device] [--dry-run] [args...]` | perf Release build, keeps a copy of the app, see [Building](#building) |
 | `perfkit-cli compare [ios\|android] [filters...] [--base <ref>] [--alternations <n>] [--threshold <pct>] [--device] [--json]` | base vs head on one device, a verdict per metric, exit 1 on regression, see [Comparing against a base](#comparing-against-a-base-perfkit-cli-compare) |
 | `perfkit-cli guide` | print the agent skill shipped with this version, see [Agent skill](#agent-skill) |
 

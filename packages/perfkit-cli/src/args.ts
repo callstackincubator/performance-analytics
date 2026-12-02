@@ -360,3 +360,30 @@ export function parseCompareArgs(argv: string[]): CompareArgs | string {
   }
   return out;
 }
+
+/**
+ * `perfkit-cli run --device <name|UDID|serial|AVD>` (or `--device=<x>`, alias `--udid`): the device the run uses, over `perf.device` and the e2e
+ * config's. Lifted out of the arguments so e2e never sees it (it would take the value for a test file). Returns the arguments without it,
+ * or an error message when the value is missing.
+ */
+export function takeDeviceFlag(argv: string[]): { device?: string; args: string[] } | string {
+  const args: string[] = [];
+  let device: string | undefined;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--') {
+      args.push(...argv.slice(i));
+      break;
+    }
+    const m = /^--(device|udid)(=(.*))?$/.exec(a);
+    if (!m) {
+      args.push(a);
+      continue;
+    }
+    const value = m[2] !== undefined ? m[3] : argv[i + 1]?.startsWith('-') ? undefined : argv[i + 1];
+    if (!value?.trim()) return `--${m[1]} needs the device to run on: a name, UDID, adb serial or AVD name (e.g. --${m[1]} "iPhone 17 Pro", --${m[1]} emulator-5554)`;
+    if (m[2] === undefined) i++;
+    device = value.trim();
+  }
+  return { ...(device ? { device } : {}), args };
+}
