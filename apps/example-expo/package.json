@@ -9,7 +9,7 @@
     "web": "expo start --web"
   },
   "dependencies": {
-    "@callstack/performance-analytics-react-native": "workspace:*",
+    "@callstack/react-native-performance-analytics": "workspace:*",
     "@expo/vector-icons": "^15.0.2",
     "@react-navigation/native": "^7.1.8",
     "expo": "~58.0.23",

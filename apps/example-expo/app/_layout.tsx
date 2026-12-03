@@ -15,7 +15,7 @@ import { useEffect } from 'react';
 import 'react-native-reanimated';
 import {
   PerformanceAnalytics,
-} from '@callstack/performance-analytics-react-native';
+} from '@callstack/react-native-performance-analytics';
 
 import { navigationIntegration } from '@/integrations/navigation';
 import { useColorScheme } from '@/components/useColorScheme';

@@ -25,7 +25,7 @@ project(':performance-analytics-android').projectDir = new File(rootProject.proj
     }
     mod.modResults.contents = mod.modResults.contents.replace(
       /target '([^']+)' do\n/,
-      "$&  pod 'CallstackPerformanceAnalytics', :path => '../node_modules/@callstack/performance-analytics-react-native/apple'\n"
+      "$&  pod 'CallstackPerformanceAnalytics', :path => '../node_modules/@callstack/react-native-performance-analytics/apple'\n"
     );
     return mod;
   });

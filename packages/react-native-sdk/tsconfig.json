@@ -2,7 +2,7 @@
   "compilerOptions": {
     "rootDir": ".",
     "paths": {
-      "@callstack/performance-analytics-react-native": [
+      "@callstack/react-native-performance-analytics": [
         "./src/index"
       ]
     },

@@ -1,6 +1,6 @@
 import React from 'react';
 import { AppRegistry, Text } from 'react-native';
-import { ThreadBenchmark } from '@callstack/performance-analytics-react-native';
+import { ThreadBenchmark } from '@callstack/react-native-performance-analytics';
 import { name } from '../app.json';
 
 const window = new ThreadBenchmark('hermes-checksum');
