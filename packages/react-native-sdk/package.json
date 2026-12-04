@@ -1,7 +1,7 @@
 {
   "name": "@callstack/react-native-performance-analytics",
   "version": "0.2.1",
-  "description": "Callstack Performance Analytics SDK for React Native",
+  "description": "Callstack PerformanceAnalytics SDK for React Native",
   "source": "./src/index.tsx",
   "main": "./lib/module/index.js",
   "types": "./lib/typescript/src/index.d.ts",

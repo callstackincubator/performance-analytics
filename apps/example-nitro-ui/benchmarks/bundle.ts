@@ -9,7 +9,7 @@ const input = join(import.meta.dir, 'hermes.ts');
 const build = await bundle(input, undefined, { platform: 'android', mode: 'production' });
 const [chunk] = build.output;
 const source = join(directory, '../benchmark.js');
-await writeFile(source, chunk.code + '\nglobalThis.perfKitBenchmarkReport;\n');
+await writeFile(source, chunk.code + '\nglobalThis.performanceAnalyticsBenchmarkReport;\n');
 const bytecode = join(directory, 'benchmark.hbc');
 const compiler = Bun.spawn([hermescPath, '-O', '-emit-binary', '-out', bytecode, source]);
 process.exitCode = await compiler.exited;

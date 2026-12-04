@@ -1,4 +1,4 @@
-import { PerfKit } from './PerfKit.nitro';
+import { PerformanceAnalytics as NativePerformanceAnalytics } from './PerformanceAnalytics.nitro';
 
 export interface AnalyticsConfig {
   host: string;
@@ -9,7 +9,7 @@ export interface AnalyticsConfig {
   enableTouchTracking?: boolean;
 }
 
-const native = new PerfKit();
+const native = new NativePerformanceAnalytics();
 // The native timer represents its interval in signed 64-bit nanoseconds.
 const maxIntervalMs = Math.floor(2 ** 63 / 1_000_000);
 

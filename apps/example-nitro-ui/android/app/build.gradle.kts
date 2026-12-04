@@ -7,14 +7,14 @@ plugins {
 val benchmarkAssets = layout.buildDirectory.dir("benchmark/assets")
 
 android {
-  namespace = "com.example.perfkitexample"
+  namespace = "com.example.performanceanalyticsexample"
   compileSdk = 36
   ndkVersion = "29.0.14206865"
   defaultConfig {
-    applicationId = "com.example.perfkitexample"
+    applicationId = "com.example.performanceanalyticsexample"
     minSdk = 26
     targetSdk = 36
-    testInstrumentationRunner = "com.example.perfkitexample.BenchmarkInstrumentation"
+    testInstrumentationRunner = "com.example.performanceanalyticsexample.BenchmarkInstrumentation"
     versionCode = 1
     versionName = "1.0"
   }

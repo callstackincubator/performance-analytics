@@ -1,4 +1,4 @@
-# Callstack Performance Analytics for Nitro UI
+# Callstack PerformanceAnalytics for Nitro UI
 
 Add `@callstack/nitro-performance-analytics` as a direct app dependency.
 From this monorepo, use `workspace:*`. Nitro UI CLI and renderer

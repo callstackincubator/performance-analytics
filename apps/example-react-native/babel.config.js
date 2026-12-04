@@ -13,7 +13,7 @@ module.exports = getConfig(
             'module:react-native-dotenv',
             {
               path: path.join(__dirname, '.env'),
-              allowlist: ['PERFKIT_HOST', 'PERFKIT_API_KEY'],
+              allowlist: ['PERFORMANCE_ANALYTICS_HOST', 'PERFORMANCE_ANALYTICS_API_KEY'],
             },
           ],
         ],

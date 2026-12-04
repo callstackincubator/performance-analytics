@@ -2,7 +2,7 @@ internal import CallstackPerformanceAnalytics
 internal import Foundation
 internal import NitroModules
 
-final class HybridPerfKit: HybridPerfKitSpec {
+final class HybridPerformanceAnalytics: HybridPerformanceAnalyticsSpec {
   private let sdk = CallstackPerformanceAnalytics.shared
 
   func setup(host: String, apiKey: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool,

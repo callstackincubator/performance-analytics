@@ -1,10 +1,10 @@
 import { Android, iOS, type HybridObject } from 'nitro-core';
 
-export * from '#nitro/PerfKit';
+export * from '#nitro/PerformanceAnalytics';
 
-@iOS({ language: 'swift', implementation: { className: 'HybridPerfKit' } })
-@Android({ language: 'kotlin', implementation: { className: 'HybridPerfKit' } })
-export declare class PerfKit extends HybridObject {
+@iOS({ language: 'swift', implementation: { className: 'HybridPerformanceAnalytics' } })
+@Android({ language: 'kotlin', implementation: { className: 'HybridPerformanceAnalytics' } })
+export declare class PerformanceAnalytics extends HybridObject {
   public constructor();
   setup(
     host: string,

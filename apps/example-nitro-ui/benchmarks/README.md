@@ -18,7 +18,7 @@ cd android
 adb install -r app/build/outputs/apk/release/app-release.apk
 adb install -r app/build/outputs/apk/androidTest/release/app-release-androidTest.apk
 adb shell am instrument -w -r -e workerBlocks 32 \
-  com.example.perfkitexample.test/com.example.perfkitexample.BenchmarkInstrumentation
+  com.example.performanceanalyticsexample.test/com.example.performanceanalyticsexample.BenchmarkInstrumentation
 ```
 
 A successful invocation returns `INSTRUMENTATION_CODE: -1` and a JSON

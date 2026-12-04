@@ -64,7 +64,7 @@ export function App() {
       layout={{ flex: 1, padding: 24, paddingTop: insets.top + 24, gap: 12 }}
     >
       <Text color={textColor} fontSize={26} fontWeight="bold">
-        PerfKit for Nitro UI
+        PerformanceAnalytics for Nitro UI
       </Text>
       {recording ? null : (
         <>

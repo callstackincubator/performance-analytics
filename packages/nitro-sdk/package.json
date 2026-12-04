@@ -1,8 +1,13 @@
 {
   "name": "@callstack/nitro-performance-analytics",
   "version": "0.2.1",
-  "description": "Callstack Performance Analytics SDK for Nitro UI",
+  "description": "Callstack PerformanceAnalytics SDK for Nitro UI",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/callstackincubator/performance-analytics.git",
+    "directory": "packages/nitro-sdk"
+  },
   "publishConfig": {
     "access": "public"
   },
@@ -25,7 +30,7 @@
   },
   "nitroUI": {
     "android": {
-      "activityInitializer": "com.margelo.nitro.callstack.analytics.HybridPerfKit"
+      "activityInitializer": "com.margelo.nitro.callstack.analytics.HybridPerformanceAnalytics"
     }
   }
 }

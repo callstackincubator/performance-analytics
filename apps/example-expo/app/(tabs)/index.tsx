@@ -36,7 +36,7 @@ export default function TabOneScreen() {
 
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>Callstack Performance Analytics SDK</Text>
+      <Text style={styles.title}>Callstack PerformanceAnalytics SDK</Text>
       <Text style={styles.subtitle}>Expo Router integration demo</Text>
       <Button
         title="Prefetch /modal"

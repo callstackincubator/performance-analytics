@@ -1,4 +1,4 @@
-# Callstack Performance Analytics SDK
+# Callstack PerformanceAnalytics SDK
 
 Performance analytics SDK suite for React Native, Nitro UI, native Android, and native iOS apps.
 
@@ -319,7 +319,7 @@ Node 22.13 or newer, Xcode with an installed iOS simulator, and the Android SDK
 are required for the respective platforms. The SDK and Expo example use React
 Native's Strict TypeScript API.
 
-The bare example reads `PERFKIT_HOST` and `PERFKIT_API_KEY` from its `.env` file
+The bare example reads `PERFORMANCE_ANALYTICS_HOST` and `PERFORMANCE_ANALYTICS_API_KEY` from its `.env` file
 when Metro builds the JavaScript bundle. To open the iOS example in Xcode,
 run `yarn example ios:setup` after installing dependencies and open the
 `MargeloAnalyticsSdkExample.xcodeproj`. Setup resolves the native packages and runs React Native codegen.

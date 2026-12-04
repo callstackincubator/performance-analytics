@@ -129,8 +129,8 @@ afterEvaluate {
         version = project.version
 
         pom {
-          name = "Callstack Performance Analytics Native Android"
-          description = "Native Android performance analytics SDK for Callstack Performance Analytics"
+          name = "Callstack PerformanceAnalytics Native Android"
+          description = "Native Android performance analytics SDK for Callstack PerformanceAnalytics"
           url = "https://github.com/callstackincubator/performance-analytics"
 
           licenses {

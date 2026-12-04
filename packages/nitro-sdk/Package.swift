@@ -3,7 +3,7 @@
 import Foundation
 import PackageDescription
 
-let name = "PerfKitNitro"
+let name = "PerformanceAnalyticsNitro"
 let generated = "nitrogen/generated"
 let nitroDependencies: [Target.Dependency] = [
   .product(name: "NitroModules", package: "nitro-core")
@@ -14,7 +14,7 @@ let cxxSettings: [CXXSetting] = [
   .disableWarning("nullability-extension"),
 ]
 let swiftSources = ["ios", "\(generated)/apple/swift"]
-let bridgeSources = ["c++", "PerfKitNitro-Swift-Cxx-Bridge.cpp", "PerfKitNitroAutolinking.cpp"]
+let bridgeSources = ["c++", "\(name)-Swift-Cxx-Bridge.cpp", "\(name)Autolinking.cpp"]
 let cxxSources = ["\(generated)/shared/c++"]
 
 // Bare-host integration. Nitrogen generates the bindings; this manifest owns the targets.

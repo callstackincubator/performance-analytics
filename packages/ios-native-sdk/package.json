@@ -2,7 +2,7 @@
   "name": "@callstack/performance-analytics-ios-native",
   "version": "0.2.1",
   "private": true,
-  "description": "Native iOS SDK package sources for Callstack Performance Analytics",
+  "description": "Native iOS SDK package sources for Callstack PerformanceAnalytics",
   "scripts": {
     "build:spm": "cd ../.. && xcodebuild -scheme CallstackPerformanceAnalytics -destination 'generic/platform=iOS Simulator' build",
     "lint:pod": "pod lib lint ../react-native-sdk/apple/CallstackPerformanceAnalytics.podspec --allow-warnings"

@@ -6,7 +6,7 @@ import com.callstack.performanceanalytics.CallstackPerformanceAnalytics
 import com.margelo.nitroui.runtime.NitroActivity
 import com.margelo.nitroui.runtime.NitroActivityInitializer
 
-class HybridPerfKit : HybridPerfKitSpec() {
+class HybridPerformanceAnalytics : HybridPerformanceAnalyticsSpec() {
   override fun setup(host: String, apiKey: String, sampleIntervalMs: Double,
                      enableBackgroundSampling: Boolean, autoInjectFCP: Boolean, enableTouchTracking: Boolean) {
     val interval = sampleIntervalMs.toLong()
@@ -25,13 +25,13 @@ class HybridPerfKit : HybridPerfKitSpec() {
     CallstackPerformanceAnalytics.flushNow(context)
   }
 
-  companion object : HybridPerfKitSpec.Companion, NitroActivityInitializer {
+  companion object : HybridPerformanceAnalyticsSpec.Companion, NitroActivityInitializer {
     private lateinit var context: Context
 
     override fun onCreate(activity: NitroActivity) {
       context = activity.applicationContext
     }
 
-    override fun constructor() = HybridPerfKit()
+    override fun constructor() = HybridPerformanceAnalytics()
   }
 }

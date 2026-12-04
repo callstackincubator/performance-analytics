@@ -7,7 +7,7 @@ package = JSON.parse(package_json)
 Pod::Spec.new do |s|
   s.name         = "CallstackPerformanceAnalytics"
   s.version      = package["version"]
-  s.summary      = "Native iOS SDK for Callstack Performance Analytics"
+  s.summary      = "Native iOS SDK for Callstack PerformanceAnalytics"
   s.homepage     = package["homepage"]
   s.license      = { :type => package["license"], :file => "../LICENSE" }
   s.authors      = package["author"]

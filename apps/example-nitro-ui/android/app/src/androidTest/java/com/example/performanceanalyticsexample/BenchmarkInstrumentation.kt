@@ -1,4 +1,4 @@
-package com.example.perfkitexample
+package com.example.performanceanalyticsexample
 
 import android.app.Activity
 import android.app.Instrumentation
@@ -88,7 +88,7 @@ class BenchmarkInstrumentation : Instrumentation() {
   }
 
   private fun measureHermes(): JSONObject {
-    val fixture = targetContext.cacheDir.resolve("perfkit-benchmark.hbc")
+    val fixture = targetContext.cacheDir.resolve("performance-analytics-benchmark.hbc")
     context.assets.open("benchmark.hbc").use { input ->
       fixture.outputStream().use { output -> input.copyTo(output) }
     }
