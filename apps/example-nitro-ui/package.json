@@ -1,0 +1,24 @@
+{
+  "name": "@callstack/performance-analytics-example-nitro-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun ./node_modules/.bin/nitro-ui start",
+    "ios": "bun ./node_modules/.bin/nitro-ui ios",
+    "android": "bun ./node_modules/.bin/nitro-ui android",
+    "typecheck": "bun ./node_modules/.bin/nitro-ui prepare && tsc --noEmit",
+    "prepare:nitro": "bun ./node_modules/.bin/nitro-ui prepare"
+  },
+  "dependencies": {
+    "@callstack/nitro-performance-analytics": "workspace:*",
+    "nitro-ui-cli": "0.3.0",
+    "nitro-ui-renderer": "0.3.0",
+    "react": "19.3.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "nitro-hermes": "0.3.0",
+    "nitro-ui-bundler": "0.3.0",
+    "typescript": "^6.0.3"
+  }
+}

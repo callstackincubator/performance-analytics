@@ -1964,6 +1964,14 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@callstack/nitro-performance-analytics@workspace:*, @callstack/nitro-performance-analytics@workspace:packages/nitro-sdk":
+  version: 0.0.0-use.local
+  resolution: "@callstack/nitro-performance-analytics@workspace:packages/nitro-sdk"
+  dependencies:
+    nitro-core: "npm:1.0.0-alpha.nightly.137.gd4793c40b8b8"
+  languageName: unknown
+  linkType: soft
+
 "@callstack/performance-analytics-android-native@workspace:packages/android-native-sdk":
   version: 0.0.0-use.local
   resolution: "@callstack/performance-analytics-android-native@workspace:packages/android-native-sdk"
@@ -1981,7 +1989,7 @@ __metadata:
   resolution: "@callstack/performance-analytics-example-expo@workspace:apps/example-expo"
   dependencies:
     "@babel/core": "npm:^7.29.7"
-    "@callstack/performance-analytics-react-native": "workspace:*"
+    "@callstack/react-native-performance-analytics": "workspace:*"
     "@expo/vector-icons": "npm:^15.0.2"
     "@react-native/metro-config": "npm:0.88.1"
     "@react-navigation/native": "npm:^7.1.8"
@@ -2011,17 +2019,17 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@callstack/performance-analytics-example-react-nitro@workspace:apps/example-react-nitro":
+"@callstack/performance-analytics-example-nitro-ui@workspace:apps/example-nitro-ui":
   version: 0.0.0-use.local
-  resolution: "@callstack/performance-analytics-example-react-nitro@workspace:apps/example-react-nitro"
+  resolution: "@callstack/performance-analytics-example-nitro-ui@workspace:apps/example-nitro-ui"
   dependencies:
-    "@callstack/performance-analytics-react-nitro": "workspace:*"
+    "@callstack/nitro-performance-analytics": "workspace:*"
     "@types/react": "npm:19.3.0"
+    nitro-hermes: "npm:0.3.0"
+    nitro-ui-bundler: "npm:0.3.0"
+    nitro-ui-cli: "npm:0.3.0"
+    nitro-ui-renderer: "npm:0.3.0"
     react: "npm:19.3.0"
-    react-nitro-bundler: "npm:0.0.1-alpha.17"
-    react-nitro-cli: "npm:0.0.1-alpha.17"
-    react-nitro-hermes: "npm:0.0.1-alpha.17"
-    react-nitro-renderer: "npm:0.0.1-alpha.17"
     typescript: "npm:^6.0.3"
   languageName: unknown
   linkType: soft
@@ -2033,7 +2041,7 @@ __metadata:
     "@babel/core": "npm:^7.25.2"
     "@babel/preset-env": "npm:^7.25.3"
     "@babel/runtime": "npm:^7.25.0"
-    "@callstack/performance-analytics-react-native": "workspace:*"
+    "@callstack/react-native-performance-analytics": "workspace:*"
     "@react-native-community/cli": "npm:21.0.0-alpha.1"
     "@react-native/babel-preset": "npm:0.89.0-rc.3"
     "@react-native/community-cli-plugin": "npm:0.89.0-rc.3"
@@ -2084,23 +2092,15 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@callstack/performance-analytics-react-native@workspace:*, @callstack/performance-analytics-react-native@workspace:packages/react-native-sdk":
+"@callstack/react-native-performance-analytics@workspace:*, @callstack/react-native-performance-analytics@workspace:packages/react-native-sdk":
   version: 0.0.0-use.local
-  resolution: "@callstack/performance-analytics-react-native@workspace:packages/react-native-sdk"
+  resolution: "@callstack/react-native-performance-analytics@workspace:packages/react-native-sdk"
   dependencies:
     react-native-builder-bob: "npm:^0.40.18"
     typescript: "npm:^5.9.3"
   peerDependencies:
     react: "*"
     react-native: ">=0.87.0 || ^0.89.0-rc.3"
-  languageName: unknown
-  linkType: soft
-
-"@callstack/performance-analytics-react-nitro@workspace:*, @callstack/performance-analytics-react-nitro@workspace:packages/react-nitro-sdk":
-  version: 0.0.0-use.local
-  resolution: "@callstack/performance-analytics-react-nitro@workspace:packages/react-nitro-sdk"
-  dependencies:
-    nitro-core: "npm:1.0.0-alpha.nightly.137.gd4793c40b8b8"
   languageName: unknown
   linkType: soft
 
@@ -3561,17 +3561,143 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@oxc-project/types@npm:=0.150.0":
-  version: 0.150.0
-  resolution: "@oxc-project/types@npm:0.150.0"
-  checksum: 10c0/e8b72ce72f5cd56b6c1da67dd65677c54850354acb0d2493016c791088f5cad991ba14ea79948ed766f62f6b6048e5de8ace163e154c8f21c550753052ccfe42
+"@oxc-project/types@npm:0.160.0, @oxc-project/types@npm:=0.160.0":
+  version: 0.160.0
+  resolution: "@oxc-project/types@npm:0.160.0"
+  checksum: 10c0/dd8d6d2f18ff7d7b379bd034ee6695004aada0a79e62e04e87e6705dd02ed030146fcdb2eb5340d95557246456afc64794e881a4f20bf5f5d9c5b61f52482730
   languageName: node
   linkType: hard
 
-"@oxc-project/types@npm:=0.151.0":
-  version: 0.151.0
-  resolution: "@oxc-project/types@npm:0.151.0"
-  checksum: 10c0/7dac5399345abf368449735c31c218439e6c3a2acf7b8cbc715a88b45989390208f61bea0f3eb28bee5a034a509a7f4142ae60069e6611b07c70a30867c8ca84
+"@oxc-transform-react/binding-android-arm-eabi@npm:0.156.0":
+  version: 0.156.0
+  resolution: "@oxc-transform-react/binding-android-arm-eabi@npm:0.156.0"
+  conditions: os=android & cpu=arm
+  languageName: node
+  linkType: hard
+
+"@oxc-transform-react/binding-android-arm64@npm:0.156.0":
+  version: 0.156.0
+  resolution: "@oxc-transform-react/binding-android-arm64@npm:0.156.0"
+  conditions: os=android & cpu=arm64
+  languageName: node
+  linkType: hard
+
+"@oxc-transform-react/binding-darwin-arm64@npm:0.156.0":
+  version: 0.156.0
+  resolution: "@oxc-transform-react/binding-darwin-arm64@npm:0.156.0"
+  conditions: os=darwin & cpu=arm64
+  languageName: node
+  linkType: hard
+
+"@oxc-transform-react/binding-darwin-x64@npm:0.156.0":
+  version: 0.156.0
+  resolution: "@oxc-transform-react/binding-darwin-x64@npm:0.156.0"
+  conditions: os=darwin & cpu=x64
+  languageName: node
+  linkType: hard
+
+"@oxc-transform-react/binding-freebsd-x64@npm:0.156.0":
+  version: 0.156.0
+  resolution: "@oxc-transform-react/binding-freebsd-x64@npm:0.156.0"
+  conditions: os=freebsd & cpu=x64
+  languageName: node
+  linkType: hard
+
+"@oxc-transform-react/binding-linux-arm-gnueabihf@npm:0.156.0":
+  version: 0.156.0
+  resolution: "@oxc-transform-react/binding-linux-arm-gnueabihf@npm:0.156.0"
+  conditions: os=linux & cpu=arm
+  languageName: node
+  linkType: hard
+
+"@oxc-transform-react/binding-linux-arm-musleabihf@npm:0.156.0":
+  version: 0.156.0
+  resolution: "@oxc-transform-react/binding-linux-arm-musleabihf@npm:0.156.0"
+  conditions: os=linux & cpu=arm
+  languageName: node
+  linkType: hard
+
+"@oxc-transform-react/binding-linux-arm64-gnu@npm:0.156.0":
+  version: 0.156.0
+  resolution: "@oxc-transform-react/binding-linux-arm64-gnu@npm:0.156.0"
+  conditions: os=linux & cpu=arm64 & libc=glibc
+  languageName: node
+  linkType: hard
+
+"@oxc-transform-react/binding-linux-arm64-musl@npm:0.156.0":
+  version: 0.156.0
+  resolution: "@oxc-transform-react/binding-linux-arm64-musl@npm:0.156.0"
+  conditions: os=linux & cpu=arm64 & libc=musl
+  languageName: node
+  linkType: hard
+
+"@oxc-transform-react/binding-linux-ppc64-gnu@npm:0.156.0":
+  version: 0.156.0
+  resolution: "@oxc-transform-react/binding-linux-ppc64-gnu@npm:0.156.0"
+  conditions: os=linux & cpu=ppc64 & libc=glibc
+  languageName: node
+  linkType: hard
+
+"@oxc-transform-react/binding-linux-riscv64-gnu@npm:0.156.0":
+  version: 0.156.0
+  resolution: "@oxc-transform-react/binding-linux-riscv64-gnu@npm:0.156.0"
+  conditions: os=linux & cpu=riscv64 & libc=glibc
+  languageName: node
+  linkType: hard
+
+"@oxc-transform-react/binding-linux-riscv64-musl@npm:0.156.0":
+  version: 0.156.0
+  resolution: "@oxc-transform-react/binding-linux-riscv64-musl@npm:0.156.0"
+  conditions: os=linux & cpu=riscv64 & libc=musl
+  languageName: node
+  linkType: hard
+
+"@oxc-transform-react/binding-linux-s390x-gnu@npm:0.156.0":
+  version: 0.156.0
+  resolution: "@oxc-transform-react/binding-linux-s390x-gnu@npm:0.156.0"
+  conditions: os=linux & cpu=s390x & libc=glibc
+  languageName: node
+  linkType: hard
+
+"@oxc-transform-react/binding-linux-x64-gnu@npm:0.156.0":
+  version: 0.156.0
+  resolution: "@oxc-transform-react/binding-linux-x64-gnu@npm:0.156.0"
+  conditions: os=linux & cpu=x64 & libc=glibc
+  languageName: node
+  linkType: hard
+
+"@oxc-transform-react/binding-linux-x64-musl@npm:0.156.0":
+  version: 0.156.0
+  resolution: "@oxc-transform-react/binding-linux-x64-musl@npm:0.156.0"
+  conditions: os=linux & cpu=x64 & libc=musl
+  languageName: node
+  linkType: hard
+
+"@oxc-transform-react/binding-openharmony-arm64@npm:0.156.0":
+  version: 0.156.0
+  resolution: "@oxc-transform-react/binding-openharmony-arm64@npm:0.156.0"
+  conditions: os=openharmony & cpu=arm64
+  languageName: node
+  linkType: hard
+
+"@oxc-transform-react/binding-win32-arm64-msvc@npm:0.156.0":
+  version: 0.156.0
+  resolution: "@oxc-transform-react/binding-win32-arm64-msvc@npm:0.156.0"
+  conditions: os=win32 & cpu=arm64
+  languageName: node
+  linkType: hard
+
+"@oxc-transform-react/binding-win32-ia32-msvc@npm:0.156.0":
+  version: 0.156.0
+  resolution: "@oxc-transform-react/binding-win32-ia32-msvc@npm:0.156.0"
+  conditions: os=win32 & cpu=ia32
+  languageName: node
+  linkType: hard
+
+"@oxc-transform-react/binding-win32-x64-msvc@npm:0.156.0":
+  version: 0.156.0
+  resolution: "@oxc-transform-react/binding-win32-x64-msvc@npm:0.156.0"
+  conditions: os=win32 & cpu=x64
   languageName: node
   linkType: hard
 
@@ -4650,217 +4776,121 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@rolldown/binding-android-arm-eabi@npm:1.2.10":
-  version: 1.2.10
-  resolution: "@rolldown/binding-android-arm-eabi@npm:1.2.10"
+"@rolldown/binding-android-arm-eabi@npm:1.3.4":
+  version: 1.3.4
+  resolution: "@rolldown/binding-android-arm-eabi@npm:1.3.4"
   conditions: os=android & cpu=arm
   languageName: node
   linkType: hard
 
-"@rolldown/binding-android-arm-eabi@npm:1.2.9":
-  version: 1.2.9
-  resolution: "@rolldown/binding-android-arm-eabi@npm:1.2.9"
-  conditions: os=android & cpu=arm
-  languageName: node
-  linkType: hard
-
-"@rolldown/binding-android-arm64@npm:1.2.10":
-  version: 1.2.10
-  resolution: "@rolldown/binding-android-arm64@npm:1.2.10"
+"@rolldown/binding-android-arm64@npm:1.3.4":
+  version: 1.3.4
+  resolution: "@rolldown/binding-android-arm64@npm:1.3.4"
   conditions: os=android & cpu=arm64
   languageName: node
   linkType: hard
 
-"@rolldown/binding-android-arm64@npm:1.2.9":
-  version: 1.2.9
-  resolution: "@rolldown/binding-android-arm64@npm:1.2.9"
-  conditions: os=android & cpu=arm64
-  languageName: node
-  linkType: hard
-
-"@rolldown/binding-darwin-arm64@npm:1.2.10":
-  version: 1.2.10
-  resolution: "@rolldown/binding-darwin-arm64@npm:1.2.10"
+"@rolldown/binding-darwin-arm64@npm:1.3.4":
+  version: 1.3.4
+  resolution: "@rolldown/binding-darwin-arm64@npm:1.3.4"
   conditions: os=darwin & cpu=arm64
   languageName: node
   linkType: hard
 
-"@rolldown/binding-darwin-arm64@npm:1.2.9":
-  version: 1.2.9
-  resolution: "@rolldown/binding-darwin-arm64@npm:1.2.9"
-  conditions: os=darwin & cpu=arm64
-  languageName: node
-  linkType: hard
-
-"@rolldown/binding-darwin-x64@npm:1.2.10":
-  version: 1.2.10
-  resolution: "@rolldown/binding-darwin-x64@npm:1.2.10"
+"@rolldown/binding-darwin-x64@npm:1.3.4":
+  version: 1.3.4
+  resolution: "@rolldown/binding-darwin-x64@npm:1.3.4"
   conditions: os=darwin & cpu=x64
   languageName: node
   linkType: hard
 
-"@rolldown/binding-darwin-x64@npm:1.2.9":
-  version: 1.2.9
-  resolution: "@rolldown/binding-darwin-x64@npm:1.2.9"
-  conditions: os=darwin & cpu=x64
-  languageName: node
-  linkType: hard
-
-"@rolldown/binding-freebsd-x64@npm:1.2.10":
-  version: 1.2.10
-  resolution: "@rolldown/binding-freebsd-x64@npm:1.2.10"
+"@rolldown/binding-freebsd-x64@npm:1.3.4":
+  version: 1.3.4
+  resolution: "@rolldown/binding-freebsd-x64@npm:1.3.4"
   conditions: os=freebsd & cpu=x64
   languageName: node
   linkType: hard
 
-"@rolldown/binding-freebsd-x64@npm:1.2.9":
-  version: 1.2.9
-  resolution: "@rolldown/binding-freebsd-x64@npm:1.2.9"
-  conditions: os=freebsd & cpu=x64
-  languageName: node
-  linkType: hard
-
-"@rolldown/binding-linux-arm-gnueabihf@npm:1.2.10":
-  version: 1.2.10
-  resolution: "@rolldown/binding-linux-arm-gnueabihf@npm:1.2.10"
+"@rolldown/binding-linux-arm-gnueabihf@npm:1.3.4":
+  version: 1.3.4
+  resolution: "@rolldown/binding-linux-arm-gnueabihf@npm:1.3.4"
   conditions: os=linux & cpu=arm
   languageName: node
   linkType: hard
 
-"@rolldown/binding-linux-arm-gnueabihf@npm:1.2.9":
-  version: 1.2.9
-  resolution: "@rolldown/binding-linux-arm-gnueabihf@npm:1.2.9"
-  conditions: os=linux & cpu=arm
-  languageName: node
-  linkType: hard
-
-"@rolldown/binding-linux-arm64-gnu@npm:1.2.10":
-  version: 1.2.10
-  resolution: "@rolldown/binding-linux-arm64-gnu@npm:1.2.10"
+"@rolldown/binding-linux-arm64-gnu@npm:1.3.4":
+  version: 1.3.4
+  resolution: "@rolldown/binding-linux-arm64-gnu@npm:1.3.4"
   conditions: os=linux & cpu=arm64 & libc=glibc
   languageName: node
   linkType: hard
 
-"@rolldown/binding-linux-arm64-gnu@npm:1.2.9":
-  version: 1.2.9
-  resolution: "@rolldown/binding-linux-arm64-gnu@npm:1.2.9"
-  conditions: os=linux & cpu=arm64 & libc=glibc
-  languageName: node
-  linkType: hard
-
-"@rolldown/binding-linux-arm64-musl@npm:1.2.10":
-  version: 1.2.10
-  resolution: "@rolldown/binding-linux-arm64-musl@npm:1.2.10"
+"@rolldown/binding-linux-arm64-musl@npm:1.3.4":
+  version: 1.3.4
+  resolution: "@rolldown/binding-linux-arm64-musl@npm:1.3.4"
   conditions: os=linux & cpu=arm64 & libc=musl
   languageName: node
   linkType: hard
 
-"@rolldown/binding-linux-arm64-musl@npm:1.2.9":
-  version: 1.2.9
-  resolution: "@rolldown/binding-linux-arm64-musl@npm:1.2.9"
-  conditions: os=linux & cpu=arm64 & libc=musl
-  languageName: node
-  linkType: hard
-
-"@rolldown/binding-linux-ppc64-gnu@npm:1.2.10":
-  version: 1.2.10
-  resolution: "@rolldown/binding-linux-ppc64-gnu@npm:1.2.10"
+"@rolldown/binding-linux-ppc64-gnu@npm:1.3.4":
+  version: 1.3.4
+  resolution: "@rolldown/binding-linux-ppc64-gnu@npm:1.3.4"
   conditions: os=linux & cpu=ppc64 & libc=glibc
   languageName: node
   linkType: hard
 
-"@rolldown/binding-linux-ppc64-gnu@npm:1.2.9":
-  version: 1.2.9
-  resolution: "@rolldown/binding-linux-ppc64-gnu@npm:1.2.9"
-  conditions: os=linux & cpu=ppc64 & libc=glibc
-  languageName: node
-  linkType: hard
-
-"@rolldown/binding-linux-s390x-gnu@npm:1.2.10":
-  version: 1.2.10
-  resolution: "@rolldown/binding-linux-s390x-gnu@npm:1.2.10"
+"@rolldown/binding-linux-s390x-gnu@npm:1.3.4":
+  version: 1.3.4
+  resolution: "@rolldown/binding-linux-s390x-gnu@npm:1.3.4"
   conditions: os=linux & cpu=s390x & libc=glibc
   languageName: node
   linkType: hard
 
-"@rolldown/binding-linux-s390x-gnu@npm:1.2.9":
-  version: 1.2.9
-  resolution: "@rolldown/binding-linux-s390x-gnu@npm:1.2.9"
-  conditions: os=linux & cpu=s390x & libc=glibc
-  languageName: node
-  linkType: hard
-
-"@rolldown/binding-linux-x64-gnu@npm:1.2.10":
-  version: 1.2.10
-  resolution: "@rolldown/binding-linux-x64-gnu@npm:1.2.10"
+"@rolldown/binding-linux-x64-gnu@npm:1.3.4":
+  version: 1.3.4
+  resolution: "@rolldown/binding-linux-x64-gnu@npm:1.3.4"
   conditions: os=linux & cpu=x64 & libc=glibc
   languageName: node
   linkType: hard
 
-"@rolldown/binding-linux-x64-gnu@npm:1.2.9":
-  version: 1.2.9
-  resolution: "@rolldown/binding-linux-x64-gnu@npm:1.2.9"
-  conditions: os=linux & cpu=x64 & libc=glibc
-  languageName: node
-  linkType: hard
-
-"@rolldown/binding-linux-x64-musl@npm:1.2.10":
-  version: 1.2.10
-  resolution: "@rolldown/binding-linux-x64-musl@npm:1.2.10"
+"@rolldown/binding-linux-x64-musl@npm:1.3.4":
+  version: 1.3.4
+  resolution: "@rolldown/binding-linux-x64-musl@npm:1.3.4"
   conditions: os=linux & cpu=x64 & libc=musl
   languageName: node
   linkType: hard
 
-"@rolldown/binding-linux-x64-musl@npm:1.2.9":
-  version: 1.2.9
-  resolution: "@rolldown/binding-linux-x64-musl@npm:1.2.9"
-  conditions: os=linux & cpu=x64 & libc=musl
-  languageName: node
-  linkType: hard
-
-"@rolldown/binding-openharmony-arm64@npm:1.2.10":
-  version: 1.2.10
-  resolution: "@rolldown/binding-openharmony-arm64@npm:1.2.10"
+"@rolldown/binding-openharmony-arm64@npm:1.3.4":
+  version: 1.3.4
+  resolution: "@rolldown/binding-openharmony-arm64@npm:1.3.4"
   conditions: os=openharmony & cpu=arm64
   languageName: node
   linkType: hard
 
-"@rolldown/binding-openharmony-arm64@npm:1.2.9":
-  version: 1.2.9
-  resolution: "@rolldown/binding-openharmony-arm64@npm:1.2.9"
-  conditions: os=openharmony & cpu=arm64
+"@rolldown/binding-wasm32-wasi@npm:1.3.4":
+  version: 1.3.4
+  resolution: "@rolldown/binding-wasm32-wasi@npm:1.3.4"
+  dependencies:
+    "@oxc-project/types": "npm:0.160.0"
+  conditions: cpu=wasm32
   languageName: node
   linkType: hard
 
-"@rolldown/binding-win32-arm64-msvc@npm:1.2.10":
-  version: 1.2.10
-  resolution: "@rolldown/binding-win32-arm64-msvc@npm:1.2.10"
+"@rolldown/binding-win32-arm64-msvc@npm:1.3.4":
+  version: 1.3.4
+  resolution: "@rolldown/binding-win32-arm64-msvc@npm:1.3.4"
   conditions: os=win32 & cpu=arm64
   languageName: node
   linkType: hard
 
-"@rolldown/binding-win32-arm64-msvc@npm:1.2.9":
-  version: 1.2.9
-  resolution: "@rolldown/binding-win32-arm64-msvc@npm:1.2.9"
-  conditions: os=win32 & cpu=arm64
-  languageName: node
-  linkType: hard
-
-"@rolldown/binding-win32-x64-msvc@npm:1.2.10":
-  version: 1.2.10
-  resolution: "@rolldown/binding-win32-x64-msvc@npm:1.2.10"
+"@rolldown/binding-win32-x64-msvc@npm:1.3.4":
+  version: 1.3.4
+  resolution: "@rolldown/binding-win32-x64-msvc@npm:1.3.4"
   conditions: os=win32 & cpu=x64
   languageName: node
   linkType: hard
 
-"@rolldown/binding-win32-x64-msvc@npm:1.2.9":
-  version: 1.2.9
-  resolution: "@rolldown/binding-win32-x64-msvc@npm:1.2.9"
-  conditions: os=win32 & cpu=x64
-  languageName: node
-  linkType: hard
-
-"@rolldown/pluginutils@npm:^1.0.0":
+"@rolldown/pluginutils@npm:^1.0.0, @rolldown/pluginutils@npm:^1.0.1":
   version: 1.1.1
   resolution: "@rolldown/pluginutils@npm:1.1.1"
   checksum: 10c0/ee35ab757a5b6cc296a13abfd3b1f998ef141a6bf302f2d25eee53ab9cb1aea265bea0d55495664f02e91c38c3995c79773ea8e14213089d9c31c1821997b606
@@ -5498,6 +5528,27 @@ __metadata:
   version: 1.3.0
   resolution: "@ungap/structured-clone@npm:1.3.0"
   checksum: 10c0/0fc3097c2540ada1fc340ee56d58d96b5b536a2a0dab6e3ec17d4bfc8c4c86db345f61a375a8185f9da96f01c69678f836a2b57eeaa9e4b8eeafd26428e57b0a
+  languageName: node
+  linkType: hard
+
+"@vitejs/plugin-react@npm:6.3.0":
+  version: 6.3.0
+  resolution: "@vitejs/plugin-react@npm:6.3.0"
+  dependencies:
+    "@rolldown/pluginutils": "npm:^1.0.1"
+  peerDependencies:
+    "@rolldown/plugin-babel": ^0.1.7 || ^0.2.0 || ^0.3.0
+    babel-plugin-react-compiler: ^1.0.0
+    oxc-transform-react: ">=0.152.0 <0.157.0"
+    vite: ^8.0.0
+  peerDependenciesMeta:
+    "@rolldown/plugin-babel":
+      optional: true
+    babel-plugin-react-compiler:
+      optional: true
+    oxc-transform-react:
+      optional: true
+  checksum: 10c0/4a938ca2deda70f25738ae6c2397f03b22a0690205f1a519b84fb175542912d4a9db2343b5505c113bf5c7ab5975a504f8ff75a817f1c6716db0e12338289dbc
   languageName: node
   linkType: hard
 
@@ -8862,7 +8913,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"fsevents@npm:^2.3.2":
+"fsevents@npm:^2.3.2, fsevents@npm:~2.3.3":
   version: 2.3.3
   resolution: "fsevents@npm:2.3.3"
   dependencies:
@@ -8872,7 +8923,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"fsevents@patch:fsevents@npm%3A^2.3.2#optional!builtin<compat/fsevents>":
+"fsevents@patch:fsevents@npm%3A^2.3.2#optional!builtin<compat/fsevents>, fsevents@patch:fsevents@npm%3A~2.3.3#optional!builtin<compat/fsevents>":
   version: 2.3.3
   resolution: "fsevents@patch:fsevents@npm%3A2.3.3#optional!builtin<compat/fsevents>::version=2.3.3&hash=df0bf1"
   dependencies:
@@ -10494,9 +10545,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"lightningcss-android-arm64@npm:1.33.0":
+  version: 1.33.0
+  resolution: "lightningcss-android-arm64@npm:1.33.0"
+  conditions: os=android & cpu=arm64
+  languageName: node
+  linkType: hard
+
 "lightningcss-darwin-arm64@npm:1.31.1":
   version: 1.31.1
   resolution: "lightningcss-darwin-arm64@npm:1.31.1"
+  conditions: os=darwin & cpu=arm64
+  languageName: node
+  linkType: hard
+
+"lightningcss-darwin-arm64@npm:1.33.0":
+  version: 1.33.0
+  resolution: "lightningcss-darwin-arm64@npm:1.33.0"
   conditions: os=darwin & cpu=arm64
   languageName: node
   linkType: hard
@@ -10508,9 +10573,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"lightningcss-darwin-x64@npm:1.33.0":
+  version: 1.33.0
+  resolution: "lightningcss-darwin-x64@npm:1.33.0"
+  conditions: os=darwin & cpu=x64
+  languageName: node
+  linkType: hard
+
 "lightningcss-freebsd-x64@npm:1.31.1":
   version: 1.31.1
   resolution: "lightningcss-freebsd-x64@npm:1.31.1"
+  conditions: os=freebsd & cpu=x64
+  languageName: node
+  linkType: hard
+
+"lightningcss-freebsd-x64@npm:1.33.0":
+  version: 1.33.0
+  resolution: "lightningcss-freebsd-x64@npm:1.33.0"
   conditions: os=freebsd & cpu=x64
   languageName: node
   linkType: hard
@@ -10522,9 +10601,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"lightningcss-linux-arm-gnueabihf@npm:1.33.0":
+  version: 1.33.0
+  resolution: "lightningcss-linux-arm-gnueabihf@npm:1.33.0"
+  conditions: os=linux & cpu=arm
+  languageName: node
+  linkType: hard
+
 "lightningcss-linux-arm64-gnu@npm:1.31.1":
   version: 1.31.1
   resolution: "lightningcss-linux-arm64-gnu@npm:1.31.1"
+  conditions: os=linux & cpu=arm64 & libc=glibc
+  languageName: node
+  linkType: hard
+
+"lightningcss-linux-arm64-gnu@npm:1.33.0":
+  version: 1.33.0
+  resolution: "lightningcss-linux-arm64-gnu@npm:1.33.0"
   conditions: os=linux & cpu=arm64 & libc=glibc
   languageName: node
   linkType: hard
@@ -10536,9 +10629,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"lightningcss-linux-arm64-musl@npm:1.33.0":
+  version: 1.33.0
+  resolution: "lightningcss-linux-arm64-musl@npm:1.33.0"
+  conditions: os=linux & cpu=arm64 & libc=musl
+  languageName: node
+  linkType: hard
+
 "lightningcss-linux-x64-gnu@npm:1.31.1":
   version: 1.31.1
   resolution: "lightningcss-linux-x64-gnu@npm:1.31.1"
+  conditions: os=linux & cpu=x64 & libc=glibc
+  languageName: node
+  linkType: hard
+
+"lightningcss-linux-x64-gnu@npm:1.33.0":
+  version: 1.33.0
+  resolution: "lightningcss-linux-x64-gnu@npm:1.33.0"
   conditions: os=linux & cpu=x64 & libc=glibc
   languageName: node
   linkType: hard
@@ -10550,6 +10657,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"lightningcss-linux-x64-musl@npm:1.33.0":
+  version: 1.33.0
+  resolution: "lightningcss-linux-x64-musl@npm:1.33.0"
+  conditions: os=linux & cpu=x64 & libc=musl
+  languageName: node
+  linkType: hard
+
 "lightningcss-win32-arm64-msvc@npm:1.31.1":
   version: 1.31.1
   resolution: "lightningcss-win32-arm64-msvc@npm:1.31.1"
@@ -10557,9 +10671,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"lightningcss-win32-arm64-msvc@npm:1.33.0":
+  version: 1.33.0
+  resolution: "lightningcss-win32-arm64-msvc@npm:1.33.0"
+  conditions: os=win32 & cpu=arm64
+  languageName: node
+  linkType: hard
+
 "lightningcss-win32-x64-msvc@npm:1.31.1":
   version: 1.31.1
   resolution: "lightningcss-win32-x64-msvc@npm:1.31.1"
+  conditions: os=win32 & cpu=x64
+  languageName: node
+  linkType: hard
+
+"lightningcss-win32-x64-msvc@npm:1.33.0":
+  version: 1.33.0
+  resolution: "lightningcss-win32-x64-msvc@npm:1.33.0"
   conditions: os=win32 & cpu=x64
   languageName: node
   linkType: hard
@@ -10604,6 +10732,49 @@ __metadata:
     lightningcss-win32-x64-msvc:
       optional: true
   checksum: 10c0/c6754b305d4a73652e472fc0d7d65384a6e16c336ea61068eca60de2a45bd5c30abbf012358b82eac56ee98b5d88028932cda5268ff61967cffa400b9e7ee2ba
+  languageName: node
+  linkType: hard
+
+"lightningcss@npm:^1.33.0":
+  version: 1.33.0
+  resolution: "lightningcss@npm:1.33.0"
+  dependencies:
+    detect-libc: "npm:^2.0.3"
+    lightningcss-android-arm64: "npm:1.33.0"
+    lightningcss-darwin-arm64: "npm:1.33.0"
+    lightningcss-darwin-x64: "npm:1.33.0"
+    lightningcss-freebsd-x64: "npm:1.33.0"
+    lightningcss-linux-arm-gnueabihf: "npm:1.33.0"
+    lightningcss-linux-arm64-gnu: "npm:1.33.0"
+    lightningcss-linux-arm64-musl: "npm:1.33.0"
+    lightningcss-linux-x64-gnu: "npm:1.33.0"
+    lightningcss-linux-x64-musl: "npm:1.33.0"
+    lightningcss-win32-arm64-msvc: "npm:1.33.0"
+    lightningcss-win32-x64-msvc: "npm:1.33.0"
+  dependenciesMeta:
+    lightningcss-android-arm64:
+      optional: true
+    lightningcss-darwin-arm64:
+      optional: true
+    lightningcss-darwin-x64:
+      optional: true
+    lightningcss-freebsd-x64:
+      optional: true
+    lightningcss-linux-arm-gnueabihf:
+      optional: true
+    lightningcss-linux-arm64-gnu:
+      optional: true
+    lightningcss-linux-arm64-musl:
+      optional: true
+    lightningcss-linux-x64-gnu:
+      optional: true
+    lightningcss-linux-x64-musl:
+      optional: true
+    lightningcss-win32-arm64-msvc:
+      optional: true
+    lightningcss-win32-x64-msvc:
+      optional: true
+  checksum: 10c0/ce1f8279fbae636dbf37fa6e7385d5f98ed881d72af3362f24afbd4685e19c1fcdfecf17e5dd77f2ebee3d0c23ade276230d85842d07292229a2cffba8ff20a3
   languageName: node
   linkType: hard
 
@@ -11848,6 +12019,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"napi-windows-process-start-time@npm:^0.1.0":
+  version: 0.1.0
+  resolution: "napi-windows-process-start-time@npm:0.1.0"
+  conditions: os=win32 & (cpu=x64 | cpu=arm64)
+  languageName: node
+  linkType: hard
+
 "natural-compare@npm:^1.4.0":
   version: 1.4.0
   resolution: "natural-compare@npm:1.4.0"
@@ -11903,6 +12081,193 @@ __metadata:
   version: 1.0.0-alpha.nightly.137.gd4793c40b8b8
   resolution: "nitro-core@npm:1.0.0-alpha.nightly.137.gd4793c40b8b8"
   checksum: 10c0/ab8fa7168871a1e50f50a8b5a8b2a6781b455f9a408f94247da3a05aa7558db8ea69a7137c9f8906540725623cf969630b55696e03255625a0745b80f149c1ab
+  languageName: node
+  linkType: hard
+
+"nitro-hermes-darwin-arm64@npm:0.0.0-g26fbb82fad39d9d06901adb1d6d630dacc84c877.b3bb940fc2ef06cd7":
+  version: 0.0.0-g26fbb82fad39d9d06901adb1d6d630dacc84c877.b3bb940fc2ef06cd7
+  resolution: "nitro-hermes-darwin-arm64@npm:0.0.0-g26fbb82fad39d9d06901adb1d6d630dacc84c877.b3bb940fc2ef06cd7"
+  conditions: os=darwin & cpu=arm64
+  languageName: node
+  linkType: hard
+
+"nitro-hermes-linux-x64@npm:0.0.0-g26fbb82fad39d9d06901adb1d6d630dacc84c877.b3bb940fc2ef06cd7":
+  version: 0.0.0-g26fbb82fad39d9d06901adb1d6d630dacc84c877.b3bb940fc2ef06cd7
+  resolution: "nitro-hermes-linux-x64@npm:0.0.0-g26fbb82fad39d9d06901adb1d6d630dacc84c877.b3bb940fc2ef06cd7"
+  conditions: os=linux & cpu=x64
+  languageName: node
+  linkType: hard
+
+"nitro-hermes-windows64@npm:0.0.0-g26fbb82fad39d9d06901adb1d6d630dacc84c877.b3bb940fc2ef06cd7":
+  version: 0.0.0-g26fbb82fad39d9d06901adb1d6d630dacc84c877.b3bb940fc2ef06cd7
+  resolution: "nitro-hermes-windows64@npm:0.0.0-g26fbb82fad39d9d06901adb1d6d630dacc84c877.b3bb940fc2ef06cd7"
+  conditions: os=win32 & cpu=x64
+  languageName: node
+  linkType: hard
+
+"nitro-hermes@npm:0.3.0":
+  version: 0.3.0
+  resolution: "nitro-hermes@npm:0.3.0"
+  dependencies:
+    nitro-hermes-darwin-arm64: "npm:0.0.0-g26fbb82fad39d9d06901adb1d6d630dacc84c877.b3bb940fc2ef06cd7"
+    nitro-hermes-linux-x64: "npm:0.0.0-g26fbb82fad39d9d06901adb1d6d630dacc84c877.b3bb940fc2ef06cd7"
+    nitro-hermes-windows64: "npm:0.0.0-g26fbb82fad39d9d06901adb1d6d630dacc84c877.b3bb940fc2ef06cd7"
+  dependenciesMeta:
+    nitro-hermes-darwin-arm64:
+      optional: true
+    nitro-hermes-linux-x64:
+      optional: true
+    nitro-hermes-windows64:
+      optional: true
+  checksum: 10c0/ea61887bab7dce16706c0bca60cbbf246b16c39ec82b34e7e4cc0539e99ed7a02b448a3d9912db0ef19a5c51803182a37adf34952cfcd61a55239a2108b3f038
+  conditions: (os=darwin | os=linux | os=win32) & (cpu=arm64 | cpu=x64)
+  languageName: node
+  linkType: hard
+
+"nitro-networking@npm:0.3.0":
+  version: 0.3.0
+  resolution: "nitro-networking@npm:0.3.0"
+  dependencies:
+    event-target-shim: "npm:5.0.1"
+    nitro-core: "npm:1.0.0-alpha.nightly.137.gd4793c40b8b8"
+    web-streams-polyfill: "npm:4.2.0"
+  checksum: 10c0/5414bf6960cd20245b245235bc707f3086ae33f294046c4e4773bf3708b02c262d66f964e6b0e1171909710a06efd8542222be7e5165fb88848560111aac1b76
+  languageName: node
+  linkType: hard
+
+"nitro-ui-bundler@npm:0.3.0":
+  version: 0.3.0
+  resolution: "nitro-ui-bundler@npm:0.3.0"
+  dependencies:
+    "@vitejs/plugin-react": "npm:6.3.0"
+    launch-editor: "npm:^2.14.1"
+    nitro-hermes: "npm:0.3.0"
+    nitro-networking: "npm:0.3.0"
+    nitro-ui-core: "npm:0.3.0"
+    nitro-ui-dev: "npm:0.3.0"
+    nitro-ui-renderer: "npm:0.3.0"
+    nitro-ui-runtime: "npm:0.3.0"
+    oxc-transform-react: "npm:0.156.0"
+    oxc-walker: "npm:^1.1.1"
+    react-refresh: "npm:^0.19.0"
+    rolldown: "npm:1.3.4"
+    shiki: "npm:^4.4.3"
+    vite: "npm:8.4.0"
+  checksum: 10c0/ded356fbe4434f4ca6c02164a3d1fe0f9693f5785c75095737cb8b5c9849564c8675c87bd61b5071c00856bee334d65ebc3711e34470d6007437e84d5a24220a
+  languageName: node
+  linkType: hard
+
+"nitro-ui-cli@npm:0.3.0":
+  version: 0.3.0
+  resolution: "nitro-ui-cli@npm:0.3.0"
+  dependencies:
+    nitro-core: "npm:1.0.0-alpha.nightly.137.gd4793c40b8b8"
+    nitro-hermes: "npm:0.3.0"
+    nitro-networking: "npm:0.3.0"
+    nitro-ui-bundler: "npm:0.3.0"
+    nitro-ui-core: "npm:0.3.0"
+    nitro-ui-dev: "npm:0.3.0"
+    nitro-ui-harness: "npm:0.3.0"
+    nitro-ui-layout: "npm:0.3.0"
+    nitro-ui-layout-starlight: "npm:0.3.0"
+    nitro-ui-navigation: "npm:0.3.0"
+    nitro-ui-renderer: "npm:0.3.0"
+    nitro-ui-runtime: "npm:0.3.0"
+    nitrogen: "npm:1.0.0-alpha.nightly.137.gd4793c40b8b8"
+    zod: "npm:4.6.7"
+  bin:
+    nitro-ui: src/bin.js
+  checksum: 10c0/992e3bd63826533d0658a525d1e8522641636e2fd2871ae7dd677a146cb934363332332c2c7ad446d954d76866602e0f69367b32878240b1383bfe1e671b3c7f
+  languageName: node
+  linkType: hard
+
+"nitro-ui-core@npm:0.3.0":
+  version: 0.3.0
+  resolution: "nitro-ui-core@npm:0.3.0"
+  dependencies:
+    nitro-core: "npm:1.0.0-alpha.nightly.137.gd4793c40b8b8"
+  checksum: 10c0/94b93157b889cac3d3531619aec70d537d473229c5f97c0da271af62eb5a0eb17db00256cc7ecf56dcb081e430f15dfd24e004d83e54438811cf4fe4dfc30670
+  languageName: node
+  linkType: hard
+
+"nitro-ui-dev@npm:0.3.0":
+  version: 0.3.0
+  resolution: "nitro-ui-dev@npm:0.3.0"
+  dependencies:
+    nitro-core: "npm:1.0.0-alpha.nightly.137.gd4793c40b8b8"
+  checksum: 10c0/e8c23713ac59bcf2e98a6d9758c58f43775d17203b548bdc37e17c3cecdf456a834c1cb7d3c358725ded65f83e330f74c7b1aeba10b3ee7e2b543a5ae150f4bf
+  languageName: node
+  linkType: hard
+
+"nitro-ui-harness@npm:0.3.0":
+  version: 0.3.0
+  resolution: "nitro-ui-harness@npm:0.3.0"
+  dependencies:
+    nitro-networking: "npm:0.3.0"
+    nitro-ui-bundler: "npm:0.3.0"
+    nitro-ui-core: "npm:0.3.0"
+    nitro-ui-dev: "npm:0.3.0"
+    nitro-ui-renderer: "npm:0.3.0"
+    nitro-ui-runtime: "npm:0.3.0"
+    react: "npm:19.3.0"
+    rolldown: "npm:1.3.4"
+    zod: "npm:4.6.7"
+  checksum: 10c0/965ce8c67f3a17e3cf959f8ac81c071d8d9315262ed30a1291fa89232a27946f38d381f06ed27364594df22cf9cf112ce6f361a91b5b4136bd607b868705e7f2
+  languageName: node
+  linkType: hard
+
+"nitro-ui-layout-starlight@npm:0.3.0":
+  version: 0.3.0
+  resolution: "nitro-ui-layout-starlight@npm:0.3.0"
+  dependencies:
+    nitro-ui-layout: "npm:0.3.0"
+  checksum: 10c0/5dbfea0a3ca84ca5e7f6572893704ae9736b1ff34ce263a027f42b67ba0e7298626639a3f8c62b630f1a693e54b62f4c67b9532c6657cf98717cb32b8185340e
+  languageName: node
+  linkType: hard
+
+"nitro-ui-layout@npm:0.3.0":
+  version: 0.3.0
+  resolution: "nitro-ui-layout@npm:0.3.0"
+  checksum: 10c0/0e680cfb7ba2a7351c86205069e2001a9c035ac15362cb060790919730653394ec43fe2ee2cfd9cf965f74741d62e9b9dfbd9d3c6378ab1225dccd265a2dfc15
+  languageName: node
+  linkType: hard
+
+"nitro-ui-navigation@npm:0.3.0":
+  version: 0.3.0
+  resolution: "nitro-ui-navigation@npm:0.3.0"
+  dependencies:
+    "@react-navigation/core": "npm:7.24.0"
+    "@react-navigation/routers": "npm:7.6.5"
+    nitro-core: "npm:1.0.0-alpha.nightly.137.gd4793c40b8b8"
+    nitro-ui-renderer: "npm:0.3.0"
+    react: "npm:19.3.0"
+    sf-symbols-typescript: "npm:2.2.0"
+  checksum: 10c0/e0afe917f30924fea5f9ec77c12e3e042e89fa6ec19de598cb535a3284de38457994c820b114f8458e1fda77de7340c2f4402df6b41185be81522566d7ead79b
+  languageName: node
+  linkType: hard
+
+"nitro-ui-renderer@npm:0.3.0":
+  version: 0.3.0
+  resolution: "nitro-ui-renderer@npm:0.3.0"
+  dependencies:
+    "@types/react-reconciler": "npm:0.34.1"
+    nitro-core: "npm:1.0.0-alpha.nightly.137.gd4793c40b8b8"
+    nitro-ui-layout: "npm:0.3.0"
+    nitro-ui-runtime: "npm:0.3.0"
+    react: "npm:19.3.0"
+    react-reconciler: "npm:0.34.0"
+  checksum: 10c0/ff294544e9bdf66c014a4734402c7b0245010b4d570cd17eba5538985978087647c470e5c7020f804a4bc12a5c3f78f0df4a4facd6478390f176eebae65cdecb
+  languageName: node
+  linkType: hard
+
+"nitro-ui-runtime@npm:0.3.0":
+  version: 0.3.0
+  resolution: "nitro-ui-runtime@npm:0.3.0"
+  dependencies:
+    nitro-core: "npm:1.0.0-alpha.nightly.137.gd4793c40b8b8"
+    nitro-networking: "npm:0.3.0"
+    nitro-ui-core: "npm:0.3.0"
+  checksum: 10c0/caa0d77ec8b843093205d0af26b903f081fa5ada2342dcf05aaa6d018ca59002195bc42a526d055cc8f6c7dea3c77a05e7d8a22b639cffa4726b275c49a5cd16
   languageName: node
   linkType: hard
 
@@ -12428,6 +12793,72 @@ __metadata:
   languageName: node
   linkType: hard
 
+"oxc-transform-react@npm:0.156.0":
+  version: 0.156.0
+  resolution: "oxc-transform-react@npm:0.156.0"
+  dependencies:
+    "@oxc-transform-react/binding-android-arm-eabi": "npm:0.156.0"
+    "@oxc-transform-react/binding-android-arm64": "npm:0.156.0"
+    "@oxc-transform-react/binding-darwin-arm64": "npm:0.156.0"
+    "@oxc-transform-react/binding-darwin-x64": "npm:0.156.0"
+    "@oxc-transform-react/binding-freebsd-x64": "npm:0.156.0"
+    "@oxc-transform-react/binding-linux-arm-gnueabihf": "npm:0.156.0"
+    "@oxc-transform-react/binding-linux-arm-musleabihf": "npm:0.156.0"
+    "@oxc-transform-react/binding-linux-arm64-gnu": "npm:0.156.0"
+    "@oxc-transform-react/binding-linux-arm64-musl": "npm:0.156.0"
+    "@oxc-transform-react/binding-linux-ppc64-gnu": "npm:0.156.0"
+    "@oxc-transform-react/binding-linux-riscv64-gnu": "npm:0.156.0"
+    "@oxc-transform-react/binding-linux-riscv64-musl": "npm:0.156.0"
+    "@oxc-transform-react/binding-linux-s390x-gnu": "npm:0.156.0"
+    "@oxc-transform-react/binding-linux-x64-gnu": "npm:0.156.0"
+    "@oxc-transform-react/binding-linux-x64-musl": "npm:0.156.0"
+    "@oxc-transform-react/binding-openharmony-arm64": "npm:0.156.0"
+    "@oxc-transform-react/binding-win32-arm64-msvc": "npm:0.156.0"
+    "@oxc-transform-react/binding-win32-ia32-msvc": "npm:0.156.0"
+    "@oxc-transform-react/binding-win32-x64-msvc": "npm:0.156.0"
+  dependenciesMeta:
+    "@oxc-transform-react/binding-android-arm-eabi":
+      optional: true
+    "@oxc-transform-react/binding-android-arm64":
+      optional: true
+    "@oxc-transform-react/binding-darwin-arm64":
+      optional: true
+    "@oxc-transform-react/binding-darwin-x64":
+      optional: true
+    "@oxc-transform-react/binding-freebsd-x64":
+      optional: true
+    "@oxc-transform-react/binding-linux-arm-gnueabihf":
+      optional: true
+    "@oxc-transform-react/binding-linux-arm-musleabihf":
+      optional: true
+    "@oxc-transform-react/binding-linux-arm64-gnu":
+      optional: true
+    "@oxc-transform-react/binding-linux-arm64-musl":
+      optional: true
+    "@oxc-transform-react/binding-linux-ppc64-gnu":
+      optional: true
+    "@oxc-transform-react/binding-linux-riscv64-gnu":
+      optional: true
+    "@oxc-transform-react/binding-linux-riscv64-musl":
+      optional: true
+    "@oxc-transform-react/binding-linux-s390x-gnu":
+      optional: true
+    "@oxc-transform-react/binding-linux-x64-gnu":
+      optional: true
+    "@oxc-transform-react/binding-linux-x64-musl":
+      optional: true
+    "@oxc-transform-react/binding-openharmony-arm64":
+      optional: true
+    "@oxc-transform-react/binding-win32-arm64-msvc":
+      optional: true
+    "@oxc-transform-react/binding-win32-ia32-msvc":
+      optional: true
+    "@oxc-transform-react/binding-win32-x64-msvc":
+      optional: true
+  checksum: 10c0/58c114a941ebd90493b0b714d3cf53121db256077d0719fba4247f397423f40073ea99d30d65860be7c6b9c568191bf3eb7ce9bf21dd263e71f89756e9bf7dd2
+  languageName: node
+  linkType: hard
+
 "oxc-walker@npm:^1.1.1":
   version: 1.1.1
   resolution: "oxc-walker@npm:1.1.1"
@@ -12712,7 +13143,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"picomatch@npm:^4.0.4":
+"picomatch@npm:^4.0.4, picomatch@npm:^4.0.7":
   version: 4.0.7
   resolution: "picomatch@npm:4.0.7"
   checksum: 10c0/beb6ae02c43ae44e84883b90830196d9046b1726ead292adcf7f57945e0bb0d992d68563d87e03b484b6f3c9a5c6defda7523477f047d7f0e663f126cc01787f
@@ -12777,6 +13208,17 @@ __metadata:
     picocolors: "npm:^1.1.1"
     source-map-js: "npm:^1.2.2"
   checksum: 10c0/5fa6cad84e277c2ced965dc7e8e7c0b8d7e5b76a6835591b57a43fde46e671d0c8428d365e9141c080abaae5441d495ed77ffd7472c5bd41d6c2154bd03c01d7
+  languageName: node
+  linkType: hard
+
+"postcss@npm:^8.5.33":
+  version: 8.5.34
+  resolution: "postcss@npm:8.5.34"
+  dependencies:
+    nanoid: "npm:^3.3.20"
+    picocolors: "npm:^1.1.1"
+    source-map-js: "npm:^1.2.4"
+  checksum: 10c0/8345019777ceeda8c4a9b8c3155840b591ebb63e1b659762f9ea88f897b3d29dd1d0915fca9359704a515b6d49c3a0761ec77a13d469090979c3b405699960d0
   languageName: node
   linkType: hard
 
@@ -13362,158 +13804,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"react-nitro-bundler@npm:0.0.1-alpha.17":
-  version: 0.0.1-alpha.17
-  resolution: "react-nitro-bundler@npm:0.0.1-alpha.17"
-  dependencies:
-    launch-editor: "npm:^2.14.1"
-    oxc-walker: "npm:^1.1.1"
-    react-nitro-core: "npm:0.0.1-alpha.17"
-    react-nitro-dev: "npm:0.0.1-alpha.17"
-    react-nitro-hermes: "npm:0.0.1-alpha.17"
-    react-nitro-networking: "npm:0.0.1-alpha.17"
-    react-nitro-renderer: "npm:0.0.1-alpha.17"
-    react-nitro-runtime: "npm:0.0.1-alpha.17"
-    react-refresh: "npm:^0.19.0"
-    rolldown: "npm:1.2.10"
-    shiki: "npm:^4.4.3"
-  checksum: 10c0/96d9df84e0687eec80c6f637e3a78f8acd422fd3b4f585c310c5f9a54bdce654d3a25d90739f5a9afdad4d540d0e0cd92129bd1a8811f98cc8c76ec0d167d67c
-  languageName: node
-  linkType: hard
-
-"react-nitro-cli@npm:0.0.1-alpha.17":
-  version: 0.0.1-alpha.17
-  resolution: "react-nitro-cli@npm:0.0.1-alpha.17"
-  dependencies:
-    nitro-core: "npm:1.0.0-alpha.nightly.137.gd4793c40b8b8"
-    nitrogen: "npm:1.0.0-alpha.nightly.137.gd4793c40b8b8"
-    react-nitro-bundler: "npm:0.0.1-alpha.17"
-    react-nitro-core: "npm:0.0.1-alpha.17"
-    react-nitro-dev: "npm:0.0.1-alpha.17"
-    react-nitro-harness: "npm:0.0.1-alpha.17"
-    react-nitro-hermes: "npm:0.0.1-alpha.17"
-    react-nitro-layout: "npm:0.0.1-alpha.17"
-    react-nitro-layout-starlight: "npm:0.0.1-alpha.17"
-    react-nitro-navigation: "npm:0.0.1-alpha.17"
-    react-nitro-networking: "npm:0.0.1-alpha.17"
-    react-nitro-renderer: "npm:0.0.1-alpha.17"
-    react-nitro-runtime: "npm:0.0.1-alpha.17"
-    zod: "npm:4.6.7"
-  bin:
-    react-nitro: src/cli.ts
-  checksum: 10c0/12c0af8705baeb2a7a68229f02730cf79ff63b03fcfbc3cecbebe9e53677e7c93e6f3292f6bf4e23482b74e6aa3343979eca98675d6765b61b4ec1776db47114
-  languageName: node
-  linkType: hard
-
-"react-nitro-core@npm:0.0.1-alpha.17":
-  version: 0.0.1-alpha.17
-  resolution: "react-nitro-core@npm:0.0.1-alpha.17"
-  dependencies:
-    nitro-core: "npm:1.0.0-alpha.nightly.137.gd4793c40b8b8"
-  checksum: 10c0/14f94c8cd16d8dfbd86bbc69c867571e072586205c8696f9321c9537dbd498511f3f5ec08c1bb2f8b8c807ff74a4c4885b75b8a0244c2494ac03d25d1c30882c
-  languageName: node
-  linkType: hard
-
-"react-nitro-dev@npm:0.0.1-alpha.17":
-  version: 0.0.1-alpha.17
-  resolution: "react-nitro-dev@npm:0.0.1-alpha.17"
-  dependencies:
-    nitro-core: "npm:1.0.0-alpha.nightly.137.gd4793c40b8b8"
-  checksum: 10c0/fc9a7046b5284e0c3ffbbf75f2dca3445d984cdcf497e7b9065d09c50e2d24fd2bbe418ecee887fc27abdc887da3aa3ec0c5764a2065c8eb258a7822eda57c22
-  languageName: node
-  linkType: hard
-
-"react-nitro-harness@npm:0.0.1-alpha.17":
-  version: 0.0.1-alpha.17
-  resolution: "react-nitro-harness@npm:0.0.1-alpha.17"
-  dependencies:
-    react: "npm:19.3.0"
-    react-nitro-bundler: "npm:0.0.1-alpha.17"
-    react-nitro-core: "npm:0.0.1-alpha.17"
-    react-nitro-dev: "npm:0.0.1-alpha.17"
-    react-nitro-networking: "npm:0.0.1-alpha.17"
-    react-nitro-renderer: "npm:0.0.1-alpha.17"
-    react-nitro-runtime: "npm:0.0.1-alpha.17"
-    rolldown: "npm:1.2.9"
-    zod: "npm:4.6.7"
-  checksum: 10c0/be3e8e264e7f1d7068b668874f1795583bd781e3917cd73dc4e959b8dcc9c0117ac3b2a736555b402d7e386a539b9d89610d200226226590a1eb6b066500ff83
-  languageName: node
-  linkType: hard
-
-"react-nitro-hermes@npm:0.0.1-alpha.17":
-  version: 0.0.1-alpha.17
-  resolution: "react-nitro-hermes@npm:0.0.1-alpha.17"
-  checksum: 10c0/393704bb6ccab9d2923ebc08afc351388a009b2f5d998fbc7b20826959a53c90842a63794b9c393438401c1e90e0b7be819d3fcaadbee4fc04c72705e3568be5
-  conditions: os=darwin & cpu=arm64
-  languageName: node
-  linkType: hard
-
-"react-nitro-layout-starlight@npm:0.0.1-alpha.17":
-  version: 0.0.1-alpha.17
-  resolution: "react-nitro-layout-starlight@npm:0.0.1-alpha.17"
-  dependencies:
-    react-nitro-layout: "npm:0.0.1-alpha.17"
-  checksum: 10c0/6fd673541c1bf23db11b0abf92e5ffcb7c274936f415a73aa257fd120b225ae808d472e054c723e006dbd8789fde83fa666e012250f09a5c28ab59159a93e59a
-  languageName: node
-  linkType: hard
-
-"react-nitro-layout@npm:0.0.1-alpha.17":
-  version: 0.0.1-alpha.17
-  resolution: "react-nitro-layout@npm:0.0.1-alpha.17"
-  checksum: 10c0/2f4f7fbff5949ddefb2a8949e0084641f3613d3acc0b0ee3c8e7c0e7cabc103c0c554e710b4240c73aa558c2a419bb090a105e0402707be9523b858c59ea9115
-  languageName: node
-  linkType: hard
-
-"react-nitro-navigation@npm:0.0.1-alpha.17":
-  version: 0.0.1-alpha.17
-  resolution: "react-nitro-navigation@npm:0.0.1-alpha.17"
-  dependencies:
-    "@react-navigation/core": "npm:7.24.0"
-    "@react-navigation/routers": "npm:7.6.5"
-    nitro-core: "npm:1.0.0-alpha.nightly.137.gd4793c40b8b8"
-    react: "npm:19.3.0"
-    react-nitro-renderer: "npm:0.0.1-alpha.17"
-    sf-symbols-typescript: "npm:2.2.0"
-  checksum: 10c0/00f67f1fd9092277e4a932df3dd1fb50412b97c694432c9639619345b5fd5aadb28d720400d1914ee9f68ab13952fb3b4d357ac6d9dcb8391a768ea1eda4fc9b
-  languageName: node
-  linkType: hard
-
-"react-nitro-networking@npm:0.0.1-alpha.17":
-  version: 0.0.1-alpha.17
-  resolution: "react-nitro-networking@npm:0.0.1-alpha.17"
-  dependencies:
-    event-target-shim: "npm:5.0.1"
-    nitro-core: "npm:1.0.0-alpha.nightly.137.gd4793c40b8b8"
-    web-streams-polyfill: "npm:4.2.0"
-  checksum: 10c0/e0c66a2888227d40f7b0b65a134d14d0d7710b317cfea81bee43c480208f2ee240ebd20ea4322048501b372af96146a17e60502181c565d6e0d32d7d9ae5fbe5
-  languageName: node
-  linkType: hard
-
-"react-nitro-renderer@npm:0.0.1-alpha.17":
-  version: 0.0.1-alpha.17
-  resolution: "react-nitro-renderer@npm:0.0.1-alpha.17"
-  dependencies:
-    "@types/react-reconciler": "npm:0.34.1"
-    nitro-core: "npm:1.0.0-alpha.nightly.137.gd4793c40b8b8"
-    react: "npm:19.3.0"
-    react-nitro-layout: "npm:0.0.1-alpha.17"
-    react-nitro-runtime: "npm:0.0.1-alpha.17"
-    react-reconciler: "npm:0.34.0"
-  checksum: 10c0/18e9f8d7946cadeb1266161bdfe38d796820e0622b3f80405a449bf29e05636947306876e4c07628a56398907eb7b54c4142bf9e0498e4ce49a5db66eb10cab3
-  languageName: node
-  linkType: hard
-
-"react-nitro-runtime@npm:0.0.1-alpha.17":
-  version: 0.0.1-alpha.17
-  resolution: "react-nitro-runtime@npm:0.0.1-alpha.17"
-  dependencies:
-    nitro-core: "npm:1.0.0-alpha.nightly.137.gd4793c40b8b8"
-    react-nitro-core: "npm:0.0.1-alpha.17"
-    react-nitro-networking: "npm:0.0.1-alpha.17"
-  checksum: 10c0/24a72713212ef6bc9616c31235bbc5900626fe28ad73c5039c5b57b2fa41411e3a64d406ed795081f7c981a969978a65332dee8b1cc5e2d0ff14dce5d9cf560c
-  languageName: node
-  linkType: hard
-
 "react-reconciler@npm:0.34.0":
   version: 0.34.0
   resolution: "react-reconciler@npm:0.34.0"
@@ -13909,26 +14199,27 @@ __metadata:
   languageName: node
   linkType: hard
 
-"rolldown@npm:1.2.10":
-  version: 1.2.10
-  resolution: "rolldown@npm:1.2.10"
+"rolldown@npm:1.3.4, rolldown@npm:~1.3.2":
+  version: 1.3.4
+  resolution: "rolldown@npm:1.3.4"
   dependencies:
-    "@oxc-project/types": "npm:=0.151.0"
-    "@rolldown/binding-android-arm-eabi": "npm:1.2.10"
-    "@rolldown/binding-android-arm64": "npm:1.2.10"
-    "@rolldown/binding-darwin-arm64": "npm:1.2.10"
-    "@rolldown/binding-darwin-x64": "npm:1.2.10"
-    "@rolldown/binding-freebsd-x64": "npm:1.2.10"
-    "@rolldown/binding-linux-arm-gnueabihf": "npm:1.2.10"
-    "@rolldown/binding-linux-arm64-gnu": "npm:1.2.10"
-    "@rolldown/binding-linux-arm64-musl": "npm:1.2.10"
-    "@rolldown/binding-linux-ppc64-gnu": "npm:1.2.10"
-    "@rolldown/binding-linux-s390x-gnu": "npm:1.2.10"
-    "@rolldown/binding-linux-x64-gnu": "npm:1.2.10"
-    "@rolldown/binding-linux-x64-musl": "npm:1.2.10"
-    "@rolldown/binding-openharmony-arm64": "npm:1.2.10"
-    "@rolldown/binding-win32-arm64-msvc": "npm:1.2.10"
-    "@rolldown/binding-win32-x64-msvc": "npm:1.2.10"
+    "@oxc-project/types": "npm:=0.160.0"
+    "@rolldown/binding-android-arm-eabi": "npm:1.3.4"
+    "@rolldown/binding-android-arm64": "npm:1.3.4"
+    "@rolldown/binding-darwin-arm64": "npm:1.3.4"
+    "@rolldown/binding-darwin-x64": "npm:1.3.4"
+    "@rolldown/binding-freebsd-x64": "npm:1.3.4"
+    "@rolldown/binding-linux-arm-gnueabihf": "npm:1.3.4"
+    "@rolldown/binding-linux-arm64-gnu": "npm:1.3.4"
+    "@rolldown/binding-linux-arm64-musl": "npm:1.3.4"
+    "@rolldown/binding-linux-ppc64-gnu": "npm:1.3.4"
+    "@rolldown/binding-linux-s390x-gnu": "npm:1.3.4"
+    "@rolldown/binding-linux-x64-gnu": "npm:1.3.4"
+    "@rolldown/binding-linux-x64-musl": "npm:1.3.4"
+    "@rolldown/binding-openharmony-arm64": "npm:1.3.4"
+    "@rolldown/binding-wasm32-wasi": "npm:1.3.4"
+    "@rolldown/binding-win32-arm64-msvc": "npm:1.3.4"
+    "@rolldown/binding-win32-x64-msvc": "npm:1.3.4"
     "@rolldown/pluginutils": "npm:^1.0.0"
   dependenciesMeta:
     "@rolldown/binding-android-arm-eabi":
@@ -13957,63 +14248,7 @@ __metadata:
       optional: true
     "@rolldown/binding-openharmony-arm64":
       optional: true
-    "@rolldown/binding-win32-arm64-msvc":
-      optional: true
-    "@rolldown/binding-win32-x64-msvc":
-      optional: true
-  bin:
-    rolldown: ./bin/cli.mjs
-  checksum: 10c0/4e8acfe441d5006dd85b26a51f5ccfd2db2a1d201938c118996ad50d1ba99479374ccda71e5bddf763f1ee918a7663b221fd0959d1c51c1b28983715da590f34
-  languageName: node
-  linkType: hard
-
-"rolldown@npm:1.2.9":
-  version: 1.2.9
-  resolution: "rolldown@npm:1.2.9"
-  dependencies:
-    "@oxc-project/types": "npm:=0.150.0"
-    "@rolldown/binding-android-arm-eabi": "npm:1.2.9"
-    "@rolldown/binding-android-arm64": "npm:1.2.9"
-    "@rolldown/binding-darwin-arm64": "npm:1.2.9"
-    "@rolldown/binding-darwin-x64": "npm:1.2.9"
-    "@rolldown/binding-freebsd-x64": "npm:1.2.9"
-    "@rolldown/binding-linux-arm-gnueabihf": "npm:1.2.9"
-    "@rolldown/binding-linux-arm64-gnu": "npm:1.2.9"
-    "@rolldown/binding-linux-arm64-musl": "npm:1.2.9"
-    "@rolldown/binding-linux-ppc64-gnu": "npm:1.2.9"
-    "@rolldown/binding-linux-s390x-gnu": "npm:1.2.9"
-    "@rolldown/binding-linux-x64-gnu": "npm:1.2.9"
-    "@rolldown/binding-linux-x64-musl": "npm:1.2.9"
-    "@rolldown/binding-openharmony-arm64": "npm:1.2.9"
-    "@rolldown/binding-win32-arm64-msvc": "npm:1.2.9"
-    "@rolldown/binding-win32-x64-msvc": "npm:1.2.9"
-    "@rolldown/pluginutils": "npm:^1.0.0"
-  dependenciesMeta:
-    "@rolldown/binding-android-arm-eabi":
-      optional: true
-    "@rolldown/binding-android-arm64":
-      optional: true
-    "@rolldown/binding-darwin-arm64":
-      optional: true
-    "@rolldown/binding-darwin-x64":
-      optional: true
-    "@rolldown/binding-freebsd-x64":
-      optional: true
-    "@rolldown/binding-linux-arm-gnueabihf":
-      optional: true
-    "@rolldown/binding-linux-arm64-gnu":
-      optional: true
-    "@rolldown/binding-linux-arm64-musl":
-      optional: true
-    "@rolldown/binding-linux-ppc64-gnu":
-      optional: true
-    "@rolldown/binding-linux-s390x-gnu":
-      optional: true
-    "@rolldown/binding-linux-x64-gnu":
-      optional: true
-    "@rolldown/binding-linux-x64-musl":
-      optional: true
-    "@rolldown/binding-openharmony-arm64":
+    "@rolldown/binding-wasm32-wasi":
       optional: true
     "@rolldown/binding-win32-arm64-msvc":
       optional: true
@@ -14021,7 +14256,7 @@ __metadata:
       optional: true
   bin:
     rolldown: ./bin/cli.mjs
-  checksum: 10c0/701019ab29fab27e5465b11ec482eb3f7e87766f9ecbbd618d3d26821437eb84fa9e852d1cdef41c4e2e525904e6a9d3974ede9fbbdc887c9da9a3981bf8946c
+  checksum: 10c0/5f225fbdec8f92128f237f8ad33a49c44777fc011e52e61daceb0f4ddbb091ce4f21949ccb6df0a7ba2da3a6bbf26ba2cec2e35e458b901c484517a01a907da0
   languageName: node
   linkType: hard
 
@@ -14498,6 +14733,13 @@ __metadata:
   version: 1.2.2
   resolution: "source-map-js@npm:1.2.2"
   checksum: 10c0/d5d6dec62266834f83dd4f8a2606a196fb1a006ca5d53b0ef80ee513b7eba2f4e2ae241f4bc129ae7e9b80dea24f6e3d92b446b7e6e96be7653cab8888168a94
+  languageName: node
+  linkType: hard
+
+"source-map-js@npm:^1.2.4":
+  version: 1.3.0
+  resolution: "source-map-js@npm:1.3.0"
+  checksum: 10c0/c74634dba914a96d6da21a7adb0a9830f5c42d23e9f63ab7d07d13c1668ea152544ae5ea84de0b111e8c7f1830beb6293587c5649c7e896cb06743b23aba4545
   languageName: node
   linkType: hard
 
@@ -15010,7 +15252,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"tinyglobby@npm:^0.2.14":
+"tinyglobby@npm:^0.2.14, tinyglobby@npm:^0.2.17":
   version: 0.2.17
   resolution: "tinyglobby@npm:0.2.17"
   dependencies:
@@ -15611,6 +15853,66 @@ __metadata:
     "@types/unist": "npm:^3.0.0"
     vfile-message: "npm:^4.0.0"
   checksum: 10c0/e5d9eb4810623f23758cfc2205323e33552fb5972e5c2e6587babe08fe4d24859866277404fb9e2a20afb71013860d96ec806cb257536ae463c87d70022ab9ef
+  languageName: node
+  linkType: hard
+
+"vite@npm:8.4.0":
+  version: 8.4.0
+  resolution: "vite@npm:8.4.0"
+  dependencies:
+    fsevents: "npm:~2.3.3"
+    lightningcss: "npm:^1.33.0"
+    napi-windows-process-start-time: "npm:^0.1.0"
+    picomatch: "npm:^4.0.7"
+    postcss: "npm:^8.5.33"
+    rolldown: "npm:~1.3.2"
+    tinyglobby: "npm:^0.2.17"
+  peerDependencies:
+    "@types/node": ^20.19.0 || >=22.12.0
+    "@vitejs/devtools": ^0.7.1 || ^0.8.0
+    esbuild: ^0.27.0 || ^0.28.0
+    jiti: ">=1.21.0"
+    less: ^4.0.0
+    sass: ^1.70.0
+    sass-embedded: ^1.70.0
+    stylus: ">=0.54.8"
+    sugarss: ^5.0.0
+    terser: ^5.16.0
+    tsx: ^4.8.1
+    yaml: ^2.4.2
+  dependenciesMeta:
+    fsevents:
+      optional: true
+    napi-windows-process-start-time:
+      optional: true
+  peerDependenciesMeta:
+    "@types/node":
+      optional: true
+    "@vitejs/devtools":
+      optional: true
+    esbuild:
+      optional: true
+    jiti:
+      optional: true
+    less:
+      optional: true
+    sass:
+      optional: true
+    sass-embedded:
+      optional: true
+    stylus:
+      optional: true
+    sugarss:
+      optional: true
+    terser:
+      optional: true
+    tsx:
+      optional: true
+    yaml:
+      optional: true
+  bin:
+    vite: bin/vite.js
+  checksum: 10c0/83ecc5487e05d47b6aec83d5edd59e11ff476ec185a7c1093c4a1f690c4c2d82a90d0800e9c09af192430ed7b2eed9812daa4923f7210eca1eaf3b24803eb0af
   languageName: node
   linkType: hard
 

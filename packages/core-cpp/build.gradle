@@ -102,8 +102,8 @@ afterEvaluate {
         version = project.version
 
         pom {
-          name = "Callstack Performance Analytics Core C++"
-          description = "Shared C++ core (Prefab) for Callstack Performance Analytics SDK packages"
+          name = "Callstack PerformanceAnalytics Core C++"
+          description = "Shared C++ core (Prefab) for Callstack PerformanceAnalytics SDK packages"
           url = "https://github.com/callstackincubator/performance-analytics"
 
           licenses {

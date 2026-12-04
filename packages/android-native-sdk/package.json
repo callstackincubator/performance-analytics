@@ -2,7 +2,7 @@
   "name": "@callstack/performance-analytics-android-native",
   "version": "0.2.1",
   "private": true,
-  "description": "Native Android SDK package sources for Callstack Performance Analytics",
+  "description": "Native Android SDK package sources for Callstack PerformanceAnalytics",
   "scripts": {
     "publish:mavenLocal": "cd ../../apps/example-react-native/android && ./gradlew :performance-analytics-core-cpp:publishToMavenLocal :performance-analytics-android:publishToMavenLocal",
     "assemble": "cd ../../apps/example-react-native/android && ./gradlew :performance-analytics-android:assemble"

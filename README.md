@@ -1,25 +1,25 @@
-# Callstack Performance Analytics SDK
+# Callstack PerformanceAnalytics SDK
 
-Performance analytics SDK suite for React Native, React Nitro, native Android, and native iOS apps.
+Performance analytics SDK suite for React Native, Nitro UI, native Android, and native iOS apps.
 
 ## Monorepo Layout
 
-- `packages/react-native-sdk`: React Native adapter package (`@callstack/performance-analytics-react-native`)
+- `packages/react-native-sdk`: React Native adapter package (`@callstack/react-native-performance-analytics`)
 - `packages/android-native-sdk`: Native Android SDK sources (Maven artifact: `com.callstack:performance-analytics-android`)
 - `packages/react-native-sdk/apple`: Native iOS SDK sources (CocoaPod/SPM product: `CallstackPerformanceAnalytics`, podspec at `packages/react-native-sdk/apple/CallstackPerformanceAnalytics.podspec`)
 - `packages/core-cpp`: Shared C++ components (Android Prefab provider: `com.callstack:performance-analytics-core-cpp`)
 - `apps/example-react-native`: Example React Native app
 - `apps/example-expo`: Example Expo development app
-- `packages/react-nitro-sdk`: React Nitro adapter (`@callstack/performance-analytics-react-nitro`)
-- `apps/example-react-nitro`: React Nitro example for iOS and Android
+- `packages/nitro-sdk`: Nitro UI adapter (`@callstack/nitro-performance-analytics`)
+- `apps/example-nitro-ui`: Nitro UI example for iOS and Android
 
-## React Nitro example
+## Nitro UI example
 
 With Bun and the iOS or Android toolchain installed, run the following from the repository root.
 
 ```sh
 corepack yarn install
-cd apps/example-react-nitro
+cd apps/example-nitro-ui
 bun run prepare:nitro
 bun run start
 ```
@@ -27,16 +27,16 @@ bun run start
 Press `i` or `a` in the dev server to open the example on iOS or Android.
 Enter an instance URL and project ingest key, then tap **Start recording**.
 **Flush samples** persists the active session and asks the SDK to upload completed sessions.
-See the [React Nitro package guide](packages/react-nitro-sdk/README.md) to integrate another app.
+See the [Nitro UI package guide](packages/nitro-sdk/README.md) to integrate another app.
 
 ## React Native Usage
 
 ```sh
-npm install @callstack/performance-analytics-react-native
+npm install @callstack/react-native-performance-analytics
 ```
 
 ```ts
-import { PerformanceAnalytics } from '@callstack/performance-analytics-react-native';
+import { PerformanceAnalytics } from '@callstack/react-native-performance-analytics';
 
 PerformanceAnalytics.init({
   host: 'https://perf.example.com',
@@ -99,7 +99,7 @@ import {
   MeasurementView,
   PerformanceAnalytics,
   type FirstDrawnFinishedEvent,
-} from '@callstack/performance-analytics-react-native';
+} from '@callstack/react-native-performance-analytics';
 
 PerformanceAnalytics.init({ host, apiKey, autoInjectFCP: true });
 
@@ -168,7 +168,7 @@ For a custom navigator, call the public markers from its transition callbacks. U
 names such as `ProductDetails` across visits. Keep the handle for the individual transition.
 
 ```ts
-import { screenNavigation } from '@callstack/performance-analytics-react-native';
+import { screenNavigation } from '@callstack/react-native-performance-analytics';
 
 screenNavigation.screen('Feed'); // Feed is visible and settled.
 const opening = screenNavigation.beginTransition('Feed', 'ProductDetails');
@@ -203,7 +203,7 @@ In a CocoaPods app, add the bundled native pod inside your app target before run
 `pod install` (the path below assumes a Podfile under `ios/`):
 
 ```ruby
-pod 'CallstackPerformanceAnalytics', :path => '../node_modules/@callstack/performance-analytics-react-native/apple'
+pod 'CallstackPerformanceAnalytics', :path => '../node_modules/@callstack/react-native-performance-analytics/apple'
 ```
 
 ## Native SDK installation
@@ -216,27 +216,17 @@ product to the app target. Xcode and CI need read access to the private reposito
 
 ### Android with Gradle
 
-For native Android, React Native, and React Nitro apps, add the GitHub Packages
-repository to the app's Gradle dependency repositories. In `settings.gradle.kts`:
+Native Android, React Native, and Nitro UI apps resolve the SDK from Maven Central.
+Include `mavenCentral()` in your app's dependency repositories in `settings.gradle.kts`.
 
 ```kotlin
 dependencyResolutionManagement {
   repositories {
     google()
     mavenCentral()
-    maven {
-      name = "GitHubPackages"
-      url = uri("https://maven.pkg.github.com/callstackincubator/performance-analytics")
-      credentials(org.gradle.api.credentials.PasswordCredentials::class.java)
-      content { includeGroup("com.callstack") }
-    }
   }
 }
 ```
-
-Set `GitHubPackagesUsername` and `GitHubPackagesPassword` in your user-level
-`~/.gradle/gradle.properties`. Use a GitHub username and a classic personal
-access token with `read:packages` and access to the SDK packages.
 
 In a native Android app, add the dependency below. The React adapters declare
 it for you. Gradle also resolves the SDK's C++ dependency.
@@ -269,7 +259,7 @@ acknowledging them and deduplicates retries by project and session ID.
 
 ### Thread benchmarks
 
-React Native and React Nitro export `ThreadBenchmark` on Android and iOS.
+React Native and Nitro UI export `ThreadBenchmark` on Android and iOS.
 Import it from the adapter your app uses. Swift apps can construct
 `try ThreadBenchmark(name:)` from `CallstackPerformanceAnalytics`. Kotlin apps
 use `com.callstack.performanceanalytics.ThreadBenchmark` on any app thread.
@@ -308,7 +298,7 @@ collect CPU metrics for a performance-test block on its calling thread.
 [Apple’s XCTCPUMetric](https://developer.apple.com/documentation/xctest/xctcpumetric)
 
 [React Native Release example](apps/example-react-native/benchmarks) ·
-[Android instrumentation and CI invocation](apps/example-react-nitro/benchmarks/README.md)
+[Android instrumentation and CI invocation](apps/example-nitro-ui/benchmarks/README.md)
 
 ## Development
 
@@ -329,7 +319,7 @@ Node 22.13 or newer, Xcode with an installed iOS simulator, and the Android SDK
 are required for the respective platforms. The SDK and Expo example use React
 Native's Strict TypeScript API.
 
-The bare example reads `PERFKIT_HOST` and `PERFKIT_API_KEY` from its `.env` file
+The bare example reads `PERFORMANCE_ANALYTICS_HOST` and `PERFORMANCE_ANALYTICS_API_KEY` from its `.env` file
 when Metro builds the JavaScript bundle. To open the iOS example in Xcode,
 run `yarn example ios:setup` after installing dependencies and open the
 `MargeloAnalyticsSdkExample.xcodeproj`. Setup resolves the native packages and runs React Native codegen.

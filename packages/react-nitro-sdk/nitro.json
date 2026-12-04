@@ -1,7 +1,0 @@
-{
-  "environment": "bare",
-  "cxxNamespace": ["callstack", "analytics"],
-  "apple": { "moduleName": "PerfKitNitro" },
-  "android": { "namespace": ["callstack", "analytics"], "cxxLibName": "PerfKitNitro" },
-  "ignorePaths": ["**/node_modules"]
-}

@@ -30,7 +30,7 @@ It is configured to use the local version of the library, so any changes you mak
 
 If you want to use Android Studio or Xcode to edit the native code, you can open the `apps/example-react-native/android` or `apps/example-react-native/ios` directories respectively in those editors. To edit the Objective-C or Swift files, run `yarn example ios:setup`, then open `apps/example-react-native/ios/MargeloAnalyticsSdkExample.xcodeproj` in Xcode and select the SDK under Package Dependencies.
 
-To edit the Java or Kotlin files, open `apps/example-react-native/android` in Android studio and find the source files in the `callstack_performance-analytics-react-native` Gradle project under `Android`.
+To edit the Java or Kotlin files, open `apps/example-react-native/android` in Android studio and find the source files in the `callstack_react-native-performance-analytics` Gradle project under `Android`.
 
 You can use various commands from the root directory to work with the project.
 

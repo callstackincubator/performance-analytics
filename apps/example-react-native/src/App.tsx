@@ -14,7 +14,7 @@ import {
   MeasurementView,
   type DebugStoredPayloadFiles,
   type FirstDrawnFinishedEvent,
-} from '@callstack/performance-analytics-react-native';
+} from '@callstack/react-native-performance-analytics';
 
 type RootStackParamList = {
   Home: undefined;
@@ -157,7 +157,7 @@ function HomeScreen({ navigation }: HomeScreenProps) {
         console.log('[HannoDebug] onLayout root!');
       }}
     >
-      <Text style={styles.title}>Callstack Performance Analytics SDK</Text>
+      <Text style={styles.title}>Callstack PerformanceAnalytics SDK</Text>
       <MeasurementView onFirstDrawnFinished={recordHomeLCP} />
       <Text style={styles.body}>Navigation Playground</Text>
       <Button

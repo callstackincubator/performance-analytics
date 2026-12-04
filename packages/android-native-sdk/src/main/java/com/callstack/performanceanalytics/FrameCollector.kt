@@ -50,7 +50,7 @@ internal object FrameCollector {
     if (!enabled || windows.containsKey(window)) return
     var receiver = handler
     if (receiver == null) {
-      val thread = HandlerThread("Callstack Performance Analytics frames")
+      val thread = HandlerThread("Callstack PerformanceAnalytics frames")
       thread.start()
       receiver = Handler(thread.looper)
       handler = receiver
