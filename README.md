@@ -216,27 +216,17 @@ product to the app target. Xcode and CI need read access to the private reposito
 
 ### Android with Gradle
 
-For native Android, React Native, and Nitro UI apps, add the GitHub Packages
-repository to the app's Gradle dependency repositories. In `settings.gradle.kts`:
+Native Android, React Native, and Nitro UI apps resolve the SDK from Maven Central.
+Include `mavenCentral()` in your app's dependency repositories in `settings.gradle.kts`.
 
 ```kotlin
 dependencyResolutionManagement {
   repositories {
     google()
     mavenCentral()
-    maven {
-      name = "GitHubPackages"
-      url = uri("https://maven.pkg.github.com/callstackincubator/performance-analytics")
-      credentials(org.gradle.api.credentials.PasswordCredentials::class.java)
-      content { includeGroup("com.callstack") }
-    }
   }
 }
 ```
-
-Set `GitHubPackagesUsername` and `GitHubPackagesPassword` in your user-level
-`~/.gradle/gradle.properties`. Use a GitHub username and a classic personal
-access token with `read:packages` and access to the SDK packages.
 
 In a native Android app, add the dependency below. The React adapters declare
 it for you. Gradle also resolves the SDK's C++ dependency.

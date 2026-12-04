@@ -40,8 +40,8 @@ and `fetch` to `UIBackgroundModes`.
 
 ## Android
 
-Add the SDK's GitHub Packages Maven repository to the app's dependency
-repositories. The adapter brings in `com.callstack:performance-analytics-android:0.2.1`
+Include `mavenCentral()` in the app's Gradle dependency repositories.
+The adapter brings in `com.callstack:performance-analytics-android:0.2.1`
 and its C++ dependency. The SDK's manifest provider installs process lifecycle
 tracking. See the [Gradle setup](https://github.com/callstackincubator/performance-analytics#android-with-gradle).
 
