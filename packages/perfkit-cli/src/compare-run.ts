@@ -91,7 +91,7 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
   const contracts = filterContracts(allContracts, args.filters);
   const grep = titleGrepArgs(allContracts, contracts);
   delete process.env.PERF_COLLECT_ONLY;
-  const files = [...new Set(contracts.flatMap((t) => (t.file ? [`performance/${t.file}`] : [])))];
+  const files = [...new Set(contracts.flatMap((t) => (t.file ? [t.file] : [])))];
   if (!files.length) throw new CompareError('no perf contracts selected (performance/*.perf.ts)');
 
   for (const n of runsNotes(contracts, plan.mode === 'fixed' ? plan.n : plan)) say(stepLine('warn', n, paint));

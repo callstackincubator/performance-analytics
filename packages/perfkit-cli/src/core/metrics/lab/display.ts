@@ -27,6 +27,21 @@ export const DISPLAY_GRACE_MS = 1500;
 
 export type DisplayOptions = { slackMs?: number; graceMs?: number };
 
+const inIteration = (events: LabEvent[], t0: number, t1: number, opts: DisplayOptions): LabEvent[] => {
+  const lo = t0 - (opts.slackMs ?? DISPLAY_SLACK_MS);
+  const hi = t1 + (opts.graceMs ?? DISPLAY_GRACE_MS);
+  return events.filter((e) => e.at >= lo && e.at <= hi).sort((a, b) => a.tm - b.tm);
+};
+
+/**
+ * The app start inside host window [t0, t1], when the iteration launched the app. The SDK reports a start twice, at the same time: its
+ * JS side as a mark, its native side with the start type. The native one wins; the mark may be all there is until the first paint.
+ */
+export const launchIn = (events: LabEvent[], t0: number, t1: number, opts: DisplayOptions = {}): LabEvent | undefined => {
+  const starts = inIteration(events, t0, t1, opts).filter((e) => e.name === LAUNCH_EVENT);
+  return starts.find((e) => e.kind === 'native') ?? starts[0];
+};
+
 /**
  * initialDisplay and fullDisplay of the iteration measured in host window [t0, t1], from the device's events.
  *
@@ -44,9 +59,7 @@ export type DisplayOptions = { slackMs?: number; graceMs?: number };
  * A missing event gives null, never a guess.
  */
 export function computeDisplay(events: LabEvent[], t0: number, t1: number, spec: DisplaySpec = {}, opts: DisplayOptions = {}): Display {
-  const lo = t0 - (opts.slackMs ?? DISPLAY_SLACK_MS);
-  const hi = t1 + (opts.graceMs ?? DISPLAY_GRACE_MS);
-  const inWindow = events.filter((e) => e.at >= lo && e.at <= hi).sort((a, b) => a.tm - b.tm);
+  const inWindow = inIteration(events, t0, t1, opts);
 
   const launch = inWindow.find((e) => e.name === LAUNCH_EVENT);
   const route = launch ? undefined : inWindow.find((e) => e.name === ROUTE_EVENT);

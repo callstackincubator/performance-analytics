@@ -137,3 +137,47 @@ test('settled is a no-op without a frame counter (iOS) and waits for quiet with 
   assert.ok(settled >= t1);
   await android.stop();
 });
+
+/** A start at FAR + 100, first paint at FAR + 400, the app's own measure at FAR + 900, in a process sampled since FAR + 200. */
+const launchEvents = [
+  { name: 'app.launchStart', kind: 'mark', tm: FAR + 100, start: FAR + 100, dur: 0 }, // the JS side marks it too, without the start type
+  { name: 'app.launchStart', kind: 'native', tm: FAR + 100, detail: { startType: 'cold' } },
+  { name: 'app.fcp', kind: 'native', tm: FAR + 400, start: FAR + 100, dur: 300 },
+  { name: 'home.lcp', kind: 'measure', tm: FAR + 900, start: FAR + 500, dur: 400 },
+];
+const startedProcess: Wire[] = Array.from({ length: 40 }, (_, i) => ({ seq: i + 1, tm: FAR + 200 + 100 * i, cpuTicks: 10 + 5 * i, memBytes: (50 + i) * MB }));
+
+test('a window with an app start is about the new process: cpu and memory from its start, and its uploads are no leak', async () => {
+  const lab = sinkWith(startedProcess, { events: launchEvents });
+  const s = await startMetrics({ target: phone, appId: 'a.b', starters: fake(), lab, lateMs: 50 });
+  try {
+    lab.ingest.io.push(FAR + 300); // the starting app uploads whenever it likes
+    const r = await s.window(FAR + 50, FAR + 400, {});
+    assert.equal(r.cpu, (200 / 300) * 100); // 20 ticks by FAR + 400, 300 ms after the start
+    assert.equal(r.memory, 52);
+    assert.equal(r.display?.initialDisplay, 300);
+    assert.equal(r.gap, undefined);
+  } finally {
+    await s.stop();
+  }
+});
+
+test('launched: waits for the first paint, or for the declared full display, of the process started after t0', async () => {
+  const now = performance.now();
+  // device clock = host clock, so the recorded start can be placed around now
+  const at = (tm: number) => tm - FAR + now;
+  const lab = new LabSink({ origin: 0 });
+  const send = (events: typeof launchEvents, samples = startedProcess) =>
+    lab.handle('/lab/samples', JSON.stringify({ v: 2, clkTck: 100, samples: samples.map((w) => ({ ...w, tm: at(w.tm) })), events: events.map((e) => ({ ...e, tm: at(e.tm) })), pings: [{ t0: now, t1: now, th: now }] }));
+  send([]);
+  const s = await startMetrics({ target: phone, appId: 'a.b', starters: fake(), lab, launchMs: 1500 });
+  try {
+    setTimeout(() => send(launchEvents), 80);
+    assert.equal(Math.round((await s.launched(now)) - now), 400);
+    assert.equal(Math.round((await s.launched(now, { full: 'home.lcp' })) - now), 900);
+    await assert.rejects(s.launched(now, { full: 'typo.lcp' }), /did not report 'typo\.lcp' in time.*first screen/);
+    await assert.rejects(s.launched(now + 5000), /did not report its start.*autoInjectFCP/);
+  } finally {
+    await s.stop();
+  }
+});

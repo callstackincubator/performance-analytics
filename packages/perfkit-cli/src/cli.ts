@@ -4,7 +4,6 @@
  * without running a device. Contracts register through perf(), so we import them with perf() in collect-only mode.
  */
 import { spawnSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseBuildArgs, parseMocksArgs } from './args.ts';
@@ -360,6 +359,7 @@ if (cmd === 'run') {
   {
     const { selectionArgs } = await import('./args.ts');
     const { loadAllContracts, mocksProblem, readManifest, selectedTests, unbundledProblem } = await import('./manifest.ts');
+    await (await import('./startup-contract.ts')).contractFiles(root); // before e2e looks for files: the built-in test must be there, or gone
     const listed = spawnSync('npx', ['--no-install', 'e2e', 'list', ...files, ...selectionArgs(args)], { cwd: root, encoding: 'utf8' });
     if (listed.status === 0) {
       const all = await loadAllContracts(root);
@@ -730,20 +730,20 @@ process.emitWarning = ((w: unknown, ...a: unknown[]) => {
   emitWarning(w, ...a);
 }) as typeof process.emitWarning;
 const root = projectRoot();
-const dir = join(root, 'performance');
-const all = readdirSync(dir).filter((f) => f.endsWith('.perf.ts'));
+const { contractFiles } = await import('./startup-contract.ts');
+const all = await contractFiles(root);
 const files = args.files.length
   ? args.files.map((f) => {
-      const name = basename(f);
-      if (!all.includes(name)) {
-        console.error(`perfkit-cli mocks: no contract '${f}' in performance/ (have: ${all.join(', ')})`);
+      const file = all.find((a) => basename(a) === basename(f));
+      if (!file) {
+        console.error(`perfkit-cli mocks: no contract '${f}' in performance/ (have: ${all.map((a) => basename(a)).join(', ')})`);
         process.exit(2);
       }
-      return name;
+      return file;
     })
   : all;
 const { collected } = await import('./collect.ts');
-for (const f of files) await import(pathToFileURL(resolve(dir, f)).href);
+for (const f of files) await import(pathToFileURL(f).href);
 {
   const { duplicateTitlesProblem } = await import('./duplicate-titles.ts');
   const dup = duplicateTitlesProblem(collected);

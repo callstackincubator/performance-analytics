@@ -160,6 +160,10 @@ test('config: the device and a build type are gone; the error says where they we
   assert.throws(() => validatePerfConfig({ ios: { device: 'x' } }), /"ios" moved/);
   assert.throws(() => validatePerfConfig({ devices: {} }), /unknown key "devices"/);
   assert.deepEqual(validatePerfConfig({ build: { ios: 'x' } }), { build: { ios: 'x' } });
+  assert.deepEqual(validatePerfConfig({ startup: { full: 'home.lcp' } }), { startup: { full: 'home.lcp' } });
+  assert.throws(() => validatePerfConfig({ startup: { lcp: 'x' } }), /unknown key "startup\.lcp"/);
+  assert.throws(() => validatePerfConfig({ startup: { full: ' ' } }), /startup\.full must be the name/);
+  assert.throws(() => validatePerfConfig({ startup: 'home.lcp' }), /startup must be an object/);
 });
 
 test('bare React Native default: react-native run-<platform> in Release, config overrides it', () => {

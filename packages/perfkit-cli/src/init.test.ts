@@ -65,7 +65,7 @@ test('fresh project: creates, modifies and skips as planned', () => {
   assert.equal(pkg.scripts['perf:build'], 'perfkit-cli build ios');
   assert.equal(pkg.scripts['perf:build:android'], undefined);
   assert.equal(pkg.scripts.start, 'expo start');
-  assert.equal(read(root, '.gitignore'), 'node_modules/\n\n# perfkit-cli (generated)\nperformance/reports/\n.perf/\nperformance/generated/__bundle__.js\ne2e.perf-device-*.config.ts\n');
+  assert.equal(read(root, '.gitignore'), 'node_modules/\n\n# perfkit-cli (generated)\nperformance/reports/\n.perf/\nperformance/generated/__bundle__.js\nperformance/generated/startup.perf.ts\ne2e.perf-device-*.config.ts\n');
 });
 
 test('is idempotent: a second run changes nothing and skips everything', () => {
@@ -143,14 +143,14 @@ test('config: missing e2e.config.ts is reported, not created', () => {
 });
 
 test('.gitignore: adds only the missing perfkit-cli entries, skips when all are ignored, creates when absent', () => {
-  const both = project({ '.gitignore': '/performance/reports\n.perf\nperformance/generated/__bundle__.js\ne2e.perf-device-*.config.ts\n' });
+  const both = project({ '.gitignore': '/performance/reports\n.perf\nperformance/generated/__bundle__.js\nperformance/generated/startup.perf.ts\ne2e.perf-device-*.config.ts\n' });
   assert.equal(run(both).actions.find((a) => a.path === '.gitignore')!.kind, 'skip');
   const reportsOnly = project({ '.gitignore': '# perf reports (generated)\nperformance/reports/\n' });
   assert.equal(run(reportsOnly).actions.find((a) => a.path === '.gitignore')!.kind, 'modify');
-  assert.equal(read(reportsOnly, '.gitignore'), '# perf reports (generated)\nperformance/reports/\n\n# perfkit-cli (generated)\n.perf/\nperformance/generated/__bundle__.js\ne2e.perf-device-*.config.ts\n');
+  assert.equal(read(reportsOnly, '.gitignore'), '# perf reports (generated)\nperformance/reports/\n\n# perfkit-cli (generated)\n.perf/\nperformance/generated/__bundle__.js\nperformance/generated/startup.perf.ts\ne2e.perf-device-*.config.ts\n');
   const none = project();
   assert.equal(run(none).actions.find((a) => a.path === '.gitignore')!.kind, 'create');
-  assert.equal(read(none, '.gitignore'), '# perfkit-cli (generated)\nperformance/reports/\n.perf/\nperformance/generated/__bundle__.js\ne2e.perf-device-*.config.ts\n');
+  assert.equal(read(none, '.gitignore'), '# perfkit-cli (generated)\nperformance/reports/\n.perf/\nperformance/generated/__bundle__.js\nperformance/generated/startup.perf.ts\ne2e.perf-device-*.config.ts\n');
 });
 
 test('notes: where to import the wiring file, and the missing dependency', () => {
