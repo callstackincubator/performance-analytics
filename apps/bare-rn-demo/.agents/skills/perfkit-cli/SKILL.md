@@ -44,6 +44,10 @@ perf('title', async ({ agent, screen, measure }) => {
 
 Run once, before `measure`. Use `agent.act('open the Home tab')` when you don't know the locators, or deterministic steps (`await screen.getByRole('tab', { name: 'Home' }).tap()`) when you do. **Always follow an `agent.act` with an `expect(...)` on a locator**: that check is what lets e2e record the step in its replay cache, so later runs replay it without a model call (see the e2e `agent` topic).
 
+## App start: no body needed
+
+`perf.startup();` registers the cold start test: every iteration stops and starts the app, measured from process start to first paint (`initialDisplay`); add `perf.display({ full: 'home.lcp' })` above it when the app reports its own measure for the first screen. Don't write an app start test by hand with `app.restart()`. A project with no contract at all runs this test by default (`perf.config.ts` `startup: { full: 'home.lcp' }` names the measure then), so "measure startup" needs no file. Once there is any contract the default goes away: keep startup covered with `perf.startup();`.
+
 ## Reset: prefer deterministic
 
 A deterministic reset is ~10x faster than an agent one (an `agent.act` reset costs ~2.2 s per iteration even from cache). Find a stable locator, then tap it:

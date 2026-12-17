@@ -1,9 +1,9 @@
 import { androidFrameCounter, waitForQuiet, type FrameCounter, type QuietOptions } from './quiet.ts';
-import { reduce } from './reduce.ts';
+import { reduce, reduceLaunch } from './reduce.ts';
 import type { LabSink } from './lab/sink.ts';
 import { computeFrames } from './lab/frames.ts';
 import { unmockedInWindow, unmockedRequests } from './lab/unmocked.ts';
-import { computeDisplay, DISPLAY_GRACE_MS, type DisplaySpec } from './lab/display.ts';
+import { computeDisplay, DISPLAY_GRACE_MS, FCP_EVENT, LAUNCH_EVENT, launchIn, type DisplaySpec } from './lab/display.ts';
 import { awaitFirstSamples } from './lab/first-run.ts';
 import { errorMessage } from './types.ts';
 import type { IterationMetrics, MetricsTarget } from './types.ts';
@@ -35,6 +35,11 @@ export type MetricsSession = {
    */
   settled(after: number): Promise<number>;
   /**
+   * For an iteration that started the app after host time `t0`: waits until the new process has reported its display (the declared
+   * `full`, else its first paint) and returns when that was drawn (host ms). Throws, naming the event that is missing, on timeout.
+   */
+  launched(t0: number, display?: DisplaySpec): Promise<number>;
+  /**
    * Lab sink only: before `mark()` for the window's t0. Makes sure the device is holding its uploads for the measured phase
    * (no network I/O inside t0..t1), waiting for the next hold when the running one is too short. No-op elsewhere.
    */
@@ -63,10 +68,14 @@ export type StartOptions = {
   interactive?: boolean;
   /** How long to keep waiting after the first-run note (default 5 min). */
   patienceMs?: number;
+  /** Max wait of launched() for the started app to report its display (default 60 s). */
+  launchMs?: number;
 };
 
 const PID_ATTEMPTS = 20;
 const LAB_FIRST_SAMPLE_MS = 15_000;
+const LAUNCH_DISPLAY_MS = 60_000;
+const LAUNCH_POLL_MS = 50;
 /** First hold of a lab test, before a measured phase has been timed (PERFKIT_LAB_HOLD_MS overrides). */
 const LAB_DEFAULT_HOLD_MS = 6000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -116,6 +125,18 @@ export async function startMetrics(options: StartOptions): Promise<MetricsSessio
         lab.setHold(Math.max(Number(process.env.PERFKIT_LAB_HOLD_MS) || 0, labRunMs * 1.6 + 1500, 3000));
       },
     },
+    async launched(t0, display) {
+      const end = display?.full ?? display?.initial ?? FCP_EVENT;
+      const deadline = performance.now() + (options.launchMs ?? LAUNCH_DISPLAY_MS);
+      for (;;) {
+        const events = lab.ingest.events();
+        const launch = launchIn(events, t0, performance.now());
+        const shown = launch && events.find((e) => e.name === end && e.epoch === launch.epoch && e.tm >= launch.tm);
+        if (shown) return shown.at;
+        if (performance.now() >= deadline) throw new Error(`the app was started but did not report ${launch ? `'${end}'` : `its start ('${LAUNCH_EVENT}')`} in time${launch && end !== FCP_EVENT ? ` (does its first screen call performance.measure('${end}', …)?)` : ' (does it call PerformanceAnalytics.init() on start, with autoInjectFCP on?)'}`);
+        await sleep(LAUNCH_POLL_MS);
+      }
+    },
     async window(t0, t1, display) {
       // events ride the sample batches: once samples past t1 + grace are in, so is every event of the window
       const need = display ? t1 + DISPLAY_GRACE_MS : t1;
@@ -133,14 +154,18 @@ export async function startMetrics(options: StartOptions): Promise<MetricsSessio
         clearTimeout(timer);
         clearInterval(poll);
       }
-      const reduced = reduce(lab.ingest.cpuSamples(), t0, t1);
-      const leak = lab?.ioDuring(t0, t1) ? 'the app uploaded lab samples during the window (it ran longer than the hold); CPU/RAM may include network cost' : undefined;
-      const why = late ?? leak;
       // frames and display events are the same on both platforms: the SDK's lab events (`app.frames`, `app.fcp`, the app's measures)
       const events = lab.ingest.events();
-      const framed = computeFrames(events, t0, t1);
-      const unmocked = unmockedInWindow(unmockedRequests(events), t0, t1);
-      const shown = display ? computeDisplay(lab.ingest.events(), t0, t1, display) : undefined;
+      // an iteration that started the app is about the new process alone: its window opens at the process start
+      const launch = launchIn(events, t0, t1);
+      const from = launch?.at ?? t0;
+      const reduced = launch ? reduceLaunch(lab.ingest.cpuSamples(), { at: launch.at, deviceMs: launch.tm, cold: launch.detail?.startType === 'cold' }, t1) : reduce(lab.ingest.cpuSamples(), t0, t1);
+      // a starting app cannot be told to hold its uploads, so they are part of every start, on both sides of a comparison
+      const leak = !launch && lab?.ioDuring(t0, t1) ? 'the app uploaded lab samples during the window (it ran longer than the hold); CPU/RAM may include network cost' : undefined;
+      const why = late ?? leak;
+      const framed = computeFrames(events, from, t1);
+      const unmocked = unmockedInWindow(unmockedRequests(events), from, t1);
+      const shown = display ? computeDisplay(events, t0, t1, display) : undefined;
       // the SDK predates lab events: say so instead of blaming the app's measure name
       if (shown && lab.ingest.eventCount === 0) shown.note = `the app sent no lab events: rebuild it with \`perfkit-cli build ${target.platform}\` against a perfkit-sdk that streams them (lab protocol v2)`;
       return { ...reduced, ...(shown ? { display: shown } : {}), frames: framed, ...(unmocked.length ? { unmocked } : {}), ...(why ? { gap: why } : {}) };

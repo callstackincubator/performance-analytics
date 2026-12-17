@@ -173,6 +173,18 @@ perf.describe('user list', () => {
 });
 ```
 
+### App start (`perf.startup`)
+
+```ts
+import { perf } from 'perfkit-cli';
+
+perf.startup();
+```
+
+Every iteration stops the app and starts it again, and is measured from the start of the process until the first paint (`initialDisplay`), with CPU, memory, jank and hitch over the same stretch. To also measure when the first screen is really there, name the app's own `performance.measure` that ends it: `perf.display({ full: 'home.lcp' })` above the call.
+
+**A project without any contract runs this test by default**, so `build`, `run` and `compare` work before you write one. Requests are not mocked there. Name the measure in `perf.config.ts` then: `export default { startup: { full: 'home.lcp' } }`. The example `init` writes counts as a contract: delete it, or add `perf.startup();` to it.
+
 #### When to use `perf.describe`
 
 Use **file-level calls with plain `perf()`** when every test in the file shares the same mocks, iterations and budgets. That's the common case: one screen with one data setup, often a single test per file.

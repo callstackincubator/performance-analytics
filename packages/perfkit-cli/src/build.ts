@@ -56,6 +56,11 @@ export type PerfConfig = {
     /** A metric regresses when its p50 is more than this percent worse and the change is significant (default 5). */
     threshold?: number;
   };
+  /** The app start test perfkit-cli runs for a project that has no `performance/*.perf.ts`. */
+  startup?: {
+    /** The app's own `performance.measure` (or mark) whose end is the first screen's full display, e.g. `'home.lcp'`. Without it only the first paint is measured. */
+    full?: string;
+  };
   mocks?: {
     /**
      * `perfkit-cli build` regenerates fixtures whose hash changed (with a warning) when true (default); when false it fails and
@@ -97,7 +102,7 @@ export function validatePerfConfig(value: unknown, file = 'perf.config.ts'): Per
   const config = value as Record<string, unknown>;
   for (const k of Object.keys(config)) {
     if (k === 'device' || k === 'ios' || k === 'android') bad(`"${k}" moved: the device is the e2e target's mobile({ device }) in e2e.config.ts, and perf builds are always Release`);
-    if (k !== 'build' && k !== 'mocks' && k !== 'workers' && k !== 'compare') bad(`unknown key "${k}" (known: build, compare, mocks, workers)`);
+    if (k !== 'build' && k !== 'mocks' && k !== 'workers' && k !== 'compare' && k !== 'startup') bad(`unknown key "${k}" (known: build, compare, mocks, startup, workers)`);
   }
   if (config.workers !== undefined && !(Number.isInteger(config.workers) && (config.workers as number) >= 1)) bad('workers must be an integer >= 1');
   if (config.compare !== undefined) {
@@ -110,6 +115,12 @@ export function validatePerfConfig(value: unknown, file = 'perf.config.ts'): Per
     const waitError = c.waitFor === undefined ? undefined : waitForError(c.waitFor);
     if (waitError) bad(waitError);
     if (c.threshold !== undefined && !(typeof c.threshold === 'number' && c.threshold > 0)) bad('compare.threshold must be a positive number (percent)');
+  }
+  if (config.startup !== undefined) {
+    const s = config.startup as Record<string, unknown>;
+    if (typeof s !== 'object' || s === null || Array.isArray(s)) bad('startup must be an object { full? }');
+    for (const k of Object.keys(s)) if (k !== 'full') bad(`unknown key "startup.${k}" (known: full)`);
+    if (s.full !== undefined && (typeof s.full !== 'string' || !s.full.trim())) bad("startup.full must be the name of an app performance.measure, e.g. 'home.lcp'");
   }
   if (config.mocks !== undefined) {
     const m = config.mocks as Record<string, unknown>;

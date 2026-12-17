@@ -682,6 +682,7 @@ const IGNORES = [
   { line: 'performance/reports/', covers: ['performance/reports', 'performance/reports/', '/performance/reports', '/performance/reports/', 'performance/', '/performance/'], selfIgnore: 'performance/reports/.gitignore' },
   { line: '.perf/', covers: ['.perf', '.perf/', '/.perf', '/.perf/'], selfIgnore: '.perf/.gitignore' },
   { line: 'performance/generated/__bundle__.js', covers: ['performance/generated/__bundle__.js', '/performance/generated/__bundle__.js', 'performance/generated/__bundle__*', '__bundle__.js', '**/__bundle__.js'], selfIgnore: 'performance/generated/.gitignore' },
+  { line: 'performance/generated/startup.perf.ts', covers: ['performance/generated/startup.perf.ts', '/performance/generated/startup.perf.ts', 'startup.perf.ts'], selfIgnore: 'performance/generated/.gitignore' },
   // perf.device's per-device copy of e2e.config.ts, removed after each run; ignored in case a run is killed outright
   { line: 'e2e.perf-device-*.config.ts', covers: ['e2e.perf-device-*.config.ts', '/e2e.perf-device-*.config.ts'] },
 ] as { line: string; covers: string[]; selfIgnore?: string }[];
