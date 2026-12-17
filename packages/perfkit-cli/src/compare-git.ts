@@ -107,6 +107,14 @@ export function contractsFingerprint(projectRoot: string): string {
 }
 
 /**
+ * Fingerprint of perfkit-cli's own build (`toolDist`), which both apps are built with: part of the base build's cache key, so a base
+ * built by another perfkit-cli is built again. Run from source, without a build, it's the same for every run.
+ */
+export function toolFingerprint(toolDist: string): string {
+  return existsSync(toolDist) ? hashFiles(toolDist, walk(toolDist)) : 'source';
+}
+
+/**
  * Puts the HEAD's contracts into the base project: `performance/` (contracts, generated fixtures; not `reports/`), `perf.config.*` and
  * `e2e.config.*`. The base then builds its app with the head's mock bundle and the same measurements, so only the app code differs.
  */

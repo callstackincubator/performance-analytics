@@ -339,7 +339,7 @@ export const COMPARE_USAGE = `usage: perfkit-cli compare [ios|android] [test fil
   --threshold <pct>     a metric regresses when its p50 is more than this % worse and the change is significant (default 5; compare.threshold)
   --device <device>     the simulator, emulator or phone (name, UDID, adb serial or AVD name; default: the e2e target's device)
   --json                print only the JSON summary on stdout (progress goes to stderr); the summary is also saved next to the reports
-  --rebuild             rebuild the base even if a build of the same commit and contracts is cached
+  --rebuild             rebuild the base even if a build of the same commit, contracts and perfkit-cli is cached
   --cleanup             remove the base worktree and its cached build afterwards`;
 
 export const PACK_USAGE = `usage: perfkit-cli pack [test filters...] [--base <ref>] [--out <dir>] [--rebuild] [--cleanup]
@@ -355,7 +355,7 @@ export const PACK_USAGE = `usage: perfkit-cli pack [test filters...] [--base <re
   --head-app <path>
   --smoke               pack the last Android perf build alone: no verdict, it only checks that every metric comes back
   --out <dir>           where to write (default .perf/pack; its contents are replaced)
-  --rebuild             rebuild the base even if a build of the same commit and contracts is cached
+  --rebuild             rebuild the base even if a build of the same commit, contracts and perfkit-cli is cached
   --cleanup             remove the base worktree and its cached build afterwards`;
 
 export type PackArgs = Pick<CompareArgs, 'platform' | 'filters' | 'base' | 'apps' | 'rebuild' | 'cleanup'> & { smoke: boolean; out?: string };

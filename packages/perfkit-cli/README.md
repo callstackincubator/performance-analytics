@@ -496,7 +496,7 @@ npx perfkit-cli compare ios --alternations 6      # fixed count instead of the d
 ╰────────────────────────────────────────────────╯
 ✓ base dependencies: cloned
 ✓ head build  1m34s  performance/reports/compare/2026-12-01T12-20-13/build-head.log
-○ base build cached  same commit and contracts; --rebuild to redo it
+○ base build cached  same commit, contracts and perfkit-cli; --rebuild to redo it
 [1/8] base #1 ✓ 34s  10 iterations measured
 ...
 ────────────────────────────────────────────────────────────────────────
@@ -526,7 +526,7 @@ Exit code **0** = no regression, **1** = at least one metric regressed, **2** = 
 | `--threshold <pct>` | 5 | a metric regresses when its p50 is more than this % worse **and** the change is significant |
 | `--device <device>` | the e2e target's device | simulator, emulator or phone (name, UDID, adb serial or AVD name); it must be running |
 | `--base-app <path>` / `--head-app <path>` | | compare two finished builds instead of building, see [Comparing two built apps](#comparing-two-built-apps) |
-| `--rebuild` / `--cleanup` | | rebuild the cached base even if its commit and contracts are unchanged / remove the base worktree and cache afterwards |
+| `--rebuild` / `--cleanup` | | rebuild the cached base even if its commit, contracts and perfkit-cli are unchanged / remove the base worktree and cache afterwards |
 
 ### Comparing two built apps
 
@@ -583,7 +583,7 @@ No build, no device. `--format text` (default) is exactly what `compare` printed
 **How it works**
 
 1. **Head** is your working tree, built as it is with `perfkit-cli build` (uncommitted changes included).
-2. **Base** is a `git worktree` of the base commit under `~/.perfkit/compare/`. Your `performance/` directory (contracts and fixtures) and `perf.config.ts` / `e2e.config.ts` are copied into it, so the base app bundles the same mocks and runs the same contracts even when the base predates them. Dependencies come from the head's `node_modules` (copy-on-write clone) when manifests and lockfile are identical, else from a lockfile install. The base must already have the perfkit wiring (`perfkit-cli` in the app's `package.json`, the mocking wiring in the app); compare exits 2 and says so when it does not. The worktree and its build are kept between compares (a second compare skips the base build); `--cleanup` removes them.
+2. **Base** is a `git worktree` of the base commit under `~/.perfkit/compare/`. Your `performance/` directory (contracts and fixtures) and `perf.config.ts` / `e2e.config.ts` are copied into it, so the base app bundles the same mocks and runs the same contracts even when the base predates them. Dependencies come from the head's `node_modules` (copy-on-write clone) when manifests and lockfile are identical, else from a lockfile install. The base must already have the perfkit wiring (`perfkit-cli` in the app's `package.json`, the mocking wiring in the app); compare exits 2 and says so when it does not. The worktree and its build are kept between compares: a second compare skips the base build while the base commit, the contracts and perfkit-cli itself are unchanged. `--cleanup` removes them.
 3. **Both builds share a bundle id**, so only one can be installed. Each build is captured once, right after its `perfkit-cli build` (the installed `.app` / apk). Before every launch the CLI re-installs the captured binary **in place** (seconds, no rebuild; the app's data is kept, so what `perf.environment({ install })` does to app data per run is unchanged). A physical iPhone's app cannot be read back from the device, so there the `.app` is taken from Xcode's DerivedData.
 4. **Launches alternate** base, head, base, head, … (ABAB) so thermal and background drift hits both sides equally. Each launch is an ordinary `perfkit-cli run --runs 1` (fresh app launch, warmup + measured iterations, device state and `perf.environment` as always) writing its own reports. Failing budgets do not stop a compare.
 5. **Only complete launches count.** A launch fails when any selected test has no report, ended with an error, was cut short, or measured nothing. It is thrown away and run once more (`base-2-retry-1`), and the result always says so: a warning names the launch and the reason, and `compare.json` lists it in `failedLaunches`. When the second attempt fails too, compare exits 2: it never gives a verdict on the part that happened to work. A build whose launches keep failing may itself be the problem, so read that warning.
