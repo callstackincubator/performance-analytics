@@ -15,7 +15,7 @@ const [cmd, ...rest] = process.argv.slice(2);
 // perfkit-cli runs get their own agent-device daemon/sessions instead of the shared ~/.agent-device
 useOwnAgentDeviceState(projectRoot());
 
-const BUILD_USAGE = `usage: perfkit-cli build ios|android [test filters...] [--device <name|UDID|serial|AVD>] [--dry-run] [-- build args...]\n  --dry-run            print the resolved command and env, run nothing\n  test filters...      only bundle perf tests whose contract file name or title contains a filter (default: all); mocks are generated here (perf.config.ts mocks.autoGenerate) and recorded in .perf/build-manifest.json
+const BUILD_USAGE = `usage: perfkit-cli build ios|android [test filters...] [--device <name|UDID|serial|AVD>] [--no-device] [--dry-run] [-- build args...]\n  --no-device          Android: only make the app (arm64, for any phone) and keep it in .perf/build/android; needs no phone or emulator, e.g. on CI\n  --dry-run            print the resolved command and env, run nothing\n  test filters...      only bundle perf tests whose contract file name or title contains a filter (default: all); mocks are generated here (perf.config.ts mocks.autoGenerate) and recorded in .perf/build-manifest.json
   build args...        after "--" (or unknown flags); appended to the build command (always Release: \`expo run:<platform>\` in Expo projects, \`react-native run-<platform>\` in bare ones; perf.config.ts \`build\` overrides)\n  --device <device>    the simulator, emulator or phone to build for and install on (name, UDID, adb serial or AVD name; the emulator must be running). Needed with several Android devices connected`;
 
 const USAGE = `usage: perfkit-cli init [--yes] [--dry-run] [--api-url <url>] [--no-mocking] [--platforms ios,android] [--device <name>] [--entry <file>] [--wiring <path>] [--no-skill]\n                                          # wire a project up (e2e config + device, example contract, app wiring, entry import, Babel, scripts, .gitignore, agent skill); asks each step unless flagged, --yes or no TTY\n       perfkit-cli run --target <name> [--device <device>] [files...] [e2e run flags]   # e2e run on performance/**/*.perf.ts, exactly one target; files you pass replace that default; --device runs on that device (installs the kept build there if needed, no rebuild)
@@ -24,6 +24,8 @@ const USAGE = `usage: perfkit-cli init [--yes] [--dry-run] [--api-url <url>] [--
        perfkit-cli build ios|android [--device <device>] [--dry-run]   # Release build with mocking enabled, installed on that device
        perfkit-cli compare [ios|android] [--base <ref>] [--alternations <n|auto>] [--threshold <pct>] [--device <device>] [--json]   # base vs head on one device, one line per metric, exit 1 on regression (see compare --help)
        perfkit-cli compare show [path] [--format text|md|html]   # re-render the latest (or a given) saved compare.json, no build, no device
+       perfkit-cli pack [--base <ref>] [--base-app <path> --head-app <path>] [--smoke] [--out <dir>]   # Android: app.apk + tests.zip, to run the comparison on a phone elsewhere (see pack --help)
+       perfkit-cli packed --device <serial> --out <dir>   # in an unpacked test package: run it
        perfkit-cli budget capture [ios|android] [test filters...] [--runs <n>] [--headroom <pct>] [--device <device>] [--replace-reference] [--dry-run]   # measure on one device, write perf.budget + perf.device into the contract (see budget capture --help)\n       perfkit-cli doctor [--platform ios|android] [--device <id|name>] [--json]   # read-only: what perfkit-cli can control; several devices → list, --device for details\n       perfkit-cli env apply|restore --device <serial> [--options <json>]   # internal, Android only\n       perfkit-cli history clear [test filter]   # delete the kept per-test run history\n       perfkit-cli guide   # print the agent skill (SKILL.md) shipped with this version
   files...        only these contracts (e.g. user-list.perf.ts)
   --grep <title>  only contracts whose title contains <title> (case-insensitive)
@@ -233,6 +235,50 @@ if (cmd === 'compare') {
     process.exit(summary.verdict === 'regression' ? 1 : 0);
   } catch (e) {
     console.error(`perfkit-cli compare: ${(e as Error).message}`);
+    process.exit(2);
+  }
+}
+if (cmd === 'pack') {
+  // everything another machine needs to run the perf tests on a phone (pack.ts)
+  const { PACK_USAGE, parsePackArgs } = await import('./args.ts');
+  if (rest.includes('--help') || rest.includes('-h')) {
+    console.log(PACK_USAGE);
+    process.exit(0);
+  }
+  const args = parsePackArgs(rest);
+  if (typeof args === 'string') {
+    console.error(`perfkit-cli pack: ${args}\n${PACK_USAGE}`);
+    process.exit(2);
+  }
+  const { runPack } = await import('./pack.ts');
+  try {
+    const { out } = await runPack(args, projectRoot());
+    console.log(out);
+    process.exit(0);
+  } catch (e) {
+    console.error(`perfkit-cli pack: ${(e as Error).message}`);
+    process.exit(1);
+  }
+}
+if (cmd === 'packed') {
+  // the other end of `pack`: run the package this is in (pack-run.ts), with compare's exit codes
+  const { PACKED_USAGE, parsePackedArgs } = await import('./args.ts');
+  if (rest.includes('--help') || rest.includes('-h')) {
+    console.log(PACKED_USAGE);
+    process.exit(0);
+  }
+  const args = parsePackedArgs(rest);
+  if (typeof args === 'string') {
+    console.error(`perfkit-cli packed: ${args}\n${PACKED_USAGE}`);
+    process.exit(2);
+  }
+  const { exitCodeOf, runPacked } = await import('./pack-run.ts');
+  try {
+    const result = await runPacked(args, projectRoot());
+    if (result.error) console.error(`perfkit-cli packed: ${result.error}`);
+    process.exit(exitCodeOf(result));
+  } catch (e) {
+    console.error(`perfkit-cli packed: ${(e as Error).message}`);
     process.exit(2);
   }
 }
@@ -628,7 +674,7 @@ if (cmd === 'build') {
   const { readConfiguredDevices: readDevices } = await import('./e2e-config.ts');
   const configuredDevice = readDevices(root)[platform];
   const explicit = parsed.device ?? (platform === 'android' ? process.env.ANDROID_SERIAL?.trim() || undefined : undefined);
-  const wantDevice = explicit ?? configuredDevice;
+  const wantDevice = parsed.noDevice ? undefined : (explicit ?? configuredDevice);
   if (wantDevice) {
     const { listDevices } = await import('./device.ts');
     const { findDevice } = await import('./device-switch.ts');
@@ -657,7 +703,7 @@ if (cmd === 'build') {
   }
   let resolved;
   try {
-    resolved = resolveBuild({ platform, root, config, target, extra: parsed.rest, androidAbi: platform === 'android' ? androidTargetAbi(target ? { ...process.env, ANDROID_SERIAL: target.id } : process.env) : undefined });
+    resolved = resolveBuild({ platform, root, config, target, extra: parsed.rest, noDevice: parsed.noDevice, androidAbi: platform === 'android' && !parsed.noDevice ? androidTargetAbi(target ? { ...process.env, ANDROID_SERIAL: target.id } : process.env) : undefined });
   } catch (e) {
     console.error((e as Error).message);
     process.exit(2);
@@ -668,7 +714,7 @@ if (cmd === 'build') {
     process.exit(0);
   }
   // no device named: Gradle installs on every connected device and run-android launches on every one
-  if (platform === 'android' && !target && resolved.source !== 'config') {
+  if (platform === 'android' && !target && !parsed.noDevice && resolved.source !== 'config') {
     const problem = androidTargetProblem(adbSerials(), resolved.env);
     if (problem) {
       console.error(problem);
@@ -702,7 +748,19 @@ if (cmd === 'build') {
     const { configuredBundleId } = await import('./e2e-config.ts');
     const { keepBuild, keptDir } = await import('./kept-build.ts');
     const appId = configuredBundleId(root, platform);
-    if (!target || !appId) {
+    if (parsed.noDevice) {
+      // the app file is all this build is for: without it the build failed
+      if (!appId) {
+        console.error(`perfkit-cli build: no ${platform} target with app.bundleId in the e2e config, so the built app cannot be told apart`);
+        process.exit(1);
+      }
+      const kept = keepBuild({ root, platform, device: undefined, appId, since: buildStartedAt, tests: builtTests, filters: parsed.filters });
+      if (!kept.kept) {
+        console.error(`perfkit-cli build: ${kept.keptError}`);
+        process.exit(1);
+      }
+      console.log(`perfkit-cli build: built ${kept.kept.join(', ')} (installed on no device)`);
+    } else if (!target || !appId) {
       console.warn(`perfkit-cli build: no copy kept for \`perfkit-cli run --device\`: ${!target ? `no device was named, so it is unknown which one the app went to (build with --device <device>)` : `no ${platform} target with app.bundleId in the e2e config`}.`);
     } else {
       const kept = keepBuild({ root, platform, device: target, appId, since: buildStartedAt, tests: builtTests, filters: parsed.filters });

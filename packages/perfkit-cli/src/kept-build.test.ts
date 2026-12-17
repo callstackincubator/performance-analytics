@@ -160,3 +160,15 @@ test('keepBuild: records the copy and the device; a failed capture is recorded, 
   assert.equal(m.builds?.ios?.id, ok.id);
   assert.equal(m.builds?.android?.keptError, 'com.x is not installed on A');
 });
+
+test('keepBuild without a device: the APK comes from Gradle’s outputs and is installed nowhere, so a run installs it', () => {
+  const root = project();
+  const record = keepBuild({ root, platform: 'android', device: undefined, appId: 'com.x', since: 0, tests: [], filters: [] }, {
+    captureBuilt: (androidDir, appId, dir) => {
+      assert.deepEqual([androidDir, appId], [join(root, 'android'), 'com.x']);
+      return { platform: 'android', paths: [join(dir, 'app-release.apk')] };
+    },
+  });
+  assert.deepEqual(record.kept, ['.perf/build/android/app-release.apk']);
+  assert.deepEqual(record.installedOn, []);
+});

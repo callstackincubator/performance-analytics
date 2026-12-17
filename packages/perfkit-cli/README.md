@@ -183,7 +183,7 @@ perf.startup();
 
 Every iteration stops the app and starts it again, and is measured from the start of the process until the first paint (`initialDisplay`), with CPU, memory, jank and hitch over the same stretch. To also measure when the first screen is really there, name the app's own `performance.measure` that ends it: `perf.display({ full: 'home.lcp' })` above the call.
 
-**A project without any contract runs this test by default**, so `build`, `run` and `compare` work before you write one. Requests are not mocked there. Name the measure in `perf.config.ts` then: `export default { startup: { full: 'home.lcp' } }`. The example `init` writes counts as a contract: delete it, or add `perf.startup();` to it.
+**A project without any contract runs this test by default**, so `build`, `run`, `compare` and `pack` work before you write one. Requests are not mocked there. Name the measure in `perf.config.ts` then: `export default { startup: { full: 'home.lcp' } }`. The example `init` writes counts as a contract: delete it, or add `perf.startup();` to it.
 
 #### When to use `perf.describe`
 
@@ -541,6 +541,26 @@ Compares two finished builds: nothing is built, and it needs no git repository, 
 - `--base`, `--rebuild` and `--cleanup` are about builds made from git and are refused here.
 - In `compare.json`, `base` and `head` have `app: true`, `ref` is the path you gave and `sha` the SHA-256 of the app's contents. The same app on both sides is allowed (it shows how much noise the setup has) and is said in the warnings.
 
+### Comparing on another machine (`perfkit-cli pack`)
+
+```bash
+npx perfkit-cli pack --base origin/main     # builds both apps; no phone has to be connected
+```
+
+Writes what a machine without your source needs to run the comparison on an Android phone, in `.perf/pack/`:
+
+| File | What it is |
+| --- | --- |
+| `app.apk` | the changed app, which a device farm wants to install itself |
+| `tests.zip` | both apps, the contracts with what they import, their mock data, and a `package.json` with a lockfile |
+| `pack.json` | what was packed: both commits and the titles of the tests |
+
+On the other machine, unpack `tests.zip` and run `npm ci` and `npm start -- --device <serial> --out <dir>`. It is the same compare with the same exit codes; `<dir>/result.json` has the outcome and the reports are next to it. `--base-app` with `--head-app` packs two finished builds, and `--smoke` packs only the last build, to check that every metric comes back.
+
+A contract may import other files of the project and packages from npm, and they are packed with it. One that imports a package of your own repository cannot run elsewhere; pack says which file does. Android only for now.
+
+The Callstack platform runs these packages on real phones: `npx @callstack/cli regression run`, or its GitHub Action.
+
 ### HTML report
 
 `compare` also writes a self-contained `index.html` next to `compare.json` (same styling as the `run` report, no external assets, works from `file://`) and prints its path after the totals. It has the header (refs, device, alternations, `decided at` pairs, threshold), a verdict table per test, per test a **p50 per launch** table in the order the launches ran (base #1, head #1, base #2, …) so drift between launches is visible, and links to each launch's own run report (`base-1/index.html`, …). `compare show --format html` rewrites it from `compare.json` and prints the path; `compare.json` carries the per-launch values (`measures[].metrics[].launches`) and the launch list (`launches`) for it.
@@ -777,7 +797,8 @@ The launch picks the active contract: iOS reads the launch argument `-PERF_CONTR
 | `perfkit-cli init [--yes] [--dry-run] [flags]` | see [`perfkit-cli init`](#perfkit-cli-init) (`perfkit-cli init --help` lists the flags) |
 | `perfkit-cli mocks [files...] [--grep <title>] [--prune]` | resolve fixtures, see [Fixtures and caching](#fixtures-and-caching) |
 | `perfkit-cli run --target <name> [--device <device>] [files...] [e2e flags]` | `e2e run` on `performance/**/*.perf.ts`; files you pass replace that default, see [Running and building](#running-and-building) |
-| `perfkit-cli build ios\|android [--device] [--dry-run] [args...]` | perf Release build, keeps a copy of the app, see [Building](#building) |
+| `perfkit-cli build ios\|android [--device <device>\|--no-device] [--dry-run] [args...]` | perf Release build, keeps a copy of the app, see [Building](#building); `--no-device` installs it nowhere, for CI |
+| `perfkit-cli pack [filters...] [--base <ref>] [--out <dir>]` | both builds and the tests as files, to compare on another machine, see [Comparing on another machine](#comparing-on-another-machine-perfkit-cli-pack) |
 | `perfkit-cli compare show [path] [--format text\|md\|html]` | re-render a saved compare.json (default: the latest) as the terminal table, Markdown, or the HTML report; no build, no device; exit code = saved verdict |
 | `perfkit-cli compare [ios\|android] [filters...] [--base <ref>] [--alternations <n\|auto>] [--threshold <pct>] [--device] [--json]` | base vs head on one device, a verdict per metric, exit 1 on regression; `--base-app <path> --head-app <path>` compares two finished builds, see [Comparing against a base](#comparing-against-a-base-perfkit-cli-compare) |
 | `perfkit-cli budget capture [ios\|android] [filters...] [--runs <n>] [--headroom <pct>] [--device] [--replace-reference] [--dry-run]` | measure on one device, write `perf.budget` + `perf.device` into the contract, see [Capturing budgets](#capturing-budgets-perfkit-cli-budget-capture) |

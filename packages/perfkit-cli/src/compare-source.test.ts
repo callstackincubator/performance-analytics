@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { appArtifact, artifactHash, installArtifact, verifyInstalled, type CompareDevice } from './compare-device.ts';
+import { appArtifact, artifactHash, findBuiltApk, installArtifact, verifyInstalled, type CompareDevice } from './compare-device.ts';
 import { appSource, type PrepareContext } from './compare-source.ts';
 import { mocksHash, readManifest, writeBuildRecord, writeManifest, type ContractTest } from './manifest.ts';
 
@@ -156,3 +156,28 @@ test('appSource: a bad path, mixed platforms, and contracts the builds were not 
   await assert.rejects(source.prepare(ctx([{ title: 'added later', mocks: {} }])), /must be built with this project's contracts[\s\S]*added later/);
 });
 
+test('appSource: builds from a package are named by what they were built from, and the same app is still noticed', () => {
+  const { root } = project();
+  write(root, 'same.apk', 'a');
+  const builtFrom = { base: { ref: 'main', sha: 'aaa' }, head: { ref: 'feature', sha: 'bbb', dirty: true } };
+  const source = appSource(root, { base: 'base.apk', head: 'same.apk', builtFrom }, root);
+  assert.deepEqual([source.base, source.head], [builtFrom.base, builtFrom.head]);
+  assert.match(source.warnings[0], /same app/);
+});
+
+test('findBuiltApk: the newest APK of this app that Gradle recorded, for arm64 when there is one per ABI', () => {
+  const root = tmp();
+  const output = (dir: string, applicationId: string, elements: object[]) => write(root, `${dir}/output-metadata.json`, JSON.stringify({ applicationId, elements }));
+  assert.throws(() => findBuiltApk(root, 'com.app'), /left no APK of com\.app/);
+  output('lib/build/outputs/apk/release', 'com.other', [{ outputFile: 'other.apk' }]);
+  write(root, 'lib/build/outputs/apk/release/other.apk', 'x');
+  output('app/build/outputs/apk/free/release', 'com.app', [{ outputFile: 'x86.apk', filters: [{ filterType: 'ABI', value: 'x86_64' }] }, { outputFile: 'arm.apk', filters: [{ filterType: 'ABI', value: 'arm64-v8a' }] }]);
+  write(root, 'app/build/outputs/apk/free/release/x86.apk', 'x');
+  assert.throws(() => findBuiltApk(root, 'com.app'), /left no APK/, 'a recorded APK that is gone does not count');
+  const arm = write(root, 'app/build/outputs/apk/free/release/arm.apk', 'a');
+  assert.equal(findBuiltApk(root, 'com.app'), arm);
+  output('app/build/outputs/apk/release', 'com.app', [{ outputFile: 'app-release-unsigned.apk', filters: [] }]);
+  const unsigned = write(root, 'app/build/outputs/apk/release/app-release-unsigned.apk', 'u');
+  utimesSync(arm, 1, 1);
+  assert.throws(() => findBuiltApk(root, 'com.app'), (e: Error) => e.message.includes(unsigned) && /signingConfig/.test(e.message));
+});

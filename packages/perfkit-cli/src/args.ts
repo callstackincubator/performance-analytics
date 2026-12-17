@@ -21,7 +21,7 @@ export function parseMocksArgs(argv: string[]): MocksArgs | string {
 }
 
 /** `filters`: bare words before `--` select which perf tests (file name or title substring) get bundled. */
-export type BuildArgs = { /** `--device <name|UDID|serial|AVD>`: the device to build for and install on. */ device?: string; dryRun: boolean; filters: string[]; rest: string[] };
+export type BuildArgs = { /** `--device <name|UDID|serial|AVD>`: the device to build for and install on. */ device?: string; /** `--no-device`: build and keep the app, install it nowhere. */ noDevice?: true; dryRun: boolean; filters: string[]; rest: string[] };
 
 /** Parses `perfkit-cli build <platform>` flags; anything unrecognised is passed through to the build command. */
 const DEVICE_FLAG = /^--(device|udid)(=|$)/;
@@ -53,9 +53,11 @@ export function parseBuildArgs(argv: string[]): BuildArgs | string {
       out.device = value.trim();
     } else if (passthrough) out.rest.push(a);
     else if (a === '--dry-run') out.dryRun = true;
+    else if (a === '--no-device') out.noDevice = true;
     else if (a.startsWith('-')) out.rest.push(a);
     else out.filters.push(a);
   }
+  if (out.noDevice && out.device) return '--no-device builds without a device, it does not go with --device';
   return out;
 }
 
@@ -300,8 +302,10 @@ export function withoutFiles(argv: string[]): string[] {
   return out;
 }
 
-/** Two finished builds. */
-export type AppPaths = { base: string; head: string };
+type BuiltFrom = { ref: string; sha: string; app?: true; dirty?: boolean };
+
+/** Two finished builds. `builtFrom`: what reports call them instead of their paths, e.g. the commits they were built from. */
+export type AppPaths = { base: string; head: string; builtFrom?: { base: BuiltFrom; head: BuiltFrom } };
 
 export type CompareArgs = {
   platform?: 'ios' | 'android';
@@ -337,6 +341,66 @@ export const COMPARE_USAGE = `usage: perfkit-cli compare [ios|android] [test fil
   --json                print only the JSON summary on stdout (progress goes to stderr); the summary is also saved next to the reports
   --rebuild             rebuild the base even if a build of the same commit and contracts is cached
   --cleanup             remove the base worktree and its cached build afterwards`;
+
+export const PACK_USAGE = `usage: perfkit-cli pack [test filters...] [--base <ref>] [--out <dir>] [--rebuild] [--cleanup]
+       perfkit-cli pack --base-app <path.apk> --head-app <path.apk> [test filters...] [--out <dir>]
+       perfkit-cli pack --smoke [test filters...] [--out <dir>]
+  Writes what another machine needs to run this project's perf tests on an Android phone, e.g. a device farm: app.apk, tests.zip and pack.json.
+  Builds the base commit and the working tree (as perfkit-cli compare does) with no phone connected, or takes two finished builds.
+  In the unpacked tests.zip, \`npm ci\` and \`npm start -- --device <serial> --out <dir>\` run the comparison; <dir>/result.json has the outcome.
+  The app's source is not in it: only the contracts and what they import, their mock data and the built apps.
+  test filters...       only the contract files with a test that matches (file name or title substring); a file is always packed whole
+  --base <ref>          the commit to compare against (default: where HEAD left main; perf.config.ts compare.base)
+  --base-app <path>     pack these two builds instead. Both must come from perfkit-cli build with this project's contracts
+  --head-app <path>
+  --smoke               pack the last Android perf build alone: no verdict, it only checks that every metric comes back
+  --out <dir>           where to write (default .perf/pack; its contents are replaced)
+  --rebuild             rebuild the base even if a build of the same commit and contracts is cached
+  --cleanup             remove the base worktree and its cached build afterwards`;
+
+export type PackArgs = Pick<CompareArgs, 'platform' | 'filters' | 'base' | 'apps' | 'rebuild' | 'cleanup'> & { smoke: boolean; out?: string };
+
+/** Takes `flag` and its value out of `argv`; an error message when the value is missing. */
+function takeFlag(argv: string[], flag: string): { value?: string; rest: string[] } | string {
+  const i = argv.findIndex((a) => a === flag || a.startsWith(`${flag}=`));
+  if (i === -1) return { rest: argv };
+  const inline = argv[i].includes('=');
+  const value = inline ? argv[i].slice(flag.length + 1) : argv[i + 1];
+  if (!value || (!inline && value.startsWith('--'))) return `${flag} needs a value`;
+  return { value, rest: [...argv.slice(0, i), ...argv.slice(i + (inline ? 1 : 2))] };
+}
+
+/** Parses `perfkit-cli pack` arguments, the builds as `compare` does; returns an error message string on bad input. */
+export function parsePackArgs(argv: string[]): PackArgs | string {
+  const out = takeFlag(argv, '--out');
+  if (typeof out === 'string') return out;
+  const notHere = out.rest.find((a) => /^--(alternations|threshold|device|json)(=|$)/.test(a));
+  if (notHere) return `unknown option ${notHere}`;
+  const smoke = out.rest.includes('--smoke');
+  const compare = parseCompareArgs(out.rest.filter((a) => a !== '--smoke'));
+  if (typeof compare === 'string') return compare;
+  const { platform, filters, base, apps, rebuild, cleanup } = compare;
+  if (platform === 'ios') return 'only Android tests can be packed for now';
+  if (smoke && (base !== undefined || apps || rebuild || cleanup)) return '--smoke packs the last build alone, it does not go with --base, --base-app, --head-app, --rebuild or --cleanup';
+  return { platform: 'android', filters, base, apps, rebuild, cleanup, smoke, out: out.value };
+}
+
+export const PACKED_USAGE = `usage: perfkit-cli packed --device <serial> --out <dir>   # in an unpacked test package (perfkit-cli pack): run it on that phone
+  Writes <dir>/result.json and the reports. Exit code 0 = no regression, 1 = at least one metric regressed, 2 = no verdict.`;
+
+export type PackedArgs = { device: string; out: string };
+
+/** Parses `perfkit-cli packed` arguments; returns an error message string on bad input. */
+export function parsePackedArgs(argv: string[]): PackedArgs | string {
+  const device = takeFlag(argv, '--device');
+  if (typeof device === 'string') return device;
+  const out = takeFlag(device.rest, '--out');
+  if (typeof out === 'string') return out;
+  if (out.rest.length) return `unknown option ${out.rest[0]}`;
+  if (!device.value) return 'pass --device <serial>, the phone to run on';
+  if (!out.value) return 'pass --out <dir>, where the result goes';
+  return { device: device.value, out: out.value };
+}
 
 /** Parses `perfkit-cli compare` arguments; returns an error message string on bad input. */
 export function parseCompareArgs(argv: string[]): CompareArgs | string {
