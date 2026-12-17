@@ -229,6 +229,8 @@ export type CompareSummary = {
   iterations?: { base: number; head: number };
   /** Every launch in the order it ran, with its run report relative to the directory of compare.json. */
   launches?: { side: 'base' | 'head'; n: number; report: string }[];
+  /** Launches that did not measure everything and were run again: never part of the numbers. Absent when there were none. */
+  failedLaunches?: { side: 'base' | 'head'; n: number; problems: string[]; log: string }[];
   /** Conditions that differ between launches, and anything that weakens the comparison. */
   warnings: string[];
   measures: MeasureVerdict[];
@@ -244,6 +246,37 @@ export function summarize(measures: MeasureVerdict[]): { verdict: CompareSummary
 export function conditionWarnings(launches: { label: string; reports: readonly PerfReport[] }[]): string[] {
   const rows = launches.flatMap((l) => l.reports.slice(0, 1).map((r) => ({ title: l.label, deviceMeta: runsOf(r)[0]?.deviceMeta ?? r.deviceMeta })));
   return compareWarnings(rows).map((w) => w.replace('reports differ in', 'the compared launches differ in'));
+}
+
+/** One warning per side with launches that failed and had to be run again: a build that fails more often may be the problem itself. */
+export function failedLaunchWarnings(failed: NonNullable<CompareSummary['failedLaunches']>): string[] {
+  return (['base', 'head'] as const).flatMap((side) => {
+    const own = failed.filter((f) => f.side === side);
+    return own.length ? [`${own.length} ${side} ${own.length === 1 ? 'launch' : 'launches'} failed and ${own.length === 1 ? 'was' : 'were'} run again, not counted: ${own.map((f) => `${side} #${f.n} (${f.problems.join('; ')})`).join(', ')}`] : [];
+  });
+}
+
+/**
+ * Metrics that some launches of a measure reported and others did not: the verdict rests on fewer launches than the header says. A metric a whole
+ * side never reported is `compareSides`' note.
+ */
+export function missingMetricWarnings(launches: readonly LaunchSamples[]): string[] {
+  const measures = new Map<string, { label: string; rows: { side: 'base' | 'head'; n: number; metrics: MetricSamples }[] }>();
+  for (const l of launches) {
+    for (const s of l.samples) {
+      const label = `'${s.title}' › ${s.measure}`;
+      const entry = measures.get(label) ?? { label, rows: [] };
+      entry.rows.push({ side: l.side, n: l.n, metrics: s.metrics });
+      measures.set(label, entry);
+    }
+  }
+  return [...measures.values()].flatMap(({ label, rows }) =>
+    METRIC_KEYS.flatMap((k) => {
+      const without = rows.filter((r) => !r.metrics[k]);
+      const bothSidesHaveIt = (['base', 'head'] as const).every((side) => rows.some((r) => r.side === side && r.metrics[k]));
+      return without.length && bothSidesHaveIt ? [`${label}: ${k} is missing from ${without.map((r) => `${r.side} #${r.n}`).join(', ')}; its verdict uses the other launches only`] : [];
+    }),
+  );
 }
 
 /** One note per selected test declaring `perf.runs(n)` with n > 1: compare launches each side `--runs 1`, so the declared runs do not apply. */

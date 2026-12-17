@@ -9,6 +9,7 @@ import { aggregate, checkBudgets, round, type Budgets, type Metrics } from './me
 import { startMetrics, type MetricsSession } from './core/metrics/session.ts';
 import { projectRoot } from './project.ts';
 import {
+  budgetError,
   crossRunFailures,
   writeReport,
   type IterationRecord,
@@ -269,7 +270,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
           current = setupSteps;
           return rec;
         };
-        const measureRec: MeasureRecord = { name, iterations: records, aggregate: undefined as any, budgets: [] };
+        const measureRec: MeasureRecord = { name, planned: { warmup: it.warmup, measured: it.measured }, iterations: records, aggregate: undefined as any, budgets: [] };
         measures.push(measureRec);
         const samples: Metrics[] = [];
         // CPU/RAM/frames windows are read after the loop: the buffers keep every sample and event, so the wait for the last
@@ -484,7 +485,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
           startedAt: startedAt.toISOString(),
           durationMs: Date.now() - startedAt.getTime(),
           status: state.error || state.budgetFailures.length ? 'failed' : 'passed',
-          error: state.error ?? (state.budgetFailures.length ? `budgets: ${state.budgetFailures.join('; ')}` : undefined),
+          error: state.error ?? (state.budgetFailures.length ? budgetError(state.budgetFailures) : undefined),
           device: actualDevice,
           build,
           metricSources: metricsSession?.sources ?? [],
