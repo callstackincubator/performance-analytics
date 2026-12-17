@@ -203,14 +203,23 @@ export function compareSides(base: SideSamples, head: SideSamples, opts: Compare
   return { measures, notes };
 }
 
+/** A failure that exits 2 (could not compare), as opposed to a verdict. */
+export class CompareError extends Error {}
+
+/** One of the two builds: a commit (`ref`, `sha`), or with `app` a built app given as a file (`ref` = its path, `sha` = SHA-256 of its contents). */
+export type SideInfo = { ref: string; sha: string; app?: true };
+
+/** `main @ 1a2b3c4d5`, or `base.apk (sha256 1a2b3c4d5)` for a built app. */
+export const describeSide = (s: SideInfo): string => (s.app ? `${s.ref} (sha256 ${s.sha.slice(0, 9)})` : `${s.ref} @ ${s.sha.slice(0, 9)}`);
+
 export type CompareSummary = {
   schema: 1;
   /** `regression` when any metric regressed (exit code 1); else `ok`. `inconclusive` metrics are listed, they do not fail the compare. */
   verdict: 'regression' | 'ok';
   counts: Record<CountedVerdict, number>;
   threshold: { pct: number; stat: 'p50'; confidence: number; minAbsDelta: typeof MIN_ABS_DELTA };
-  base: { ref: string; sha: string };
-  head: { ref: string; sha: string; dirty: boolean };
+  base: SideInfo;
+  head: SideInfo & { dirty: boolean };
   platform: 'ios' | 'android';
   device?: string;
   /** Launches per side that ran, interleaved base, head, base, head, ... */

@@ -2,7 +2,7 @@
  * Terminal output of `perfkit-cli compare`: boxed header, one status line per step, one line per launch, and the result table.
  * Pure string builders (a `Paint` decides colour), so tests render them colourless from a fake `CompareSummary`.
  */
-import type { CompareSummary, MeasureVerdict, MetricVerdict, StatRow, Verdict } from './compare.ts';
+import { describeSide, type CompareSummary, type MeasureVerdict, type MetricVerdict, type StatRow, type Verdict } from './compare.ts';
 import { supportsColor } from './summary.ts';
 
 export const MAX_WIDTH = 100;
@@ -33,13 +33,11 @@ export const formatDuration = (ms: number): string => {
 
 type HeaderInfo = Pick<CompareSummary, 'base' | 'head' | 'platform' | 'alternations'> & { device?: string; auto?: { min: number; max: number } };
 
-const refAt = (r: { ref: string; sha: string }) => `${r.ref} @ ${r.sha.slice(0, 9)}`;
-
 /** Boxed header: base, head, device and launches per side. */
 export function renderHeader(h: HeaderInfo, paint: Paint): string[] {
   const rows: [string, string, string?][] = [
-    ['base', refAt(h.base), sideColor('base')],
-    ['head', `${refAt(h.head)}${h.head.dirty ? ' + uncommitted' : ''}`, sideColor('head')],
+    ['base', describeSide(h.base), sideColor('base')],
+    ['head', `${describeSide(h.head)}${h.head.dirty ? ' + uncommitted' : ''}`, sideColor('head')],
     ['device', `${h.device ?? 'default device'} (${h.platform})`],
     ['launches', h.auto ? `${h.auto.min} to ${h.auto.max} per side, interleaved (ABAB), stops when decided` : `${h.alternations} per side, interleaved (ABAB)`],
   ];
@@ -138,6 +136,8 @@ export function renderResult(s: CompareSummary, samples: { base: number; head: n
   if (s.warnings.length) out.push(...s.warnings.map((w) => paint('yellow', `⚠ ${w}`)), '');
   return [...out, ...renderFooter(s, samples, summaryPath, paint, htmlPath)];
 }
+
+export type Progress = ReturnType<typeof progress>;
 
 /** Progress on stderr. On a colour TTY the running line is rewritten in place when the step ends; elsewhere only finished lines print. */
 export function progress(stream: { isTTY?: boolean; write(s: string): unknown }, paint: Paint, live: boolean) {

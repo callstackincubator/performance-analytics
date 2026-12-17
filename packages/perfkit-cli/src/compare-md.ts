@@ -2,7 +2,7 @@
  * Markdown rendering of a saved compare.json (`perfkit-cli compare show --format md`): for agents to paste into a chat and, later, for CI pull request comments.
  * Pure function of the summary; the columns are the terminal table's (compare-ui.ts).
  */
-import type { CompareSummary, Verdict } from './compare.ts';
+import { describeSide, type CompareSummary, type SideInfo, type Verdict } from './compare.ts';
 import { AUTO_HEAD, HEAD, isAuto, metricCells } from './compare-ui.ts';
 
 export const MARKER: Record<Verdict, string> = {
@@ -16,7 +16,7 @@ export const MARKER: Record<Verdict, string> = {
 
 const cell = (t: string) => t.replace(/\|/g, '\\|');
 const row = (cells: string[]) => `| ${cells.map(cell).join(' | ')} |`;
-const refAt = (r: { ref: string; sha: string }) => `\`${r.ref} @ ${r.sha.slice(0, 9)}\``;
+const refAt = (r: SideInfo) => `\`${describeSide(r)}\``;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** What the exit code of `compare` was for this summary. */

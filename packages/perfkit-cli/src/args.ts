@@ -300,11 +300,16 @@ export function withoutFiles(argv: string[]): string[] {
   return out;
 }
 
+/** Two finished builds. */
+export type AppPaths = { base: string; head: string };
+
 export type CompareArgs = {
   platform?: 'ios' | 'android';
   /** Contract file names or title substrings (as `perfkit-cli build`); none = every contract. */
   filters: string[];
   base?: string;
+  /** Two finished builds to compare instead of building the base commit and the working tree. */
+  apps?: AppPaths;
   /** A count (fixed), or 'auto' (adaptive: between the configured min and max). */
   alternations?: number | 'auto';
   threshold?: number;
@@ -315,6 +320,7 @@ export type CompareArgs = {
 };
 
 export const COMPARE_USAGE = `usage: perfkit-cli compare [ios|android] [test filters...] [--base <ref>] [--alternations <n|auto>] [--threshold <pct>] [--device <device>] [--json] [--rebuild] [--cleanup]
+       perfkit-cli compare --base-app <path> --head-app <path> [test filters...] [--alternations <n|auto>] [--threshold <pct>] [--device <device>] [--json]   # two finished builds: builds nothing, needs no git repository
   Builds the base commit (a git worktree) and the working tree (head) with the HEAD's contracts, installs them alternately on one device
   (base, head, base, head, ...) and prints one line per metric: REGRESSION / improved / same (proven) / unclear, with p50 and p95 deltas and a 95% interval; hitch is shown as info and never judged.
   Exit code 0 = no regression, 1 = at least one metric regressed, 2 = could not compare (usage, build, device or run failure).
@@ -322,6 +328,8 @@ export const COMPARE_USAGE = `usage: perfkit-cli compare [ios|android] [test fil
   ios|android           the platform to measure (default: the only platform of e2e.config.ts)
   test filters...       only these contracts (file name or title substring, as perfkit-cli build)
   --base <ref>          the commit to compare against: any branch, tag or commit (default: where HEAD left main; perf.config.ts compare.base)
+  --base-app <path>     compare these two builds instead: an .apk, a directory of split .apk files, or an iOS .app. Both must come from
+  --head-app <path>     perfkit-cli build with this project's contracts (recorded in .perf/build-manifest.json). Not with --base, --rebuild or --cleanup
   --alternations <n|auto>  app launches per side, interleaved (default auto: 3 to 10 pairs, stops once every verdict is decided; a count n >= 3 runs exactly n; compare.alternations)
   --alternations auto   run 3 to 10 pairs and stop as soon as every metric is decided (a regression, an improvement, or proven same); compare.alternations { min, max }, compare.waitFor
   --threshold <pct>     a metric regresses when its p50 is more than this % worse and the change is significant (default 5; compare.threshold)
@@ -333,6 +341,8 @@ export const COMPARE_USAGE = `usage: perfkit-cli compare [ios|android] [test fil
 /** Parses `perfkit-cli compare` arguments; returns an error message string on bad input. */
 export function parseCompareArgs(argv: string[]): CompareArgs | string {
   const out: CompareArgs = { filters: [], json: false, rebuild: false, cleanup: false };
+  let baseApp: string | undefined;
+  let headApp: string | undefined;
   const value = (flag: string, i: number): { v: string; next: number } | string => {
     const a = argv[i];
     if (a.includes('=')) return { v: a.slice(a.indexOf('=') + 1), next: i };
@@ -345,11 +355,13 @@ export function parseCompareArgs(argv: string[]): CompareArgs | string {
     if (a === '--json') out.json = true;
     else if (a === '--rebuild') out.rebuild = true;
     else if (a === '--cleanup') out.cleanup = true;
-    else if (flag === '--base' || flag === '--device' || flag === '--alternations' || flag === '--threshold') {
+    else if (flag === '--base' || flag === '--base-app' || flag === '--head-app' || flag === '--device' || flag === '--alternations' || flag === '--threshold') {
       const r = value(flag, i);
       if (typeof r === 'string') return r;
       i = r.next;
       if (flag === '--base') out.base = r.v;
+      else if (flag === '--base-app') baseApp = r.v;
+      else if (flag === '--head-app') headApp = r.v;
       else if (flag === '--device') out.device = r.v;
       else if (flag === '--alternations') {
         if (r.v === 'auto') out.alternations = 'auto';
@@ -364,6 +376,13 @@ export function parseCompareArgs(argv: string[]): CompareArgs | string {
     else if ((a === 'ios' || a === 'android') && !out.platform && !out.filters.length) out.platform = a;
     else out.filters.push(a);
   }
+  if (baseApp === undefined && headApp === undefined) return out;
+  if (baseApp === undefined || headApp === undefined) return `${headApp === undefined ? '--base-app needs --head-app' : '--head-app needs --base-app'} too: compare takes both builds or makes both`;
+  // an unset variable in a script must not turn into a compare of something else
+  if (!baseApp || !headApp) return `${baseApp ? '--head-app' : '--base-app'} needs the path of a build, got an empty value`;
+  const gitOnly = out.base !== undefined ? '--base' : out.rebuild ? '--rebuild' : out.cleanup ? '--cleanup' : undefined;
+  if (gitOnly) return `${gitOnly} is for builds made from git, it does not go with --base-app and --head-app`;
+  out.apps = { base: baseApp, head: headApp };
   return out;
 }
 

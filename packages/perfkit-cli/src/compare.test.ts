@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addLaunch, classify, compareSides, conditionWarnings, failedLaunchWarnings, MIN_ABS_DELTA, missingMetricWarnings, runsNotes, summarize, type SideSamples, type StatRow } from './compare.ts';
+import { addLaunch, classify, compareSides, conditionWarnings, describeSide, failedLaunchWarnings, MIN_ABS_DELTA, missingMetricWarnings, runsNotes, summarize, type SideSamples, type StatRow } from './compare.ts';
 import { schedule } from './compare-run.ts';
 import { parseCompareArgs } from './args.ts';
 import { validatePerfConfig } from './build.ts';
@@ -115,6 +115,22 @@ test('compare args', () => {
   assert.match(parseCompareArgs(['--threshold', '0']) as string, /positive/);
   assert.match(parseCompareArgs(['--base']) as string, /needs a value/);
   assert.match(parseCompareArgs(['--nope']) as string, /unknown option/);
+});
+
+test('compare args: two built apps come as a pair and exclude the git options', () => {
+  const ok = parseCompareArgs(['--base-app', 'a.apk', '--head-app=b.apk', 'posts']) as { apps: unknown; filters: string[] };
+  assert.deepEqual(ok.apps, { base: 'a.apk', head: 'b.apk' });
+  assert.deepEqual(ok.filters, ['posts']);
+  assert.match(parseCompareArgs(['--base-app', 'a.apk']) as string, /--base-app needs --head-app too/);
+  assert.match(parseCompareArgs(['--head-app', 'a.apk']) as string, /--head-app needs --base-app too/);
+  assert.match(parseCompareArgs(['--base-app=', '--head-app=']) as string, /--base-app needs the path of a build/);
+  assert.match(parseCompareArgs(['--base-app', 'a.apk', '--head-app=']) as string, /--head-app needs the path of a build/);
+  for (const flag of [['--base', 'main'], ['--rebuild'], ['--cleanup']]) assert.match(parseCompareArgs(['--base-app', 'a.apk', '--head-app', 'b.apk', ...flag]) as string, new RegExp(`^${flag[0]} is for builds made from git`));
+});
+
+test('describeSide: a commit by its short sha, a built app by its content hash', () => {
+  assert.equal(describeSide({ ref: 'main', sha: 'abcdef0123456' }), 'main @ abcdef012');
+  assert.equal(describeSide({ ref: 'out/base.apk', sha: 'abcdef0123456', app: true }), 'out/base.apk (sha256 abcdef012)');
 });
 
 test('launches that had to be run again are always said, per side', () => {
