@@ -48,6 +48,8 @@ export type IterationRecord = {
 
 export type MeasureRecord = {
   name: string;
+  /** Iterations this measure was asked for (`perf.iterations`, or its own); fewer in `iterations` = it was cut short. Absent in older reports. */
+  planned?: { warmup: number; measured: number };
   iterations: IterationRecord[];
   aggregate: Aggregate;
   budgets: BudgetCheck[];
@@ -177,6 +179,13 @@ export type PerfReport = {
 export const runsOf = (r: PerfReport): RunRecord[] =>
   r.runs ?? [{ run: 0, startedAt: r.startedAt, durationMs: r.durationMs, status: r.status, error: r.error, deviceMeta: r.deviceMeta, setup: r.setup, measures: r.measures }];
 
+const BUDGET_ERROR = 'budgets: ';
+/** The `error` of a report whose only failure is breached budgets. */
+export const budgetError = (failures: readonly string[]): string => `${BUDGET_ERROR}${failures.join('; ')}`;
+/** Why a run did not measure properly; undefined when it did, breached budgets included (they judge the numbers, not the run). */
+export const measurementError = (r: Pick<PerfReport, 'status' | 'error'>): string | undefined =>
+  r.status === 'failed' && !r.error?.startsWith(BUDGET_ERROR) ? (r.error ?? 'failed without an error message') : undefined;
+
 /** Display value of a metric that may be missing. */
 export const fmt = (v: number | null | undefined): string => (v === null || v === undefined ? 'n/a' : String(v));
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -219,7 +228,7 @@ export function mergeRun(prev: PerfReport | undefined, cur: PerfReport, run: num
   const crossRun = summarizeRuns(runs);
   const budgetFail = crossRunFailures(crossRun);
   const failed = runs.filter((x) => x.status === 'failed');
-  const error = failed[0]?.error ?? (budgetFail.length ? `budgets: ${budgetFail.join('; ')}` : undefined);
+  const error = failed[0]?.error ?? (budgetFail.length ? budgetError(budgetFail) : undefined);
   return {
     ...cur,
     startedAt: runs[0].startedAt,

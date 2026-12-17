@@ -60,7 +60,7 @@ perf('open the comments screen', async ({ screen, measure }) => {
       await screen.getByTestId('post-1').tap(); // TODO: the interaction to measure
       await expect(screen.getByText('Loaded 500 comments')).toBeVisible(); // TODO: wait until the screen has finished loading (this ends the measured window)
     },
-    reset: () => screen.getByTestId('back').tap(), // TODO: return to the starting point
+    reset: () => screen.getByTestId('back-PostComments').tap(), // TODO: return to the starting point
     ready: screen.getByText('Loaded 100 posts'),
   });
 });

@@ -4,6 +4,7 @@ import type { MockSpec } from './mock.ts';
 import { askModel } from './model.ts';
 import { contractsContext, projectRoot, resolveTypeSource } from './project.ts';
 import { sha, seedOf } from './hash.ts';
+import { packedIdentity } from './packed-mocks.ts';
 import { runInSandbox } from './sandbox.ts';
 import { validateAgainstType, validateConsistent } from './shape.ts';
 
@@ -83,6 +84,8 @@ type Prepared = {
 
 /** Everything that decides a fixture's identity. Comment/whitespace-only edits to types leave `hash` unchanged. */
 export function prepareMock(route: string, spec: MockSpec, root = projectRoot()): Prepared {
+  const packed = packedIdentity(root, route, spec);
+  if (packed) return { ...packed, prompt: '', contextFiles: [] };
   if (spec.kind === 'generate') {
     const { source, file } = resolveTypeSource(root, spec.type);
     return {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { reduce } from './reduce.ts';
+import { reduce, reduceLaunch } from './reduce.ts';
 import type { CpuSample } from './types.ts';
 
 const MB = 1024 * 1024;
@@ -44,3 +44,23 @@ test('memory is null without samples inside or around the window', () => {
 });
 
 
+
+// the old process (epoch 1) is stopped at 1000 ms; the new one starts at 1100 and is first sampled at 1300
+const restarted = [c(900, 900_000, 5_000_000, 300), c(1000, 1_000_000, 5_100_000, 310), c(1300, 1_300_000, 150_000, 60, 2), c(1500, 1_500_000, 300_000, 90, 2), c(1700, 1_700_000, 320_000, 70, 2)];
+const start = { at: 1100, deviceMs: 1100, cold: true };
+
+test('a launch counts the new process only, from its start: cpu needs no sample before it, memory ignores the replaced process', () => {
+  const r = reduceLaunch(restarted, start, 1450);
+  assert.equal(r.cpu, 75); // 300 ms of CPU by the sample at 1500, 400 ms after the start
+  assert.equal(r.memory, 90);
+  assert.equal(r.windowMs, 400);
+  assert.equal(r.sampleCount, 2);
+  assert.equal(reduce(restarted, 950, 1450).cpu, null, 'the plain reduction cannot span two processes');
+});
+
+test('a launch without an honest cpu value: no sample after the window, not a cold start, or a process replaced inside it', () => {
+  assert.deepEqual(reduceLaunch(restarted, start, 1800), { cpu: null, memory: 90, windowMs: 700, sampleCount: 3 });
+  assert.equal(reduceLaunch(restarted, { ...start, cold: false }, 1450).cpu, null);
+  assert.equal(reduceLaunch([...restarted.slice(0, 3), c(1500, 1_500_000, 10_000, 20, 3)], start, 1450).cpu, null);
+  assert.deepEqual(reduceLaunch([], start, 1450), { cpu: null, memory: null, windowMs: 350, sampleCount: 0 });
+});

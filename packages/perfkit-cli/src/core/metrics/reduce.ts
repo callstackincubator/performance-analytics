@@ -34,3 +34,23 @@ export function reduce(cpu: CpuSample[], t0: number, t1: number): Reduced {
 
   return { cpu: cpuPercent, memory, windowMs, sampleCount };
 }
+
+/** An app start: host and device time of the process start, and whether the process really began there. */
+export type ProcessStart = { at: number; deviceMs: number; cold: boolean };
+
+/**
+ * The same two values for a window in which the app was started, over the new process only, from its start to t1 (host ms):
+ *  - cpu: the new process's whole CPU time at the first sample at or after t1, over the wall time since it started. A process starts
+ *    with none, so no sample before the start is needed. null when the app did not start cold: its process had used CPU before.
+ *  - memory: peak MB of the new process's samples up to that one. The process that was replaced never counts.
+ */
+export function reduceLaunch(cpu: CpuSample[], start: ProcessStart, t1: number): Reduced {
+  const samples = cpu.filter((s) => s.deviceUs / 1000 >= start.deviceMs).sort((a, b) => a.deviceUs - b.deviceUs);
+  const hi = samples.findIndex((s) => s.at >= t1);
+  const used = hi < 0 ? samples : samples.slice(0, hi + 1);
+  const memory = used.length ? Math.max(...used.map((s) => s.memoryBytes)) / MB : null;
+  const last = hi < 0 ? undefined : samples[hi];
+  const wallMs = last ? last.deviceUs / 1000 - start.deviceMs : 0;
+  const cpuPercent = last && start.cold && wallMs > 0 && last.epoch === samples[0].epoch ? (last.cpuTimeUs / 1000 / wallMs) * 100 : null;
+  return { cpu: cpuPercent, memory, windowMs: wallMs > 0 ? wallMs : t1 - start.at, sampleCount: used.length };
+}

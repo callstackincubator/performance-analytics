@@ -3,6 +3,7 @@ import { basename, join } from 'node:path';
 import { GENERATED_DIR, fixturesInUse, prepareMock, resolveMock, type FixtureFile, type Progress } from './fixtures.ts';
 import type { MockSpec } from './mock.ts';
 import { sha } from './hash.ts';
+import { contractFiles } from './startup-contract.ts';
 import type { UnmockedPolicy } from './native/contract.ts';
 import type { DeviceInput } from './reference-device.ts';
 import { assertUniqueTitles } from './duplicate-titles.ts';
@@ -219,11 +220,10 @@ export async function loadContracts(root: string, filters: string[] = []): Promi
   return filterContracts(await loadAllContracts(root), filters);
 }
 
-/** Every perf() test in `performance/*.perf.ts`, registration only. */
+/** Every perf() test the project runs (`performance/*.perf.ts`, or the built-in app start test when there is none), registration only. */
 export async function loadAllContracts(root: string): Promise<ContractTest[]> {
   process.env.PERF_COLLECT_ONLY = '1';
-  const dir = join(root, 'performance');
-  const files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.perf.ts')) : [];
+  const files = await contractFiles(root);
   const { collected } = await import('./collect.ts');
   const { pathToFileURL } = await import('node:url');
   (await import('./ts-esm.ts')).treatProjectTsAsEsm();
@@ -235,7 +235,7 @@ export async function loadAllContracts(root: string): Promise<ContractTest[]> {
     emitWarning(w, ...a);
   }) as typeof process.emitWarning;
   try {
-    for (const f of files) await import(pathToFileURL(join(dir, f)).href);
+    for (const f of files) await import(pathToFileURL(f).href);
   } finally {
     process.emitWarning = emitWarning as typeof process.emitWarning;
   }

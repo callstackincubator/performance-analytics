@@ -1,5 +1,5 @@
 export { perf } from './perf.ts';
-export type { PerfOptions, PerfBody, PerfContext, MeasureSpec, Measure } from './perf.ts';
+export type { PerfOptions, PerfBody, PerfContext, MeasureSpec, Measure, StartupOptions } from './perf.ts';
 export type { Iterations, Route, BudgetLimits } from './scope.ts';
 export type { Budgets } from './metrics.ts';
 export type { DisplaySpec } from './core/metrics/lab/display.ts';

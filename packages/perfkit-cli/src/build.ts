@@ -56,6 +56,11 @@ export type PerfConfig = {
     /** A metric regresses when its p50 is more than this percent worse and the change is significant (default 5). */
     threshold?: number;
   };
+  /** The app start test perfkit-cli runs for a project that has no `performance/*.perf.ts`. */
+  startup?: {
+    /** The app's own `performance.measure` (or mark) whose end is the first screen's full display, e.g. `'home.lcp'`. Without it only the first paint is measured. */
+    full?: string;
+  };
   mocks?: {
     /**
      * `perfkit-cli build` regenerates fixtures whose hash changed (with a warning) when true (default); when false it fails and
@@ -97,7 +102,7 @@ export function validatePerfConfig(value: unknown, file = 'perf.config.ts'): Per
   const config = value as Record<string, unknown>;
   for (const k of Object.keys(config)) {
     if (k === 'device' || k === 'ios' || k === 'android') bad(`"${k}" moved: the device is the e2e target's mobile({ device }) in e2e.config.ts, and perf builds are always Release`);
-    if (k !== 'build' && k !== 'mocks' && k !== 'workers' && k !== 'compare') bad(`unknown key "${k}" (known: build, compare, mocks, workers)`);
+    if (k !== 'build' && k !== 'mocks' && k !== 'workers' && k !== 'compare' && k !== 'startup') bad(`unknown key "${k}" (known: build, compare, mocks, startup, workers)`);
   }
   if (config.workers !== undefined && !(Number.isInteger(config.workers) && (config.workers as number) >= 1)) bad('workers must be an integer >= 1');
   if (config.compare !== undefined) {
@@ -110,6 +115,12 @@ export function validatePerfConfig(value: unknown, file = 'perf.config.ts'): Per
     const waitError = c.waitFor === undefined ? undefined : waitForError(c.waitFor);
     if (waitError) bad(waitError);
     if (c.threshold !== undefined && !(typeof c.threshold === 'number' && c.threshold > 0)) bad('compare.threshold must be a positive number (percent)');
+  }
+  if (config.startup !== undefined) {
+    const s = config.startup as Record<string, unknown>;
+    if (typeof s !== 'object' || s === null || Array.isArray(s)) bad('startup must be an object { full? }');
+    for (const k of Object.keys(s)) if (k !== 'full') bad(`unknown key "startup.${k}" (known: full)`);
+    if (s.full !== undefined && (typeof s.full !== 'string' || !s.full.trim())) bad("startup.full must be the name of an app performance.measure, e.g. 'home.lcp'");
   }
   if (config.mocks !== undefined) {
     const m = config.mocks as Record<string, unknown>;
@@ -195,14 +206,17 @@ export const gradleInitArgs = (script: string = perfInitScript()): string[] => [
  * tell a perf build from a normal one on an existing android/. perf does the two steps itself: `expo prebuild` when android/ is
  * absent (CNG), then `./gradlew installRelease --init-script …` (builds Release and installs it).
  */
-export function expoAndroidGradle(root: string, script: string = perfInitScript(), abi?: string): { before?: BuildStep; argv: string[]; cwd: string } {
+export function expoAndroidGradle(root: string, script: string = perfInitScript(), abi?: string, task: 'installRelease' | 'assembleRelease' = 'installRelease'): { before?: BuildStep; argv: string[]; cwd: string } {
   const cwd = join(root, 'android');
   return {
     before: existsSync(cwd) ? undefined : { argv: ['npx', 'expo', 'prebuild', '--platform', 'android', '--no-install'], cwd: root },
-    argv: [process.platform === 'win32' ? 'gradlew.bat' : './gradlew', 'installRelease', '--init-script', script, ...(abi ? [`-PreactNativeArchitectures=${abi}`] : [])],
+    argv: [process.platform === 'win32' ? 'gradlew.bat' : './gradlew', task, '--init-script', script, ...(abi ? [`-PreactNativeArchitectures=${abi}`] : [])],
     cwd,
   };
 }
+
+/** The CPU type an app built without a device is for: what Android phones have, the ones of a device farm included. */
+export const PHONE_ABI = 'arm64-v8a';
 
 /** Several Android devices and none named: Gradle would install on all of them and run-android launch on all. Ask for --device. */
 export function androidTargetProblem(serials: readonly string[], env: NodeJS.ProcessEnv = process.env): string | undefined {
@@ -234,6 +248,8 @@ export type ResolveInput = {
   androidAbi?: string;
   /** `--device`, resolved: the default commands are pointed at it; a custom command only gets ANDROID_SERIAL (Android). */
   target?: BuildTarget;
+  /** `--no-device`: make the Android app and install it nowhere. A custom command must leave its APK where Gradle does. */
+  noDevice?: boolean;
   /** Extra CLI args appended to the command. */
   extra?: string[];
   /** Base environment (default process.env). */
@@ -293,7 +309,9 @@ export function snapshotPodfileLock(path: string): () => void {
 }
 
 export function resolveBuild(input: ResolveInput): ResolvedBuild {
-  const { platform, root, config, target, extra = [], baseEnv = process.env, androidAbi } = input;
+  const { platform, root, config, target, extra = [], baseEnv = process.env, noDevice = false } = input;
+  const androidAbi = noDevice ? PHONE_ABI : input.androidAbi;
+  if (noDevice && platform === 'ios') throw new Error('perfkit-cli build ios: --no-device is for Android only; an iOS perf build needs the simulator or phone it is for (--device)');
   const entry = config?.build?.[platform];
   const obj = entry && typeof entry === 'object' && !Array.isArray(entry) && 'command' in entry ? (entry as Exclude<BuildEntry, BuildCommand>) : undefined;
   const command: BuildCommand | undefined = obj ? obj.command : (entry as BuildCommand | undefined);
@@ -318,11 +336,12 @@ export function resolveBuild(input: ResolveInput): ResolvedBuild {
   } else if (isExpoProject(root) || isReactNativeProject(root)) {
     const expo = isExpoProject(root);
     source = expo ? 'expo-default' : 'react-native-default';
-    if (expo && platform === 'android') {
-      const g = expoAndroidGradle(root, undefined, androidAbi);
-      before = g.before;
+    // `react-native run-android` always installs, so without a device a bare app goes through Gradle too, as Expo does anyway
+    if (platform === 'android' && (expo || noDevice)) {
+      const g = expoAndroidGradle(root, undefined, androidAbi, noDevice ? 'assembleRelease' : 'installRelease');
+      if (expo) before = g.before;
       defaultCwd = g.cwd;
-      gradleInstall = true;
+      gradleInstall = !noDevice;
       argv = [...g.argv, ...extra];
     } else {
       // run-android without a device launches on EVERY connected one (failing where it did not install): always name it when known

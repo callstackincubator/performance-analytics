@@ -9,6 +9,7 @@ import { aggregate, checkBudgets, round, type Budgets, type Metrics } from './me
 import { startMetrics, type MetricsSession } from './core/metrics/session.ts';
 import { projectRoot } from './project.ts';
 import {
+  budgetError,
   crossRunFailures,
   writeReport,
   type IterationRecord,
@@ -34,6 +35,7 @@ import { configuredBundleId, configuredPermissions, configuredTransitionMs, DEFA
 import { remainingMs } from './core/wait.ts';
 import { callerFile, callerSite, scopes, type BudgetInput, type DeviceInput, type Iterations, type Route } from './scope.ts';
 import { breachOp, type MetricKey } from './metrics.ts';
+import { STARTUP_MEASURE, STARTUP_TITLE } from './startup-contract.ts';
 import { LabSink } from './core/metrics/lab/sink.ts';
 import { summarizeThermal, type IterationWindow, type LabWireState } from './core/metrics/lab/state.ts';
 import type { DisplaySpec } from './core/metrics/lab/display.ts';
@@ -72,6 +74,11 @@ export type MeasureSpec = {
   display?: DisplaySpec;
   iterations?: Iterations;
   budgets?: Budgets;
+  /**
+   * Set it when `run` starts the app (`app.restart()`): the window then covers the new process from its start until it has drawn, i.e.
+   * until the app reported this measure's `full` display (`perf.display`), or its first paint when none is declared.
+   */
+  launch?: boolean;
 };
 
 export type Measure = (name: string, spec: MeasureSpec) => Promise<MeasureRecord>;
@@ -263,7 +270,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
           current = setupSteps;
           return rec;
         };
-        const measureRec: MeasureRecord = { name, iterations: records, aggregate: undefined as any, budgets: [] };
+        const measureRec: MeasureRecord = { name, planned: { warmup: it.warmup, measured: it.measured }, iterations: records, aggregate: undefined as any, budgets: [] };
         measures.push(measureRec);
         const samples: Metrics[] = [];
         // CPU/RAM/frames windows are read after the loop: the buffers keep every sample and event, so the wait for the last
@@ -291,11 +298,13 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
         for (let n = 0; n < it.warmup + it.measured; n++) {
           // host timestamps immediately around the measured phase; synchronous, so they never delay it
           // lab: the device must be holding its uploads before t0 (waits outside the window)
-          await metricsSession?.beginWindow?.();
+          // (a launch replaces the process that would be holding them, so there is nothing to arrange)
+          if (!spec.launch) await metricsSession?.beginWindow?.();
           const t0 = performance.now();
-          const run = (await phase(spec.run))!;
-          const t1 = performance.now();
-          await metricsSession?.endWindow?.(t1 - t0);
+          let shownAt: number | undefined;
+          const run = (await phase(spec.launch ? async () => { await spec.run(); shownAt = await metricsSession?.launched(t0, displaySpec); } : spec.run))!;
+          const t1 = shownAt ?? performance.now();
+          if (!spec.launch) await metricsSession?.endWindow?.(t1 - t0);
           windows.push({ measure: name, n, phase: n < it.warmup ? 'warmup' : 'measured', t0, t1 });
           // Android: the screen is in the tree while still sliding in, so wait for its last frame before reset and
           // close the CPU/RAM window there. After t1, so `run`'s time is unchanged.
@@ -476,7 +485,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
           startedAt: startedAt.toISOString(),
           durationMs: Date.now() - startedAt.getTime(),
           status: state.error || state.budgetFailures.length ? 'failed' : 'passed',
-          error: state.error ?? (state.budgetFailures.length ? `budgets: ${state.budgetFailures.join('; ')}` : undefined),
+          error: state.error ?? (state.budgetFailures.length ? budgetError(state.budgetFailures) : undefined),
           device: actualDevice,
           build,
           metricSources: metricsSession?.sources ?? [],
@@ -520,11 +529,29 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
   else for (let i = 0; i < runs; i++) e2eDescribe(`run ${i + 1}/${runs}`, () => registerRun(i));
 }
 
+export type StartupOptions = {
+  /** The test's title (default `app startup`). */
+  title?: string;
+};
+
+/** Registers the app start test: every iteration starts the app from a stopped process. See `perf.startup`. */
+function startup(options: StartupOptions = {}): void {
+  register(options.title ?? STARTUP_TITLE, async ({ app, measure }) => {
+    await measure(STARTUP_MEASURE, { launch: true, run: () => app.restart(), reset: () => {} });
+  });
+}
+
 type Perf = {
   /** Registers a test. Config (`perf.mock`, …) comes from the scope it sits in. */
   (title: string, body: PerfBody): void;
   /** @deprecated Use scoped calls (`perf.mock`, `perf.iterations`, `perf.budget`, `perf.timeout`) (the device is the e2e target's `mobile({ device })`). Kept for one release. */
   (title: string, options: PerfOptions, body: PerfBody): void;
+  /**
+   * Registers the app start test, no body needed: every iteration stops the app and starts it again, and is measured from the process
+   * start until the first paint (`initialDisplay`), or until the app's own measure when `perf.display({ full: 'home.lcp' })` names one
+   * (`fullDisplay`). Every other metric covers the same stretch. A project without any contract runs this test by default.
+   */
+  startup(options?: StartupOptions): void;
   /** Groups tests under a title (`describe › test`); config calls inside apply to its tests only. The body must be synchronous. */
   describe(title: string, body: () => void): void;
   /** Mock `route` for the tests in this scope. Per route, an inner scope replaces an outer one. */
@@ -575,6 +602,7 @@ type Perf = {
  * inside a running test; that is also why `perfkit-cli mocks` can resolve fixtures by importing the file only.
  */
 export const perf: Perf = Object.assign(register, {
+  startup,
   describe(title: string, body: () => void): void {
     const file = callerFile();
     if (process.env.PERF_COLLECT_ONLY) scopes.describe(title, body, file);
