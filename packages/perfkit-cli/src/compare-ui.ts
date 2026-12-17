@@ -2,7 +2,7 @@
  * Terminal output of `perfkit-cli compare`: boxed header, one status line per step, one line per launch, and the result table.
  * Pure string builders (a `Paint` decides colour), so tests render them colourless from a fake `CompareSummary`.
  */
-import { describeSide, type CompareSummary, type MeasureVerdict, type MetricVerdict, type StatRow, type Verdict } from './compare.ts';
+import { describeSide, failedOnHead, type CompareSummary, type MeasureVerdict, type MetricVerdict, type StatRow, type TestOutcome, type Verdict } from './compare.ts';
 import { supportsColor } from './summary.ts';
 
 export const MAX_WIDTH = 100;
@@ -67,6 +67,27 @@ export function launchLine(i: number, total: number | null, side: 'base' | 'head
   return `${tag} ${who} ${done.ok ? paint('green', '✓') : paint('red', '✗')} ${formatDuration(done.ms)}${done.detail ? `  ${paint('dim', done.detail)}` : ''}`;
 }
 
+/** `'title' fails on head only: error (log)` or `'title' could not run: base: error (log); head: ...`. */
+export function outcomeLine(t: TestOutcome): string {
+  const why = (t.failures ?? []).map((f) => `${f.side} #${f.n}: ${f.error} (${f.log})`).join('; ');
+  return t.status === 'compared' ? `'${t.title}' compared` : `'${t.title}' ${t.status === 'failed-on-head' ? 'fails on head only' : 'could not run'}: ${why}`;
+}
+
+/** The tests that were not compared, one line each: a failure on head only first. */
+export function renderTestOutcomes(tests: readonly TestOutcome[], paint: Paint): string[] {
+  const lines = [...failedOnHead({ tests }).map((t) => paint('red', `✗ ${outcomeLine(t)}`)), ...tests.filter((t) => t.status === 'could-not-run').map((t) => paint('yellow', `○ ${outcomeLine(t)}`))];
+  return lines.length ? [...lines, ''] : [];
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** What the exit code of `compare` was for this summary: 1 for a regressed metric or a test that fails on head only. */
+export function exitMeaning(s: Pick<CompareSummary, 'counts' | 'tests'>): { code: 0 | 1; text: string } {
+  const heads = failedOnHead(s).length;
+  const parts = [...(s.counts.regression ? [plural(s.counts.regression, 'regression')] : []), ...(heads ? [plural(heads, 'test fails', 'tests fail') + ' on head only'] : [])];
+  return parts.length ? { code: 1, text: `${parts.join(', ')} → exit 1` } : { code: 0, text: 'no regression → exit 0' };
+}
+
 const signed = (n: number, d = 1) => `${n > 0 ? '+' : ''}${Math.round(n * 10 ** d) / 10 ** d}`;
 export const LABEL: Record<Verdict, string> = { regression: 'REGRESSION', improvement: 'improved', same: 'same', inconclusive: 'unclear', informational: 'info', 'n/a': 'n/a' };
 const VERDICT_STYLE: Record<Verdict, Style[]> = { regression: ['bold', 'red'], improvement: ['green'], inconclusive: ['yellow'], same: ['dim'], informational: ['dim'], 'n/a': ['dim'] };
@@ -118,11 +139,12 @@ export function renderTable(measures: MeasureVerdict[], paint: Paint, width = MA
 }
 
 /** Totals, what the exit code means, and where compare.json is. */
-export function renderFooter(s: Pick<CompareSummary, 'counts' | 'verdict'> & Partial<Pick<CompareSummary, 'adaptive' | 'alternations' | 'measures'>>, samples: { base: number; head: number } | undefined, summaryPath: string, paint: Paint, htmlPath?: string): string[] {
+export function renderFooter(s: Pick<CompareSummary, 'counts' | 'verdict'> & Partial<Pick<CompareSummary, 'adaptive' | 'alternations' | 'measures' | 'tests'>>, samples: { base: number; head: number } | undefined, summaryPath: string, paint: Paint, htmlPath?: string): string[] {
   const c = s.counts;
   const part = (n: number, label: string, style: Style) => paint(n ? style : 'dim', `${n} ${label}`);
   const totals = [part(c.regression, c.regression === 1 ? 'regression' : 'regressions', 'red'), part(c.inconclusive, 'unclear', 'yellow'), part(c.improvement, 'improved', 'green'), part(c.same, 'same', 'dim')].join(paint('dim', ' · '));
-  const exit = c.regression ? paint(['bold', 'red'], `${c.regression === 1 ? '1 regression' : `${c.regression} regressions`} → exit 1`) : paint(['bold', 'green'], 'no regression → exit 0');
+  const exited = exitMeaning(s);
+  const exit = paint(['bold', exited.code ? 'red' : 'green'], exited.text);
   const a = s.adaptive;
   const auto = a ? [paint('dim', `${s.alternations} ${s.alternations === 1 ? 'pair' : 'pairs'} run (min ${a.min}, max ${a.max}) · stopped: ${a.stop} · ranges are ${Math.round(a.interimConfidence * 1000) / 10}% when decided early, 95% at max`)] : [];
   const info = [...new Set((s.measures ?? []).flatMap((m) => m.metrics).filter((x) => x.verdict === 'informational').map((x) => x.metric))];
@@ -132,7 +154,7 @@ export function renderFooter(s: Pick<CompareSummary, 'counts' | 'verdict'> & Par
 
 /** Everything printed on stdout after the launches. */
 export function renderResult(s: CompareSummary, samples: { base: number; head: number } | undefined, summaryPath: string, paint: Paint, htmlPath?: string): string[] {
-  const out = ['', ...renderTable(s.measures, paint), ''];
+  const out = ['', ...renderTable(s.measures, paint), '', ...renderTestOutcomes(s.tests ?? [], paint)];
   if (s.warnings.length) out.push(...s.warnings.map((w) => paint('yellow', `⚠ ${w}`)), '');
   return [...out, ...renderFooter(s, samples, summaryPath, paint, htmlPath)];
 }

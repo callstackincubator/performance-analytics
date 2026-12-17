@@ -6,7 +6,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { PackedArgs } from './args.ts';
-import type { CompareSummary } from './compare.ts';
+import { CompareError, type CompareSummary, type TestOutcome } from './compare.ts';
 import { compareTarget, runCompare } from './compare-run.ts';
 import { installArtifact, lostDevice, verifyInstalled, type Artifact } from './compare-device.ts';
 import { runInstalledApp } from './installed-app.ts';
@@ -29,6 +29,8 @@ export type PackedResult = {
   startedAt: string;
   durationMs: number;
   summary?: CompareSummary;
+  /** With `error`, when the compare ran its tests but none could be compared: how each one failed. A verdict has them in `summary.tests`. */
+  tests?: TestOutcome[];
   smoke?: SmokeResult;
 };
 
@@ -41,12 +43,13 @@ export function readPackInfo(root: string): PackInfo {
   return JSON.parse(readFileSync(file, 'utf8')) as PackInfo;
 }
 
-type Outcome = Pick<PackedResult, 'outcome' | 'error' | 'cause' | 'summary' | 'smoke'>;
+type Outcome = Pick<PackedResult, 'outcome' | 'error' | 'cause' | 'summary' | 'tests' | 'smoke'>;
 
 /** A run that stopped with an error, and whether it was adb losing the device. */
 export function errorOutcome(e: unknown): Outcome {
   const error = e instanceof Error ? e.message : String(e);
-  return { outcome: 'error', error, ...(lostDevice(error) ? { cause: 'device' as const } : {}) };
+  const tests = e instanceof CompareError ? e.tests : undefined;
+  return { outcome: 'error', error, ...(lostDevice(error) ? { cause: 'device' as const } : {}), ...(tests ? { tests } : {}) };
 }
 
 async function compare(root: string, info: PackInfo, device: string): Promise<Outcome> {

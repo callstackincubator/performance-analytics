@@ -7,23 +7,25 @@
  * - each build is re-installed in place before each of its launches (compare-device.ts): seconds, not a rebuild.
  * - each launch is a normal `perfkit-cli run --runs 1` child process (fresh app launch, warmup + measured iterations, environment and device
  *   state handling as always) that writes its reports into its own directory; the verdict reads those reports.
- * - a launch that did not measure every test completely is thrown away and run once more (compare-launch.ts); failing twice ends the compare.
+ * - each test is judged on its own (compare-launch.ts): the tests of a launch that did not measure everything run once more. A test that still
+ *   fails is decided: failing on the head build only fails the compare like a regression, failing on the base build means it could not run.
+ *   Either way it runs no more and the other tests go on; with no test left to compare (and none failing on head only) there is no verdict.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CompareArgs } from './args.ts';
 import { loadPerfConfig } from './build.ts';
 import {
-  addLaunch, attachLaunches, CompareError, compareSides, conditionWarnings, CONFIDENCE, DEFAULT_THRESHOLD_PCT, failedLaunchWarnings, MIN_ABS_DELTA, missingMetricWarnings, runsNotes, summarize,
-  type CompareSummary, type LaunchSamples, type MeasureVerdict, type SideSamples,
+  addLaunch, attachLaunches, CompareError, compareSides, conditionWarnings, CONFIDENCE, DEFAULT_THRESHOLD_PCT, failedLaunchWarnings, MIN_ABS_DELTA, missingMetricWarnings, nothingToJudge, runsNotes, summarize,
+  type CompareSummary, type LaunchSamples, type MeasureVerdict, type SideSamples, type TestOutcome,
 } from './compare.ts';
 import { autoStep, INTERIM_CONFIDENCE, newAutoState, type AutoStep } from './compare-auto.ts';
 import { installArtifact, verifyInstalled } from './compare-device.ts';
 import { renderCompareHtml } from './compare-html.ts';
-import { launchWithRetry } from './compare-launch.ts';
+import { launchWithRetry, testTracker } from './compare-launch.ts';
 import { maxLaunches, resolveAlternations } from './compare-settings.ts';
 import { appSource, gitSource, type CompareSource, type Side } from './compare-source.ts';
-import { colorFor, launchLine, painter, progress, renderHeader, renderResult, stepLine } from './compare-ui.ts';
+import { colorFor, launchLine, outcomeLine, painter, progress, renderHeader, renderResult, stepLine } from './compare-ui.ts';
 import { targetsOf } from './device-switch.ts';
 import { configuredBundleId, e2eConfigName } from './e2e-config.ts';
 import { detectPlatforms } from './init.ts';
@@ -32,6 +34,7 @@ import { filterContracts, loadAllContracts } from './manifest.ts';
 import { reportDir, type PerfReport } from './report.ts';
 import { readReports, resolveDevice, runCli, tail } from './run-child.ts';
 import { titleGrepArgs } from './title-grep.ts';
+import type { ContractTest } from './manifest.ts';
 
 /** Progress output (stderr). Set per run by `runCompare`: colour follows the stream and `--json`. */
 let ui = progress(process.stderr, painter(false), false);
@@ -60,6 +63,16 @@ export function compareTarget(root: string, wanted: 'ios' | 'android' | undefine
   return { platform, appId, target, configText };
 }
 
+const filesOf = (tests: readonly Pick<ContractTest, 'file'>[]): string[] => [...new Set(tests.flatMap((t) => (t.file ? [t.file] : [])))];
+
+/** The end of the log of the last failure, to say why without opening it. */
+function lastLog(tests: readonly TestOutcome[], out: string): string {
+  const last = tests.flatMap((t) => t.failures ?? []).at(-1);
+  if (!last) return '';
+  const log = join(out, last.log);
+  return `\nlast lines of ${log}:\n${tail(log)}`;
+}
+
 export async function runCompare(args: CompareArgs, root: string): Promise<{ summary: CompareSummary; text: string[] }> {
   const paint = painter(colorFor(process.stderr, Boolean(args.json)));
   ui = progress(process.stderr, paint, true);
@@ -74,10 +87,8 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
   // contracts: fail on a bad filter before any build, and run exactly these files in every launch
   const allContracts = await loadAllContracts(root);
   const contracts = filterContracts(allContracts, args.filters);
-  const grep = titleGrepArgs(allContracts, contracts);
   delete process.env.PERF_COLLECT_ONLY;
-  const files = [...new Set(contracts.flatMap((t) => (t.file ? [t.file] : [])))];
-  if (!files.length) throw new CompareError('no perf contracts selected (performance/*.perf.ts)');
+  if (!filesOf(contracts).length) throw new CompareError('no perf contracts selected (performance/*.perf.ts)');
 
   for (const n of runsNotes(contracts, plan.mode === 'fixed' ? plan.n : plan)) say(stepLine('warn', n, paint));
 
@@ -96,19 +107,27 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
   for (const w of source.warnings) say(stepLine('warn', w, paint));
   const builds = await source.prepare({ platform, device, appId, contracts, filters: args.filters, out, ui });
 
-  const expected = contracts.map((t) => t.title);
+  const tracker = testTracker(contracts.map((t) => t.title));
   const failedLaunches: NonNullable<CompareSummary['failedLaunches']> = [];
   let onDevice: InstalledAppRun | undefined;
   let auto: AutoStep | undefined;
-  const runArgs = ['run', ...files, '--target', target, '--runs', '1', ...grep];
+  /** `perfkit-cli run` of exactly `titles`: their files, and a title filter when they are not all of those files' tests. */
+  const runArgsOf = (titles: readonly string[]) => {
+    const selected = contracts.filter((t) => titles.includes(t.title));
+    return ['run', ...filesOf(selected), '--target', target, '--runs', '1', ...titleGrepArgs(allContracts, selected), ...(onDevice?.args ?? [])];
+  };
+  /** A decided test's samples leave the comparison: it is compared on every launch or not at all. */
+  const forget = (titles: readonly string[]) => {
+    const keep = (s: SideSamples) => s.filter((e) => !titles.includes(e.title));
+    samples.base = keep(samples.base);
+    samples.head = keep(samples.head);
+    for (const l of perLaunch) l.samples = keep(l.samples);
+  };
   try {
-    if (args.device) {
-      onDevice = runInstalledApp(root, configText, resolved);
-      runArgs.push(...onDevice.args);
-    }
+    if (args.device) onDevice = runInstalledApp(root, configText, resolved);
     const autoState = newAutoState();
     const total = plan.mode === 'fixed' ? plan.n * 2 : null;
-    for (let pair = 1; pair <= maxLaunches(plan); pair++) {
+    for (let pair = 1; pair <= maxLaunches(plan) && tracker.active().length; pair++) {
       for (const [k, side] of (['base', 'head'] as const).entries()) {
         const i = (pair - 1) * 2 + k + 1;
         const n = pair;
@@ -117,28 +136,27 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
         let t0 = Date.now();
         const finish = (ok: boolean, detail?: string) => ui.line(launchLine(i, total, side, n, paint, { ok, ms: Date.now() - t0, detail }));
         const logOf = (name: string) => join(out, `${name}.log`);
-        const { name, reports, failed } = await launchWithRetry(`${side}-${n}`, expected, {
-          run: async (name) => {
+        const { reports, attempts, failed, failures } = await launchWithRetry(`${side}-${n}`, tracker.active(), {
+          run: async (name, titles) => {
             t0 = Date.now();
             ui.running(launchLine(i, total, side, n, paint));
             const dir = join(out, name);
-            const status = await runCli(runArgs, { cwd: root, env: { PERFKIT_REPORT_DIR: dir, ...onDevice?.env }, logFile: logOf(name) });
+            const status = await runCli(runArgsOf(titles), { cwd: root, env: { PERFKIT_REPORT_DIR: dir, ...onDevice?.env }, logFile: logOf(name) });
             return { status, reports: readReports(dir) };
           },
-          onFailed: (f, willRetry) => finish(false, `${f.problems.join('; ')}${willRetry ? ' · running it again' : ''}`),
+          onFailed: (f, willRetry) => finish(false, `${f.problems.join('; ')}${willRetry ? ` · running ${f.problems.length === 1 ? 'it' : 'them'} again` : ''}`),
         });
         failedLaunches.push(...failed.map((f) => ({ side, n, problems: f.problems, log: `${f.name}.log` })));
-        // a side that cannot be measured has no verdict: say why, do not compare what is left
-        if (!reports) {
-          const log = logOf(failed[failed.length - 1].name);
-          throw new CompareError(`the ${side} launch #${n} failed ${failed.length} times:\n${failed.map((f) => `  ${f.name}: ${f.problems.join('; ')}`).join('\n')}\nlast lines of ${log}:\n${tail(log)}`);
-        }
         const measured: SideSamples = [];
         addLaunch(measured, reports);
         sides[side].push({ reports });
         perLaunch.push({ side, n, samples: measured });
-        launchReports.push({ side, n, report: `${name}/index.html` });
+        if (attempts.length) launchReports.push({ side, n, report: `${attempts[0]}/index.html` });
         addLaunch(samples[side], reports);
+        const decided = tracker.record(side, failures.map((f) => ({ title: f.title, side, n, error: f.problem, log: `${f.attempt}.log` })));
+        forget(decided);
+        for (const t of tracker.outcomes().filter((o) => decided.includes(o.title))) say(stepLine(t.status === 'failed-on-head' ? false : 'warn', outcomeLine(t), paint));
+        if (!reports.length) continue;
         const iterations = `${measured.reduce((t, e) => t + (Object.values(e.metrics)[0]?.flat().length ?? 0), 0)} iterations measured`;
         // auto mode: after each pair from `min` on, look at which metrics are decided (and stop when the awaited ones all are)
         if (plan.mode === 'auto' && side === 'head' && pair >= plan.min) {
@@ -158,19 +176,27 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
     source.cleanup();
   }
 
+  const tests = tracker.outcomes();
+  const compared = new Set(tests.filter((t) => t.status === 'compared').map((t) => t.title));
+  // without a test to compare, and none that fails on head only, there is no verdict: say why for each test
+  if (nothingToJudge(tests)) {
+    throw new CompareError(`no test could be compared:\n${tests.map((t) => `  ${outcomeLine(t)}`).join('\n')}${lastLog(tests, out)}`, tests);
+  }
   let measures: MeasureVerdict[];
   let notes: string[];
   if (auto?.measures) ({ measures, notes } = { measures: auto.measures, notes: auto.notes ?? [] });
   else ({ measures, notes } = compareSides(samples.base, samples.head, { threshold }));
+  // auto mode may have locked a verdict for a test that failed later
+  measures = measures.filter((m) => compared.has(m.title));
   attachLaunches(measures, perLaunch);
-  const { verdict, counts } = summarize(measures);
+  const { verdict, counts } = summarize(measures, tests);
   const warnings = [
     ...source.warnings,
     ...failedLaunchWarnings(failedLaunches),
     ...missingMetricWarnings(perLaunch),
     ...conditionWarnings([...sides.base.map((l, i) => ({ label: `base #${i + 1}`, reports: l.reports })), ...sides.head.map((l, i) => ({ label: `head #${i + 1}`, reports: l.reports }))]),
     ...notes,
-    ...(measures.every((m) => !m.metrics.length) ? ['no metric had samples on both builds: nothing was compared'] : []),
+    ...(compared.size && measures.every((m) => !m.metrics.length) ? ['no metric had samples on both builds: nothing was compared'] : []),
   ];
   const summary: CompareSummary = {
     schema: 1,
@@ -187,6 +213,7 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
     launches: launchReports,
     ...(failedLaunches.length ? { failedLaunches } : {}),
     warnings,
+    tests,
     measures,
   };
   writeFileSync(join(out, 'compare.json'), JSON.stringify(summary, null, 2) + '\n');

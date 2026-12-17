@@ -327,7 +327,7 @@ export const COMPARE_USAGE = `usage: perfkit-cli compare [ios|android] [test fil
        perfkit-cli compare --base-app <path> --head-app <path> [test filters...] [--alternations <n|auto>] [--threshold <pct>] [--device <device>] [--json]   # two finished builds: builds nothing, needs no git repository
   Builds the base commit (a git worktree) and the working tree (head) with the HEAD's contracts, installs them alternately on one device
   (base, head, base, head, ...) and prints one line per metric: REGRESSION / improved / same (proven) / unclear, with p50 and p95 deltas and a 95% interval; hitch is shown as info and never judged.
-  Exit code 0 = no regression, 1 = at least one metric regressed, 2 = could not compare (usage, build, device or run failure).
+  Exit code 0 = no regression, 1 = at least one metric regressed or a test fails on head only, 2 = could not compare (usage, build or device failure, or no test ran on both builds).
   perfkit-cli compare show [path] [--format text|md|html] re-renders the saved compare.json (default: the latest) without building or running anything; compare also writes index.html (the HTML report) next to compare.json.
   ios|android           the platform to measure (default: the only platform of e2e.config.ts)
   test filters...       only these contracts (file name or title substring, as perfkit-cli build)
@@ -386,7 +386,7 @@ export function parsePackArgs(argv: string[]): PackArgs | string {
 }
 
 export const PACKED_USAGE = `usage: perfkit-cli packed --device <serial> --out <dir>   # in an unpacked test package (perfkit-cli pack): run it on that phone
-  Writes <dir>/result.json and the reports. Exit code 0 = no regression, 1 = at least one metric regressed, 2 = no verdict.`;
+  Writes <dir>/result.json and the reports. Exit code 0 = no regression, 1 = at least one metric regressed or a test fails on head only, 2 = no verdict.`;
 
 export type PackedArgs = { device: string; out: string };
 

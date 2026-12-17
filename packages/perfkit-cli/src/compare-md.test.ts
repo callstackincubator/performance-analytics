@@ -68,6 +68,27 @@ test('md: auto mode shows launches, stop reason and decided-at-N', () => {
   assert.ok(md.includes('(decided at 3) |'));
 });
 
+test('md and text: a test that fails on head only fails the compare; one that could not run is listed with its error, and does not', () => {
+  const tests: CompareSummary['tests'] = [
+    { title: 'posts', status: 'compared' },
+    { title: 'albums', status: 'failed-on-head', failures: [{ side: 'head', n: 1, error: 'element not found', log: 'head-1-retry-1.log' }] },
+    { title: 'list', status: 'could-not-run', failures: [{ side: 'base', n: 1, error: 'timeout', log: 'base-1-retry-1.log' }, { side: 'head', n: 1, error: 'timeout', log: 'head-1-retry-1.log' }] },
+  ];
+  const failing = make({ verdict: 'regression', counts: { regression: 0, improvement: 0, same: 1, inconclusive: 0, 'n/a': 0 }, warnings: [], tests }, [all[1]]);
+  const md = renderMarkdown(failing);
+  assert.match(md, /^## perfkit-cli compare: 🔴 regression/);
+  assert.match(md, /### Not compared\n\n- 🔴 'albums' fails on head only: head #1: element not found \(head-1-retry-1.log\)\n- 🟡 'list' could not run: base #1: timeout \(base-1-retry-1.log\); head #1: timeout \(head-1-retry-1.log\)/);
+  assert.match(md, /\*\*1 test fails on head only → exit 1\*\*/);
+  const text = renderResult(failing, failing.iterations, 'compare.json', painter(false)).join('\n');
+  assert.match(text, /✗ 'albums' fails on head only/);
+  assert.match(text, /○ 'list' could not run/);
+  assert.match(text, /1 test fails on head only → exit 1/);
+
+  const fine = make({ verdict: 'ok', counts: { regression: 0, improvement: 0, same: 1, inconclusive: 0, 'n/a': 0 }, warnings: [], tests: tests.filter((t) => t.status !== 'failed-on-head') }, [all[1]]);
+  assert.match(renderMarkdown(fine), /\*\*no regression → exit 0\*\*/);
+  assert.match(renderMarkdown(fine), /- 🟡 'list' could not run/);
+});
+
 test('show: text is exactly what compare printed for the same summary', () => {
   const s = make();
   const printed = renderResult(s, { base: 60, head: 60 }, '/r/compare/x/compare.json', painter(false)).join('\n');
