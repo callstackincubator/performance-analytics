@@ -14,7 +14,8 @@
     "perf:build:android": "perfkit-cli build android",
     "test:e2e": "e2e run",
     "perf:ios": "perfkit-cli run --target ios",
-    "perf:android": "perfkit-cli run --target android"
+    "perf:android": "perfkit-cli run --target android",
+    "perf:pack": "perfkit-cli pack"
   },
   "dependencies": {
     "@react-native/new-app-screen": "0.88.1",

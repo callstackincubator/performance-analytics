@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { after, test } from 'node:test';
-import { parseBuildArgs } from './args.ts';
+import { parseBuildArgs, type BuildArgs } from './args.ts';
 import { BUILD_ENV, androidTargetProblem, contractEnv, expoAndroidGradle, gradleInitArgs, perfInitScript, isExpoProject, loadPerfConfig, renderBuild, resolveBuild, validatePerfConfig } from './build.ts';
 
 const dirs: string[] = [];
@@ -267,4 +267,21 @@ test('parseBuildArgs: --udid is --device, also after `--`, so it never reaches r
   assert.deepEqual(parseBuildArgs(['--', '--udid', 'U1', '--mode', 'Debug']), { device: 'U1', dryRun: false, filters: [], rest: ['--mode', 'Debug'] });
   assert.deepEqual(parseBuildArgs(['--', '--device=Hur iPhone']), { device: 'Hur iPhone', dryRun: false, filters: [], rest: [] });
   assert.match(parseBuildArgs(['--udid']) as string, /--udid needs the device/);
+});
+
+test('--no-device: Gradle assembles an arm64 APK for bare and Expo apps alike and installs nothing; iOS has no such build', () => {
+  assert.equal((parseBuildArgs(['--no-device']) as BuildArgs).noDevice, true);
+  assert.match(String(parseBuildArgs(['--no-device', '--device', 'x'])), /does not go with --device/);
+  const bare = project({ 'package.json': BARE });
+  const b = resolveBuild({ platform: 'android', root: bare, noDevice: true, androidAbi: 'x86_64', baseEnv: base });
+  assert.deepEqual(b.argv, ['./gradlew', 'assembleRelease', '--init-script', perfInitScript(), '-PreactNativeArchitectures=arm64-v8a']);
+  assert.equal(b.cwd, resolve(bare, 'android'));
+  assert.equal(b.env.PERF_MOCKING, '1');
+  assert.equal(b.before, undefined, 'a bare app has no prebuild step');
+  const expo = resolveBuild({ platform: 'android', root: project({ 'package.json': EXPO }), noDevice: true, baseEnv: base });
+  assert.equal(expo.argv[1], 'assembleRelease');
+  assert.ok(expo.before);
+  const custom = resolveBuild({ platform: 'android', root: bare, noDevice: true, config: { build: { android: 'make' } }, baseEnv: base });
+  assert.equal(custom.shell, 'make');
+  assert.throws(() => resolveBuild({ platform: 'ios', root: bare, noDevice: true }), /--no-device is for Android only/);
 });

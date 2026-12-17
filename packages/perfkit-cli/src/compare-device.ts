@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 export type CompareDevice = { platform: 'ios' | 'android'; kind: 'simulator' | 'emulator' | 'device'; id: string; name: string };
 
@@ -121,6 +121,34 @@ export function captureInstalled(device: CompareDevice, appId: string, dir: stri
     cpSync(found, local, { recursive: true, verbatimSymlinks: true });
   }
   return { platform: 'ios', paths: [local] };
+}
+
+type ApkOutput = { applicationId?: string; elements?: { outputFile?: string; filters?: { filterType?: string; value?: string }[] }[] };
+
+/** The APK of `appId` that Gradle's last release build left under `<androidDir>/<module>/build/outputs/apk`, told apart by the record Gradle writes next to it. */
+export function findBuiltApk(androidDir: string, appId: string): string {
+  const records = existsSync(androidDir)
+    ? readdirSync(androidDir).flatMap((module) => {
+        const outputs = join(androidDir, module, 'build', 'outputs', 'apk');
+        return existsSync(outputs) ? (readdirSync(outputs, { recursive: true }) as string[]).filter((f) => basename(f) === 'output-metadata.json').map((f) => join(outputs, f)) : [];
+      })
+    : [];
+  const apks = records.flatMap((record) => {
+    const output = JSON.parse(readFileSync(record, 'utf8')) as ApkOutput;
+    if (output.applicationId !== appId) return [];
+    // per-ABI builds write one APK each: the phones perf builds are for are arm64, or the single APK that holds every ABI
+    const abi = (e: NonNullable<ApkOutput['elements']>[number]) => e.filters?.find((f) => f.filterType === 'ABI')?.value;
+    return (output.elements ?? []).filter((e) => e.outputFile && [undefined, 'arm64-v8a'].includes(abi(e))).map((e) => join(dirname(record), e.outputFile!));
+  }).filter((f) => existsSync(f)).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
+  if (!apks.length) throw new Error(`the build left no APK of ${appId} under ${androidDir}`);
+  if (/-unsigned\.apk$/.test(apks[0])) throw new Error(`${apks[0]} is not signed, so no phone installs it: give the release build type a signingConfig (the debug keystore is enough for perf builds)`);
+  return apks[0];
+}
+
+/** Saves the APK a build made without a device into `dir`. */
+export function captureBuilt(androidDir: string, appId: string, dir: string): Artifact {
+  const apk = findBuiltApk(androidDir, appId);
+  return copyArtifact({ platform: 'android', paths: [apk] }, dir);
 }
 
 /** Copies a build into an emptied `dir`. */

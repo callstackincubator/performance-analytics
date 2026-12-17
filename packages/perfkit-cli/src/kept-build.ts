@@ -12,7 +12,7 @@ import { rmSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import type { ListedDevice } from './device.ts';
 import { buildCommandFor } from './app-installed.ts';
-import { captureInstalled, installArtifact, artifactExists, type Artifact, type CompareDevice } from './compare-device.ts';
+import { captureBuilt, captureInstalled, installArtifact, artifactExists, type Artifact, type CompareDevice } from './compare-device.ts';
 import { mocksProblem, readManifest, unbundledProblem, writeBuildRecord, type BuildManifest, type BuildRecord, type ContractTest, type ManifestTest } from './manifest.ts';
 
 type Platform = 'ios' | 'android';
@@ -23,18 +23,19 @@ export const keptDir = (root: string, platform: Platform): string => join(root, 
 const newBuildId = (builtAt: string, tests: readonly ManifestTest[]): string => createHash('sha256').update(JSON.stringify([builtAt, tests])).digest('hex').slice(0, 12);
 
 /**
- * After a successful `perfkit-cli build`: keeps a copy of what it installed on `device` and records the build. A copy that cannot be saved
+ * After a successful `perfkit-cli build`: keeps a copy of the app it made and records the build. A copy that cannot be saved
  * (several phones, a custom build command that installs elsewhere) is not a failed build: the record says why, and `run --device` repeats it.
  * Returns the record.
  */
 export function keepBuild(
-  o: { root: string; platform: Platform; device: CompareDevice; appId: string; since: number; tests: ManifestTest[]; filters: string[]; now?: Date },
-  deps: { capture?: typeof captureInstalled; write?: typeof writeBuildRecord } = {},
+  o: { root: string; platform: Platform; /** Where it was installed; undefined: built without a device (Android), so the copy comes from Gradle's outputs. */ device: CompareDevice | undefined; appId: string; since: number; tests: ManifestTest[]; filters: string[]; now?: Date },
+  deps: { capture?: typeof captureInstalled; captureBuilt?: typeof captureBuilt; write?: typeof writeBuildRecord } = {},
 ): BuildRecord {
   const builtAt = (o.now ?? new Date()).toISOString();
-  const record: BuildRecord = { id: newBuildId(builtAt, o.tests), builtAt, appId: o.appId, deviceKind: o.device.kind, tests: o.tests, filters: o.filters, installedOn: [o.device.id] };
+  const record: BuildRecord = { id: newBuildId(builtAt, o.tests), builtAt, appId: o.appId, deviceKind: o.device?.kind ?? 'device', tests: o.tests, filters: o.filters, installedOn: o.device ? [o.device.id] : [] };
   try {
-    const art = (deps.capture ?? captureInstalled)(o.device, o.appId, keptDir(o.root, o.platform), o.since);
+    const dir = keptDir(o.root, o.platform);
+    const art = o.device ? (deps.capture ?? captureInstalled)(o.device, o.appId, dir, o.since) : (deps.captureBuilt ?? captureBuilt)(join(o.root, 'android'), o.appId, dir);
     record.kept = art.paths.map((p) => relative(o.root, p));
   } catch (e) {
     rmSync(keptDir(o.root, o.platform), { recursive: true, force: true });

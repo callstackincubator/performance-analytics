@@ -116,7 +116,7 @@ export function appSource(root: string, paths: AppPaths, cwd = process.cwd()): C
     try {
       const artifact = appArtifact(resolve(cwd, paths[side]));
       const hash = artifactHash(artifact);
-      return { artifact, hash, info: { ref: paths[side], sha: hash, app: true as const } };
+      return { artifact, hash, info: paths.builtFrom?.[side] ?? { ref: paths[side], sha: hash, app: true as const } };
     } catch (e) {
       throw new CompareError(`--${side}-app: ${(e as Error).message}`);
     }
@@ -128,7 +128,7 @@ export function appSource(root: string, paths: AppPaths, cwd = process.cwd()): C
 
   return {
     base: base.info,
-    head: { ...head.info, dirty: false },
+    head: { ...head.info, dirty: head.info.dirty ?? false },
     platform,
     warnings: base.hash === head.hash ? ['base and head are the same app: any difference is measurement noise'] : [],
     async prepare({ device, contracts }) {
