@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { appArtifact, artifactHash, verifyInstalled, type CompareDevice } from './compare-device.ts';
+import { appArtifact, artifactHash, installArtifact, verifyInstalled, type CompareDevice } from './compare-device.ts';
 import { appSource, type PrepareContext } from './compare-source.ts';
 import { mocksHash, readManifest, writeBuildRecord, writeManifest, type ContractTest } from './manifest.ts';
 
@@ -55,12 +55,60 @@ const adb = (paths: string[], hashOf: (path: string) => string) => (_cmd: string
 });
 const SHA_OF_A = 'ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb';
 
+test('installArtifact: an install that loses the device is tried again once it is back, and no other is', () => {
+  const art = { platform: 'android' as const, paths: ['/apps/base.apk'] };
+  const fault = "adb.orig: protocol fault (couldn't read status): Connection reset by peer";
+  /** An adb whose installs fail with `outputs`, one each, and then work. */
+  const flaky = (outputs: string[]) => {
+    const calls: string[] = [];
+    const exec = (_cmd: string, args: string[]) => {
+      calls.push(args.slice(2).join(' '));
+      const failure = args[2] === 'install-multiple' ? outputs.shift() : undefined;
+      return { status: failure === undefined ? 0 : 1, stdout: '', stderr: failure ?? '' };
+    };
+    return { calls, exec };
+  };
+  const install = 'install-multiple -r -d /apps/base.apk';
+
+  const dropped = flaky([fault, fault]);
+  installArtifact(phone, 'com.app', art, dropped.exec);
+  assert.deepEqual(dropped.calls, ['shell am force-stop com.app', install, 'wait-for-device', install, 'wait-for-device', install]);
+  assert.throws(() => installArtifact(phone, 'com.app', art, flaky([fault, fault, fault]).exec), /installing the apk failed[\s\S]*protocol fault/);
+  const refused = flaky(['Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]']);
+  assert.throws(() => installArtifact(phone, 'com.app', art, refused.exec), /INSUFFICIENT_STORAGE/);
+  assert.deepEqual(refused.calls, ['shell am force-stop com.app', install]);
+});
+
 test('verifyInstalled: the installed app must be exactly the build that was installed', () => {
   const art = appArtifact(write(tmp(), 'base.apk', 'a'));
   const path = '/data/app/~~x==/com.app-y==/base.apk';
   verifyInstalled(phone, 'com.app', art, adb([path], () => SHA_OF_A));
   assert.throws(() => verifyInstalled(phone, 'com.app', art, adb([path], () => 'other')), /'com\.app' on Pixel 8 is another build/);
   assert.throws(() => verifyInstalled(phone, 'com.app', art, adb([], () => SHA_OF_A)), /'com\.app' on Pixel 8 is not installed/);
+});
+
+test('verifyInstalled: a device lost while checking is tried again, and never reported as a missing app', () => {
+  const path = '/data/app/com.app/base.apk';
+  const art = { platform: 'android' as const, paths: [write(tmp(), 'base.apk', 'a')] };
+  const fault = 'adb: device offline';
+  /** The adb fake above, except that the first `drops` reads lose the device. */
+  const dropping = (drops: number) => {
+    const healthy = adb([path], () => SHA_OF_A);
+    const waits: number[] = [];
+    const exec = (cmd: string, args: string[], timeoutMs?: number) => {
+      if (args.includes('wait-for-device')) {
+        waits.push(timeoutMs ?? Infinity);
+        return { status: 0, stdout: '', stderr: '' };
+      }
+      return drops-- > 0 ? { status: 1, stdout: '', stderr: fault } : healthy(cmd, args);
+    };
+    return { exec, waits };
+  };
+  const once = dropping(1);
+  verifyInstalled(phone, 'com.app', art, once.exec);
+  assert.deepEqual(once.waits, [60_000], 'waits for the device, but not forever');
+  verifyInstalled(phone, 'com.app', art, dropping(2).exec);
+  assert.throws(() => verifyInstalled(phone, 'com.app', art, dropping(3).exec), /reading the installed app failed[\s\S]*device offline/);
 });
 
 test('verifyInstalled: an iOS app must have the measured bundle id', () => {

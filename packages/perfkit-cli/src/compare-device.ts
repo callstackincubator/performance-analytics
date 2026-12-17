@@ -17,15 +17,52 @@ export type CompareDevice = { platform: 'ios' | 'android'; kind: 'simulator' | '
 /** A built app, saved: an `.app` directory (iOS) or the apk files of one install (Android). */
 export type Artifact = { platform: 'ios' | 'android'; paths: string[] };
 
-type Exec = (cmd: string, args: string[]) => { status: number | null; stdout: string; stderr: string };
-const defaultExec: Exec = (cmd, args) => {
-  const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+type Exec = (cmd: string, args: string[], timeoutMs?: number) => { status: number | null; stdout: string; stderr: string };
+const defaultExec: Exec = (cmd, args, timeoutMs) => {
+  const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: timeoutMs });
   return { status: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? (r.error?.message ?? '') };
 };
 
+const output = (r: ReturnType<Exec>): string => (r.stderr || r.stdout).trim();
+const failed = (what: string, cmd: string, args: string[], r: ReturnType<Exec>): Error =>
+  new Error(`${what} failed: ${cmd} ${args.join(' ')}\n${output(r).slice(0, 600)}`);
+
 function must(exec: Exec, cmd: string, args: string[], what: string): string {
   const r = exec(cmd, args);
-  if (r.status !== 0) throw new Error(`${what} failed: ${cmd} ${args.join(' ')}\n${(r.stderr || r.stdout).trim().slice(0, 600)}`);
+  if (r.status !== 0) throw failed(what, cmd, args, r);
+  return r.stdout;
+}
+
+/**
+ * What adb prints when it loses the device, rather than the device refusing a command. Device farms
+ * reach their phones through a proxied adb, whose connection can drop for seconds in the middle of a run.
+ */
+const LOST_DEVICE = /^(?:adb(?:\.orig)?: )?(?:error: )?(?:protocol fault|device offline|device '[^']*' not found|no devices\/emulators found|closed$)/m;
+
+/** Whether a failure's output says that adb lost the device, so running again could work. */
+export const lostDevice = (output: string): boolean => LOST_DEVICE.test(output);
+
+/** Tries of one adb command whose device dropped away: a farm's dropped connection usually comes back within seconds. */
+const ADB_TRIES = 3;
+/** How long to wait for a lost device before trying again anyway; `adb wait-for-device` alone would wait forever. */
+const DEVICE_BACK_MS = 60_000;
+
+/**
+ * Runs an adb command that is safe to repeat, such as reinstalling the same apk or reading a file. When adb loses the device, it waits
+ * for the device to come back and runs the command again. Returns the last result: a success, another failure, or a lost device on every try.
+ */
+function adb(exec: Exec, device: CompareDevice, args: string[]): ReturnType<Exec> {
+  for (let tried = 1; ; tried++) {
+    const r = exec('adb', ['-s', device.id, ...args]);
+    if (r.status === 0 || tried === ADB_TRIES || !lostDevice(output(r))) return r;
+    exec('adb', ['-s', device.id, 'wait-for-device'], DEVICE_BACK_MS);
+  }
+}
+
+/** `adb`, throwing as `must` does when the command still fails. */
+function mustAdb(exec: Exec, device: CompareDevice, args: string[], what: string): string {
+  const r = adb(exec, device, args);
+  if (r.status !== 0) throw failed(what, 'adb', ['-s', device.id, ...args], r);
   return r.stdout;
 }
 
@@ -128,7 +165,7 @@ export function artifactHash(art: Artifact): string {
 export function installArtifact(device: CompareDevice, appId: string, art: Artifact, exec: Exec = defaultExec): void {
   if (device.platform === 'android') {
     exec('adb', ['-s', device.id, 'shell', 'am', 'force-stop', appId]);
-    must(exec, 'adb', ['-s', device.id, 'install-multiple', '-r', '-d', ...art.paths], 'installing the apk');
+    mustAdb(exec, device, ['install-multiple', '-r', '-d', ...art.paths], 'installing the apk');
     return;
   }
   if (device.kind === 'simulator') {
@@ -149,9 +186,11 @@ export function verifyInstalled(device: CompareDevice, appId: string, art: Artif
     if (id !== appId) throw new Error(`${art.paths[0]} is '${id}', but e2e.config.ts measures '${appId}'`);
     return;
   }
-  // `pm path` fails for an app that is not installed, which the check below reports
-  const remote = parsePmPaths(exec('adb', ['-s', device.id, 'shell', 'pm', 'path', appId]).stdout);
-  const installed = remote.map((p) => must(exec, 'adb', ['-s', device.id, 'shell', 'sha256sum', `'${p}'`], 'reading the installed app').trim().split(/\s/)[0]);
+  // `pm path` fails for an app that is not installed, which the check below reports; a lost device is not that.
+  const paths = adb(exec, device, ['shell', 'pm', 'path', appId]);
+  if (paths.status !== 0 && lostDevice(output(paths))) throw failed('reading the installed app', 'adb', ['-s', device.id, 'shell', 'pm', 'path', appId], paths);
+  const remote = parsePmPaths(paths.stdout);
+  const installed = remote.map((p) => mustAdb(exec, device, ['shell', 'sha256sum', `'${p}'`], 'reading the installed app').trim().split(/\s/)[0]);
   const expected = art.paths.map(sha256);
   if (installed.sort().join() !== expected.sort().join()) throw new Error(`after installing ${art.paths.join(', ')}, '${appId}' on ${device.name} is ${remote.length ? 'another build' : 'not installed'}: is it the app e2e.config.ts measures?`);
 }
