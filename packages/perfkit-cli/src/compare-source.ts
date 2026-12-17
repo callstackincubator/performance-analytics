@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import type { AppPaths, CompareArgs } from './args.ts';
 import { CompareError, type SideInfo } from './compare.ts';
 import { appArtifact, artifactDir, artifactExists, artifactHash, captureInstalled, copyArtifact, type Artifact, type CompareDevice } from './compare-device.ts';
-import { contractsFingerprint, copyContracts, ensureWorktree, headInfo, prepareDeps, projectInWorktree, removeWorktree, repoRootOf, resolveBase, worktreeDir } from './compare-git.ts';
+import { contractsFingerprint, copyContracts, ensureWorktree, headInfo, prepareDeps, projectInWorktree, removeWorktree, repoRootOf, resolveBase, toolFingerprint, worktreeDir } from './compare-git.ts';
 import { stepLine, type Progress } from './compare-ui.ts';
 import { forgetInstalled } from './kept-build.ts';
 import { mocksProblem, readManifest, unbundledProblem, type ContractTest } from './manifest.ts';
@@ -31,6 +31,9 @@ export type CompareSource = {
 };
 
 type BuildStep = { label: Side; project: string; worktree?: { head: string; base: string }; saveTo: string };
+
+/** perfkit-cli's built output: both sides are built with it. */
+const TOOL_DIST = resolve(dirname(new URL(import.meta.url).pathname), '..', 'dist');
 
 /** Builds one side (a `perfkit-cli build` child, as the user would run it) and saves the app it made. */
 async function buildAndCapture({ label, project, worktree, saveTo }: BuildStep, { platform, device, appId, filters, out, ui }: PrepareContext): Promise<Artifact> {
@@ -86,18 +89,17 @@ export function gitSource(root: string, args: Pick<CompareArgs, 'base' | 'rebuil
       copyContracts(root, baseProject);
       // the app's own untracked env file (API keys the app reads at startup) is part of what makes the head build run; the base needs the same
       if (existsSync(join(root, '.env'))) copyFileSync(join(root, '.env'), join(baseProject, '.env'));
-      const toolDist = resolve(dirname(new URL(import.meta.url).pathname), '..', 'dist');
       ui.running(stepLine('skip', 'base dependencies …', ui.paint));
-      ui.line(stepLine(true, `base dependencies: ${prepareDeps(repo, wt, toolDist)}`, ui.paint));
+      ui.line(stepLine(true, `base dependencies: ${prepareDeps(repo, wt, TOOL_DIST)}`, ui.paint));
 
       // 2. head build, captured
       const headArt = await buildAndCapture({ label: 'head', project: root, saveTo: join(cacheRoot, 'artifacts', `head-${platform}`) }, ctx);
 
-      // 3. base build, cached per commit + contracts + platform
-      baseDir = artifactDir(cacheRoot, `${base.sha.slice(0, 9)}-${contractsFingerprint(root)}-${platform}${ctx.device ? '' : '-any'}`);
+      // 3. base build, cached per commit + contracts + perfkit-cli build + platform
+      baseDir = artifactDir(cacheRoot, `${base.sha.slice(0, 9)}-${contractsFingerprint(root)}-${toolFingerprint(TOOL_DIST)}-${platform}${ctx.device ? '' : '-any'}`);
       const cached: Artifact = { platform, paths: existsSync(baseDir) ? readdirSync(baseDir).map((f) => join(baseDir!, f)) : [] };
       if (!args.rebuild && artifactExists(cached)) {
-        ui.line(stepLine('skip', 'base build cached', ui.paint, { detail: 'same commit and contracts; --rebuild to redo it' }));
+        ui.line(stepLine('skip', 'base build cached', ui.paint, { detail: 'same commit, contracts and perfkit-cli; --rebuild to redo it' }));
         return { base: cached, head: headArt };
       }
       return { base: await buildAndCapture({ label: 'base', project: baseProject, worktree: { head: repo, base: wt }, saveTo: baseDir }, ctx), head: headArt };

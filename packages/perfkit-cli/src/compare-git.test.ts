@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { contractsFingerprint, copyContracts, depsFingerprint, ensureWorktree, headInfo, installArgvFor, prepareDeps, projectInWorktree, removeWorktree, resolveBase, worktreeDir } from './compare-git.ts';
+import { contractsFingerprint, copyContracts, depsFingerprint, ensureWorktree, headInfo, installArgvFor, prepareDeps, projectInWorktree, removeWorktree, resolveBase, toolFingerprint, worktreeDir } from './compare-git.ts';
 import { parsePmPaths } from './compare-device.ts';
 
 const sh = (cwd: string, ...a: string[]) => execFileSync('git', ['-c', 'commit.gpgsign=false', ...a], { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } }).trim();
@@ -97,6 +97,17 @@ test('contracts fingerprint changes with a contract, ignores reports', () => {
   assert.equal(contractsFingerprint(p), a);
   write(p, 'performance/a.perf.ts', '2');
   assert.notEqual(contractsFingerprint(p), a);
+});
+
+test('perfkit-cli fingerprint changes with any file of its build, and is fixed without one', () => {
+  const dist = mkdtempSync(join(tmpdir(), 'cmp-tool-'));
+  write(dist, 'cli.js', '1');
+  write(dist, 'chunks/init.gradle', 'a');
+  const a = toolFingerprint(dist);
+  assert.equal(toolFingerprint(dist), a);
+  write(dist, 'chunks/init.gradle', 'b');
+  assert.notEqual(toolFingerprint(dist), a);
+  assert.equal(toolFingerprint(join(dist, 'missing')), toolFingerprint(join(dist, 'also-missing')));
 });
 
 test('same lockfile and manifests: node_modules are cloned from the head; a different lockfile installs; a marker makes a reused worktree skip it', () => {
