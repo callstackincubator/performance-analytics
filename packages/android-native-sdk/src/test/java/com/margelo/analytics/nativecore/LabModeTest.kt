@@ -1,8 +1,10 @@
 package com.margelo.analytics.nativecore
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LabModeTest {
@@ -10,6 +12,21 @@ class LabModeTest {
   fun offWithoutTheBuildFlag() {
     assertNull(LabMode.resolve(compiledIn = false))
     assertNull(LabMode.resolve(compiledIn = false, overrides = LabOverrides(250.0)))
+  }
+
+  private val labApp = "com.margelo.analytics.nativecore.labapp"
+
+  @Test
+  fun buildFlagIsReadableWithoutSetup() {
+    assertTrue(LabMode.compiledIn(labApp, applicationClassName = null))
+    assertTrue(LabMode.compiledIn("com.other.id", applicationClassName = "$labApp.MainApplication"))
+  }
+
+  @Test
+  fun appsWithoutTheFlagOrABuildConfigAreNotLabBuilds() {
+    assertFalse(LabMode.compiledIn("com.margelo.analytics.nativecore", applicationClassName = null)) // a BuildConfig without the field
+    assertFalse(LabMode.compiledIn("com.no.such.app", applicationClassName = null))
+    assertFalse(LabMode.compiledIn("com.no.such.app", applicationClassName = "MainApplication"))
   }
 
   @Test

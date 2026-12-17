@@ -77,9 +77,11 @@ object AnalyticsNativeSdk {
   private var labOverrides: LabOverrides? = null
   private var labSink: LabSink? = null
 
-  /** True when this is a lab build (flag in the app's BuildConfig) and the lab sink is running. */
-  val labEnabled: Boolean
-    get() = synchronized(lock) { labSink != null }
+  /**
+   * True when this is a lab build (flag in the app's BuildConfig). Safe to ask before [setup] has run: JS asks right after
+   * calling `setup`, which React Native runs on another thread.
+   */
+  fun labEnabled(context: Context): Boolean = LabMode.compiledIn(context)
 
   /** Lab-mode options from JS (`AnalyticsConfig.lab`). Must be called before `setup`; ignored unless the build has the lab flag. */
   fun configureLab(sampleIntervalMs: Double?) {
@@ -186,7 +188,7 @@ object AnalyticsNativeSdk {
     }
 
     // Lab mode keeps observer cost low: no touch tracking.
-    if (enableTouchTracking && !labEnabled) {
+    if (enableTouchTracking && !labEnabled(context)) {
       TouchTracker.enable()
       AutoLifecycleCallbacks.currentActivity?.get()?.let {
         TouchTracker.installOnActivity(it)

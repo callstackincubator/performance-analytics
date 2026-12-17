@@ -41,9 +41,11 @@ internal object LabMode {
    * True when the host app's `BuildConfig` carries `PERFKIT_LAB = true`. Read reflectively: the SDK ships as a prebuilt
    * AAR, so only the app's own BuildConfig can be switched per build. Absent class or field means off.
    */
-  fun compiledIn(context: Context): Boolean {
-    val pkg = context.packageName
-    val names = listOf("$pkg.BuildConfig", "${context.applicationInfo.className?.substringBeforeLast('.', "")}.BuildConfig")
+  fun compiledIn(context: Context): Boolean = compiledIn(context.packageName, context.applicationInfo.className)
+
+  /** The same check with its inputs injected, so it is unit-testable. `applicationClassName` covers apps whose id differs from their namespace. */
+  fun compiledIn(packageName: String, applicationClassName: String?): Boolean {
+    val names = listOf("$packageName.BuildConfig", "${applicationClassName?.substringBeforeLast('.', "")}.BuildConfig")
     for (name in names.distinct()) {
       val value = try {
         Class.forName(name).getField(FLAG_FIELD).get(null) as? Boolean
