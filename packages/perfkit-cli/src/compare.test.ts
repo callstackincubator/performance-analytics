@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addLaunch, classify, compareSides, conditionWarnings, MIN_ABS_DELTA, runsNotes, summarize, type SideSamples, type StatRow } from './compare.ts';
+import { addLaunch, classify, compareSides, conditionWarnings, failedLaunchWarnings, MIN_ABS_DELTA, missingMetricWarnings, runsNotes, summarize, type SideSamples, type StatRow } from './compare.ts';
 import { schedule } from './compare-run.ts';
 import { parseCompareArgs } from './args.ts';
 import { validatePerfConfig } from './build.ts';
@@ -115,6 +115,31 @@ test('compare args', () => {
   assert.match(parseCompareArgs(['--threshold', '0']) as string, /positive/);
   assert.match(parseCompareArgs(['--base']) as string, /needs a value/);
   assert.match(parseCompareArgs(['--nope']) as string, /unknown option/);
+});
+
+test('launches that had to be run again are always said, per side', () => {
+  assert.deepEqual(failedLaunchWarnings([]), []);
+  const warnings = failedLaunchWarnings([
+    { side: 'head', n: 1, problems: ['posts: app crashed'], log: 'head-1.log' },
+    { side: 'head', n: 3, problems: ['posts: timeout'], log: 'head-3.log' },
+    { side: 'base', n: 2, problems: ['posts: timeout'], log: 'base-2.log' },
+  ]);
+  assert.deepEqual(warnings, [
+    '1 base launch failed and was run again, not counted: base #2 (posts: timeout)',
+    '2 head launches failed and were run again, not counted: head #1 (posts: app crashed), head #3 (posts: timeout)',
+  ]);
+});
+
+test('a metric only some launches reported is said; one a whole side lacks is left to compareSides', () => {
+  const launch = (s: 'base' | 'head', n: number, metrics: Partial<Metrics>) => {
+    const samples: SideSamples = [];
+    addLaunch(samples, [report('posts', [iteration(0, metrics)])]);
+    return { side: s, n, samples };
+  };
+  const full = { cpu: 20, fullDisplay: 100 };
+  assert.deepEqual(missingMetricWarnings([launch('base', 1, full), launch('head', 1, full)]), []);
+  assert.deepEqual(missingMetricWarnings([launch('base', 1, full), launch('head', 1, full), launch('base', 2, { cpu: 20 }), launch('head', 2, full)]), ["'posts' › open: fullDisplay is missing from base #2; its verdict uses the other launches only"]);
+  assert.deepEqual(missingMetricWarnings([launch('base', 1, full), launch('head', 1, { cpu: 20 })]), []);
 });
 
 test('perf.config compare section is validated', () => {
