@@ -2,7 +2,7 @@
  * Self-contained HTML report of a compare.json (`index.html` next to it): header, per-test verdict table and, per metric, the p50 of every launch
  * in ABAB order so drift is visible, with links to each launch's own run report. Styling is the run report's (html.ts); no external assets.
  */
-import type { CompareSummary, MetricVerdict, Verdict } from './compare.ts';
+import { describeSide, type CompareSummary, type MetricVerdict, type SideInfo, type Verdict } from './compare.ts';
 import { AUTO_HEAD, HEAD, isAuto, LABEL, metricCells } from './compare-ui.ts';
 import { exitMeaning } from './compare-md.ts';
 import { CSS, esc } from './html.ts';
@@ -12,7 +12,7 @@ const EXTRA_CSS = `.badge.warn{color:#9a6700;background:rgba(210,153,34,.18)}.ba
 td.sep,th.sep{border-left:3px solid var(--line)}.launchlinks{font-size:12px;margin:4px 0}.hdr{display:grid;grid-template-columns:max-content 1fr;gap:2px 16px;margin:8px 0}.hdr dt{color:var(--mut)}.hdr dd{margin:0}`;
 
 const BADGE: Record<Verdict, string> = { regression: 'bad', improvement: 'ok', same: 'skip', inconclusive: 'warn', informational: 'skip', 'n/a': 'skip' };
-const refAt = (r: { ref: string; sha: string }) => `<code>${esc(r.ref)} @ ${esc(r.sha.slice(0, 9))}</code>`;
+const refAt = (r: SideInfo) => `<code>${esc(describeSide(r))}</code>`;
 
 /** Per launch p50s of one metric, in launch order: one cell per launch, base and head coloured apart. */
 function launchRow(x: MetricVerdict, order: { side: 'base' | 'head'; n: number }[]): string {

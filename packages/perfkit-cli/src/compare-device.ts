@@ -7,9 +7,10 @@
  * `perf.environment({ install })` does to app data per run stays as configured.
  */
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 export type CompareDevice = { platform: 'ios' | 'android'; kind: 'simulator' | 'emulator' | 'device'; id: string; name: string };
 
@@ -85,7 +86,43 @@ export function captureInstalled(device: CompareDevice, appId: string, dir: stri
   return { platform: 'ios', paths: [local] };
 }
 
+/** Copies a build into an emptied `dir`. */
+export function copyArtifact(art: Artifact, dir: string): Artifact {
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  const paths = art.paths.map((from) => {
+    const to = join(dir, basename(from));
+    cpSync(from, to, { recursive: true, verbatimSymlinks: true });
+    return to;
+  });
+  return { platform: art.platform, paths };
+}
+
 export const artifactExists = (a: Artifact): boolean => a.paths.length > 0 && a.paths.every((p) => existsSync(p));
+
+/** A finished build given by path: an `.apk`, a directory of split apks, or an iOS `.app`. Throws with what is wrong with the path. */
+export function appArtifact(path: string): Artifact {
+  if (!existsSync(path)) throw new Error(`${path} does not exist`);
+  const isDirectory = statSync(path).isDirectory();
+  if (isDirectory && path.endsWith('.app')) return { platform: 'ios', paths: [path] };
+  if (!isDirectory && path.endsWith('.apk')) return { platform: 'android', paths: [path] };
+  const splits = isDirectory ? readdirSync(path).filter((f) => f.endsWith('.apk')).sort() : [];
+  if (splits.length) return { platform: 'android', paths: splits.map((f) => join(path, f)) };
+  throw new Error(`${path} is not an app that can be installed: pass an .apk, a directory with the split .apk files, or an iOS .app`);
+}
+
+const sha256 = (file: string): string => createHash('sha256').update(readFileSync(file)).digest('hex');
+
+/** Every file of a build (an `.app` is a directory), sorted, relative to its own path. */
+const artifactFiles = (path: string): string[] =>
+  statSync(path).isDirectory() ? readdirSync(path, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name)).sort() : [path];
+
+/** Identity of a build: the same files give the same hash wherever they are. */
+export function artifactHash(art: Artifact): string {
+  const h = createHash('sha256');
+  for (const path of art.paths) for (const file of artifactFiles(path)) h.update(`${file.slice(path.length)}\0${sha256(file)}\n`);
+  return h.digest('hex');
+}
 
 /** Installs a captured build over the installed one (data container kept) and makes sure the app is not running. */
 export function installArtifact(device: CompareDevice, appId: string, art: Artifact, exec: Exec = defaultExec): void {
@@ -100,4 +137,21 @@ export function installArtifact(device: CompareDevice, appId: string, art: Artif
   } else {
     must(exec, 'xcrun', ['devicectl', 'device', 'install', 'app', '--device', device.id, art.paths[0]], 'installing the app');
   }
+}
+
+/**
+ * Makes sure `appId` on the device is this build. Installing an app with another id succeeds, and the launches would then measure whatever
+ * `appId` was there before. Android compares the installed apks with the files; iOS reads the id of the `.app`.
+ */
+export function verifyInstalled(device: CompareDevice, appId: string, art: Artifact, exec: Exec = defaultExec): void {
+  if (device.platform === 'ios') {
+    const id = must(exec, '/usr/libexec/PlistBuddy', ['-c', 'Print :CFBundleIdentifier', join(art.paths[0], 'Info.plist')], 'reading the app id').trim();
+    if (id !== appId) throw new Error(`${art.paths[0]} is '${id}', but e2e.config.ts measures '${appId}'`);
+    return;
+  }
+  // `pm path` fails for an app that is not installed, which the check below reports
+  const remote = parsePmPaths(exec('adb', ['-s', device.id, 'shell', 'pm', 'path', appId]).stdout);
+  const installed = remote.map((p) => must(exec, 'adb', ['-s', device.id, 'shell', 'sha256sum', `'${p}'`], 'reading the installed app').trim().split(/\s/)[0]);
+  const expected = art.paths.map(sha256);
+  if (installed.sort().join() !== expected.sort().join()) throw new Error(`after installing ${art.paths.join(', ')}, '${appId}' on ${device.name} is ${remote.length ? 'another build' : 'not installed'}: is it the app e2e.config.ts measures?`);
 }

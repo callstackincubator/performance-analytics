@@ -13,7 +13,7 @@ import { join, relative, resolve } from 'node:path';
 import type { ListedDevice } from './device.ts';
 import { buildCommandFor } from './app-installed.ts';
 import { captureInstalled, installArtifact, artifactExists, type Artifact, type CompareDevice } from './compare-device.ts';
-import { mocksProblem, unbundledProblem, writeBuildRecord, type BuildManifest, type BuildRecord, type ContractTest, type ManifestTest } from './manifest.ts';
+import { mocksProblem, readManifest, unbundledProblem, writeBuildRecord, type BuildManifest, type BuildRecord, type ContractTest, type ManifestTest } from './manifest.ts';
 
 type Platform = 'ios' | 'android';
 
@@ -42,6 +42,12 @@ export function keepBuild(
   }
   (deps.write ?? writeBuildRecord)(o.root, o.platform, record);
   return record;
+}
+
+/** Another app now sits where `device` had this project's build: the next `run --device` there must install the kept copy again. */
+export function forgetInstalled(root: string, platform: Platform, deviceId: string): void {
+  const record = readManifest(root)?.builds?.[platform];
+  if (record?.installedOn.includes(deviceId)) writeBuildRecord(root, platform, { ...record, installedOn: record.installedOn.filter((id) => id !== deviceId) });
 }
 
 export type RunDevice = { platform: Platform; kind: 'simulator' | 'emulator' | 'device'; id: string; name: string };
