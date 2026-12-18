@@ -51,7 +51,7 @@ export function errorOutcome(e: unknown): Outcome {
 
 async function compare(root: string, info: PackInfo, device: string): Promise<Outcome> {
   const apps = { base: 'apps/base.apk', head: 'apps/head.apk', builtFrom: { base: info.base!, head: info.head } };
-  const { summary, text } = await runCompare({ platform: info.platform, filters: [], apps, device, json: false, rebuild: false, cleanup: false }, root);
+  const { summary, text } = await runCompare({ platform: info.platform, filters: [], apps, device, json: false, rebuild: false, cleanup: false, cacheHead: false }, root);
   console.log(text.join('\n'));
   return { outcome: summary.verdict, summary };
 }

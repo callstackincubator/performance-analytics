@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { appArtifact, artifactHash, findBuiltApk, installArtifact, verifyInstalled, type CompareDevice } from './compare-device.ts';
-import { appSource, type PrepareContext } from './compare-source.ts';
+import { appSource, baseBuildDirs, cacheHeadAsBase, type PrepareContext } from './compare-source.ts';
 import { mocksHash, readManifest, writeBuildRecord, writeManifest, type ContractTest } from './manifest.ts';
 
 const write = (root: string, rel: string, text: string): string => {
@@ -180,4 +180,37 @@ test('findBuiltApk: the newest APK of this app that Gradle recorded, for arm64 w
   const unsigned = write(root, 'app/build/outputs/apk/release/app-release-unsigned.apk', 'u');
   utimesSync(arm, 1, 1);
   assert.throws(() => findBuiltApk(root, 'com.app'), (e: Error) => e.message.includes(unsigned) && /signingConfig/.test(e.message));
+});
+
+test('baseBuildDirs: one cached base build per commit, contracts, perfkit-cli build, platform and device', () => {
+  const root = tmp();
+  const tool = tmp();
+  write(root, 'performance/feed.perf.ts', 'v1');
+  write(tool, 'cli.js', 'v1');
+  const dirs = (onDevice = false) => baseBuildDirs('/cache', root, 'android', onDevice, tool);
+  const sha = 'abcdef0123456789';
+  // what --cache-head files the head under is what a later compare with that commit as its base looks for
+  assert.equal(dirs()(sha), dirs()(sha));
+  assert.match(dirs()(sha), /^\/cache\/artifacts\/abcdef012-[0-9a-f]{12}-[0-9a-f]{12}-android-any$/);
+  assert.notEqual(dirs()('0123456789abcdef'), dirs()(sha));
+  assert.notEqual(dirs(true)(sha), dirs()(sha));
+  const before = dirs()(sha);
+  write(root, 'performance/feed.perf.ts', 'v2');
+  assert.notEqual(dirs()(sha), before, 'other contracts');
+  write(root, 'performance/feed.perf.ts', 'v1');
+  write(tool, 'cli.js', 'v2');
+  assert.notEqual(dirs()(sha), before, 'another perfkit-cli');
+});
+
+test('cacheHeadAsBase: a clean working tree is its commit, and its build is cached; a changed one is not', () => {
+  const root = tmp();
+  const apk = write(root, 'build/head.apk', 'head');
+  const head = { ref: 'main', sha: 'abcdef0123456789', dirty: false };
+  const dir = join(root, 'cache', 'abcdef012-any');
+  assert.deepEqual(cacheHeadAsBase(head, { platform: 'android', paths: [apk] }, dir), { platform: 'android', paths: [join(dir, 'head.apk')] });
+  assert.equal(readFileSync(join(dir, 'head.apk'), 'utf8'), 'head');
+
+  const other = join(root, 'cache', 'dirty');
+  assert.equal(cacheHeadAsBase({ ...head, dirty: true }, { platform: 'android', paths: [apk] }, other), undefined);
+  assert.equal(existsSync(other), false);
 });

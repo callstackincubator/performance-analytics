@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import type { AppPaths, CompareArgs } from './args.ts';
 import { CompareError, type SideInfo } from './compare.ts';
 import { appArtifact, artifactDir, artifactExists, artifactHash, captureInstalled, copyArtifact, type Artifact, type CompareDevice } from './compare-device.ts';
-import { contractsFingerprint, copyContracts, ensureWorktree, headInfo, prepareDeps, projectInWorktree, removeWorktree, repoRootOf, resolveBase, toolFingerprint, worktreeDir } from './compare-git.ts';
+import { contractsFingerprint, copyContracts, ensureWorktree, headInfo, prepareDeps, projectInWorktree, removeWorktree, repoRootOf, resolveBase, toolFingerprint, worktreeDir, type HeadInfo } from './compare-git.ts';
 import { stepLine, type Progress } from './compare-ui.ts';
 import { forgetInstalled } from './kept-build.ts';
 import { mocksProblem, readManifest, unbundledProblem, type ContractTest } from './manifest.ts';
@@ -60,8 +60,25 @@ function requirePerfkitSetup(baseProject: string, worktree: string, ref: string)
   throw new CompareError(`the base (${ref}) has no perfkit-cli setup in ${baseProject.slice(worktree.length + 1) || '.'}/package.json: compare measures the app code of both commits with the head's contracts, but the base app needs the perfkit wiring (perfkit-cli init) to run them. Use a --base that has it.`);
 }
 
+/**
+ * Where the base build of a commit is cached, by commit: one per commit, contracts, perfkit-cli build and platform, and whether it was taken
+ * from a device. The fingerprints are of `projectRoot`'s contracts, which the base is built with, and are read once.
+ */
+export function baseBuildDirs(cacheRoot: string, projectRoot: string, platform: 'ios' | 'android', onDevice: boolean, toolDist = TOOL_DIST): (sha: string) => string {
+  const rest = `${contractsFingerprint(projectRoot)}-${toolFingerprint(toolDist)}-${platform}${onDevice ? '' : '-any'}`;
+  return (sha) => artifactDir(cacheRoot, `${sha.slice(0, 9)}-${rest}`);
+}
+
+/**
+ * Caches the head build as the base build of its commit (`--cache-head`), in `dir`, from `baseBuildDirs`. Not when the working tree has
+ * changes: the build is then not that commit's. Returns the cached copy, or undefined when it was not cached.
+ */
+export function cacheHeadAsBase(head: HeadInfo, build: Artifact, dir: string): Artifact | undefined {
+  return head.dirty ? undefined : copyArtifact(build, dir);
+}
+
 /** The base commit against the working tree as it is. */
-export function gitSource(root: string, args: Pick<CompareArgs, 'base' | 'rebuild' | 'cleanup'>, configuredBase: string | undefined): CompareSource {
+export function gitSource(root: string, args: Pick<CompareArgs, 'base' | 'rebuild' | 'cleanup' | 'cacheHead'>, configuredBase: string | undefined): CompareSource {
   const repo = repoRootOf(root);
   const head = headInfo(repo);
   const base = (() => {
@@ -94,9 +111,16 @@ export function gitSource(root: string, args: Pick<CompareArgs, 'base' | 'rebuil
 
       // 2. head build, captured
       const headArt = await buildAndCapture({ label: 'head', project: root, saveTo: join(cacheRoot, 'artifacts', `head-${platform}`) }, ctx);
+      const builtDir = baseBuildDirs(cacheRoot, root, platform, ctx.device !== undefined);
+      if (args.cacheHead) {
+        const cachedHead = cacheHeadAsBase(head, headArt, builtDir(head.sha));
+        ui.line(cachedHead
+          ? stepLine(true, 'head build cached as the base build of its commit', ui.paint, { detail: head.sha.slice(0, 9) })
+          : stepLine('skip', 'head build not cached', ui.paint, { detail: 'the working tree has changes, so it is not the build of a commit' }));
+      }
 
       // 3. base build, cached per commit + contracts + perfkit-cli build + platform
-      baseDir = artifactDir(cacheRoot, `${base.sha.slice(0, 9)}-${contractsFingerprint(root)}-${toolFingerprint(TOOL_DIST)}-${platform}${ctx.device ? '' : '-any'}`);
+      baseDir = builtDir(base.sha);
       const cached: Artifact = { platform, paths: existsSync(baseDir) ? readdirSync(baseDir).map((f) => join(baseDir!, f)) : [] };
       if (!args.rebuild && artifactExists(cached)) {
         ui.line(stepLine('skip', 'base build cached', ui.paint, { detail: 'same commit, contracts and perfkit-cli; --rebuild to redo it' }));

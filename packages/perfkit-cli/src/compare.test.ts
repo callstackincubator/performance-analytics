@@ -108,8 +108,10 @@ test('conditionWarnings reuses the report comparison: launches on different devi
 
 test('compare args', () => {
   assert.deepEqual(parseCompareArgs(['ios', 'posts', '--base', 'main', '--alternations=6', '--threshold', '7.5', '--json']), {
-    platform: 'ios', filters: ['posts'], base: 'main', alternations: 6, threshold: 7.5, json: true, rebuild: false, cleanup: false,
+    platform: 'ios', filters: ['posts'], base: 'main', alternations: 6, threshold: 7.5, json: true, rebuild: false, cleanup: false, cacheHead: false,
   });
+  assert.equal((parseCompareArgs(['--cache-head']) as { cacheHead: boolean }).cacheHead, true);
+  assert.match(parseCompareArgs(['--cache-head', '--cleanup']) as string, /pass one of them/);
   assert.match(parseCompareArgs(['--alternations', '2']) as string, />= 3/);
   assert.equal((parseCompareArgs(['--alternations', 'auto']) as { alternations: unknown }).alternations, 'auto');
   assert.match(parseCompareArgs(['--threshold', '0']) as string, /positive/);
@@ -125,7 +127,7 @@ test('compare args: two built apps come as a pair and exclude the git options', 
   assert.match(parseCompareArgs(['--head-app', 'a.apk']) as string, /--head-app needs --base-app too/);
   assert.match(parseCompareArgs(['--base-app=', '--head-app=']) as string, /--base-app needs the path of a build/);
   assert.match(parseCompareArgs(['--base-app', 'a.apk', '--head-app=']) as string, /--head-app needs the path of a build/);
-  for (const flag of [['--base', 'main'], ['--rebuild'], ['--cleanup']]) assert.match(parseCompareArgs(['--base-app', 'a.apk', '--head-app', 'b.apk', ...flag]) as string, new RegExp(`^${flag[0]} is for builds made from git`));
+  for (const flag of [['--base', 'main'], ['--rebuild'], ['--cleanup'], ['--cache-head']]) assert.match(parseCompareArgs(['--base-app', 'a.apk', '--head-app', 'b.apk', ...flag]) as string, new RegExp(`^${flag[0]} is for builds made from git`));
 });
 
 test('describeSide: a commit by its short sha, a built app by its content hash', () => {
