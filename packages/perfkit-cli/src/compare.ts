@@ -14,7 +14,7 @@ import { bootstrapDelta, flatten, type Clusters } from './stats.ts';
 
 /** A metric is a regression when its p50 is more than this many percent worse (and the change is significant). */
 export const DEFAULT_THRESHOLD_PCT = 5;
-import { isInformational } from './compare-settings.ts';
+import { isInformational, resolveSameMargins, type SameMargins } from './compare-settings.ts';
 export { DEFAULT_ALTERNATIONS, INFORMATIONAL_METRICS, MIN_ALTERNATIONS } from './compare-settings.ts';
 /** Two-sided confidence level of the interval a verdict needs to clear zero. */
 export const CONFIDENCE = 0.95;
@@ -26,8 +26,26 @@ export const CONFIDENCE = 0.95;
 export const MIN_ABS_DELTA: Record<MetricKey, number> = { initialDisplay: 10, fullDisplay: 10, cpu: 1, memory: 1, jank: 0.5, hitch: 1 };
 
 export type MetricSamples = Partial<Record<MetricKey, Clusters>>;
-/** Measured samples of one side: per test and measure, per metric, one cluster per launch. */
+/**
+ * Measured samples of one side: per test and measure, per metric, one cluster per launch. A cluster holds the launch's measured iterations,
+ * except for metrics in LAUNCH_VALUE.
+ */
 export type SideSamples = { title: string; measure: string; metrics: MetricSamples }[];
+
+/**
+ * Metrics judged on one value per launch instead of on every iteration. memory: an iteration's peak climbs through a launch as the heap
+ * grows (about 110 MB in the first iterations, 225 MB once settled, on the Android demo), so the p50 of the iterations depends on which
+ * iteration the heap settles in. The launch's highest peak does not: it varied 2 to 5% between launches where the iteration p50 varied 8 to 16%.
+ */
+const LAUNCH_VALUE: Partial<Record<MetricKey, (values: number[]) => number>> = { memory: (v) => v.reduce((a, b) => Math.max(a, b)) };
+
+/** Measured iterations in a side's samples, counted on the first metric that keeps every iteration (not one value per launch). */
+export function measuredIterations(side: SideSamples): number {
+  return side.reduce((t, e) => {
+    const k = METRIC_KEYS.find((m) => !LAUNCH_VALUE[m] && e.metrics[m]);
+    return t + (k ? e.metrics[k]!.flat().length : 0);
+  }, 0);
+}
 
 /** Appends the launches of one finished `perfkit-cli run` (its reports) to a side's samples. Iterations whose run phase failed are not measured. */
 export function addLaunch(side: SideSamples, reports: readonly PerfReport[]): void {
@@ -39,7 +57,9 @@ export function addLaunch(side: SideSamples, reports: readonly PerfReport[]): vo
         if (!entry) side.push((entry = { title: r.title, measure: m.name, metrics: {} }));
         for (const k of METRIC_KEYS) {
           const v = its.map((i) => i.metrics[k]).filter((x): x is number => typeof x === 'number' && !Number.isNaN(x));
-          if (v.length) (entry.metrics[k] ??= []).push(v);
+          if (!v.length) continue;
+          const one = LAUNCH_VALUE[k];
+          (entry.metrics[k] ??= []).push(one ? [one(v)] : v);
         }
       }
     }
@@ -73,12 +93,14 @@ export type LaunchValue = { side: 'base' | 'head'; n: number; p50: number };
 export type MetricVerdict = {
   metric: MetricKey;
   unit: string;
-  /** Measured values per side (iterations pooled over every launch) and launches. */
+  /** Measured values per side: iterations pooled over every launch, or launches for a metric judged on one value per launch (memory). */
   samples: { base: number; head: number };
   p50: StatRow;
   p95: StatRow;
   /** Decided on the p50 row; p95 is shown beside it. */
   verdict: Verdict;
+  /** Percent the whole p50 interval had to stay inside for `same` (see `provenSame`). Absent for informational metrics and in older summaries. */
+  sameMargin?: number;
   /** p50 of this metric in each launch that measured it, in launch order (base, head, base, head, ...): the drift between launches. Absent in older summaries. */
   launches?: LaunchValue[];
   /** Auto mode: the pair after which the verdict was final and locked; null when still undecided at the maximum. Absent in fixed mode. */
@@ -92,6 +114,8 @@ export type MetricVerdict = {
 export type CompareOptions = {
   /** Percent worse in p50 that counts as a regression. */
   threshold?: number;
+  /** Per metric, the percent the interval must stay inside for `same` (default: `resolveSameMargins(threshold)`). */
+  sameMargins?: SameMargins;
   /** Bootstrap seed (fixed: the same samples give the same verdict). */
   seed?: number;
   /** Two-sided error level of the intervals (default 0.05: 95%). */
@@ -125,10 +149,10 @@ function statRow(metric: MetricKey, base: Clusters, head: Clusters, p: number, s
 
 /**
  * The p50 rule. A change past the percent threshold and the unit floor, in a direction, with an interval that excludes zero in that direction,
- * is a regression / improvement. `same` means proven: the whole interval is inside ±threshold (or ±the unit floor for a change under it). A small
- * point change with a wide interval is `inconclusive`, like a big one whose interval includes zero.
+ * is a regression / improvement. `same` means proven: the whole interval is inside ±sameMargin (or ±the unit floor for a change under it). A
+ * small point change with a wide interval is `inconclusive`, like a big one whose interval includes zero.
  */
-export function classify(metric: MetricKey, row: StatRow, threshold: number): Verdict {
+export function classify(metric: MetricKey, row: StatRow, threshold: number, sameMargin = threshold): Verdict {
   if (row.delta === null || row.change === null) return 'n/a';
   const bigPct = pct(row) === null ? true : Math.abs(pct(row)!) > threshold;
   const moved = bigPct && Math.abs(row.delta) >= MIN_ABS_DELTA[metric] && row.change !== 'same';
@@ -137,20 +161,20 @@ export function classify(metric: MetricKey, row: StatRow, threshold: number): Ve
     if (row.ci !== null && (worse ? row.ci.lo > 0 : row.ci.hi < 0)) return worse ? 'regression' : 'improvement';
     return 'inconclusive';
   }
-  return provenSame(metric, row, threshold) ? 'same' : 'inconclusive';
+  return provenSame(metric, row, sameMargin) ? 'same' : 'inconclusive';
 }
 
 /**
- * Proven `same`: the whole interval of the change is inside ±threshold percent, or, for a change under the metric's unit floor, inside
+ * Proven `same`: the whole interval of the change is inside ±margin percent, or, for a change under the metric's unit floor, inside
  * ±floor (the percent interval scaled by the base value, or already in the unit when the base is 0). Stricter than the fixed-mode `same`,
  * which only says the measured change was small.
  */
-export function provenSame(metric: MetricKey, row: StatRow, threshold: number): boolean {
+export function provenSame(metric: MetricKey, row: StatRow, margin: number): boolean {
   if (!row.ci || row.delta === null) return false;
   const floor = MIN_ABS_DELTA[metric];
   const within = (lo: number, hi: number, limit: number) => lo >= -limit && hi <= limit;
   if (row.ciUnit === 'abs') return within(row.ci.lo, row.ci.hi, floor);
-  if (within(row.ci.lo, row.ci.hi, threshold)) return true;
+  if (within(row.ci.lo, row.ci.hi, margin)) return true;
   const scale = Math.abs(row.base ?? 0) / 100;
   return Math.abs(row.delta) < floor && within(row.ci.lo * scale, row.ci.hi * scale, floor);
 }
@@ -175,6 +199,7 @@ export type MeasureVerdict = { title: string; measure: string; metrics: MetricVe
 /** Per metric of every measure both sides have: p50/p95 deltas, intervals and the verdict. Metrics neither side reported are left out. */
 export function compareSides(base: SideSamples, head: SideSamples, opts: CompareOptions = {}): { measures: MeasureVerdict[]; notes: string[] } {
   const { threshold = DEFAULT_THRESHOLD_PCT, seed = 1, alpha = 0.05, skip, tail: withTail = true } = opts;
+  const margins = opts.sameMargins ?? resolveSameMargins(threshold);
   const notes: string[] = [];
   const measures: MeasureVerdict[] = [];
   for (const h of head) {
@@ -195,7 +220,10 @@ export function compareSides(base: SideSamples, head: SideSamples, opts: Compare
       }
       const p50 = statRow(k, bc, hc, 50, seed, alpha);
       const tail = HIGHER_IS_BETTER.includes(k) ? 5 : 95;
-      metrics.push({ metric: k, unit: METRIC_INFO[k].unit, samples: { base: flatten(bc).length, head: flatten(hc).length }, p50, p95: withTail ? statRow(k, bc, hc, tail, seed + 1, alpha) : p50, verdict: isInformational(k) ? 'informational' : classify(k, p50, threshold) });
+      const p95 = withTail ? statRow(k, bc, hc, tail, seed + 1, alpha) : p50;
+      const samples = { base: flatten(bc).length, head: flatten(hc).length };
+      const judged = isInformational(k) ? { verdict: 'informational' as const } : { verdict: classify(k, p50, threshold, margins[k]), sameMargin: margins[k] };
+      metrics.push({ metric: k, unit: METRIC_INFO[k].unit, samples, p50, p95, ...judged });
     }
     measures.push({ title: h.title, measure: h.measure, metrics });
   }
@@ -217,7 +245,8 @@ export type CompareSummary = {
   /** `regression` when any metric regressed (exit code 1); else `ok`. `inconclusive` metrics are listed, they do not fail the compare. */
   verdict: 'regression' | 'ok';
   counts: Record<CountedVerdict, number>;
-  threshold: { pct: number; stat: 'p50'; confidence: number; minAbsDelta: typeof MIN_ABS_DELTA };
+  /** `sameMargin`: per metric, the percent its interval must stay inside for `same`. Absent in older summaries, where it was `pct`. */
+  threshold: { pct: number; stat: 'p50'; confidence: number; minAbsDelta: typeof MIN_ABS_DELTA; sameMargin?: SameMargins };
   base: SideInfo;
   head: SideInfo & { dirty: boolean };
   platform: 'ios' | 'android';

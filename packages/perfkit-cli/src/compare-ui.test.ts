@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CompareSummary, MeasureVerdict, StatRow, Verdict } from './compare.ts';
-import { colorFor, ellipsize, launchLine, painter, renderHeader, renderResult, renderTable, stepLine } from './compare-ui.ts';
+import { colorFor, ellipsize, launchLine, painter, renderHeader, renderResult, renderTable, sameMarginsText, sameNeeds, stepLine } from './compare-ui.ts';
 
 const plain = painter(false);
 const row = (base: number, head: number, lo: number, hi: number): StatRow => ({
@@ -116,4 +116,26 @@ test('colour: on only for TTY without NO_COLOR and not with --json', () => {
   assert.equal(colorFor({ isTTY: true }, true, {}), false);
   assert.match(painter(true)('red', 'x'), /\x1b\[31mx/);
   assert.equal(ellipsize('abcdef', 4), 'abc…');
+});
+
+test('an unclear row says what its interval had to stay inside to be same', () => {
+  const unclear = (m: string, unit: string, p50: StatRow, sameMargin?: number) => ({ ...metric(m, unit, 'inconclusive', p50, p50), sameMargin });
+  assert.equal(sameNeeds(unclear('cpu', '%', row(53, 51.3, -10.7, 8.2), 12.5)), '±12.5%');
+  // display time: a 0.4 ms change, under the 10 ms floor, which at a 36 ms base is wider than ±5%
+  assert.equal(sameNeeds(unclear('initialDisplay', 'ms', row(36.1, 36.5, -40, 35), 5)), '±10 ms');
+  assert.equal(sameNeeds(unclear('initialDisplay', 'ms', row(600, 640, -2, 14), 5)), '±5%', 'at 600 ms the floor is the narrower');
+  assert.equal(sameNeeds(unclear('jank', '%', { ...row(0, 0.4, -0.2, 1.1), pct: null, ciUnit: 'abs' }, 10)), '±0.5 %', 'a zero base has an interval in the unit');
+  assert.equal(sameNeeds(unclear('cpu', '%', row(53, 51.3, -10.7, 8.2))), null, 'older summaries have no margin');
+  assert.equal(sameNeeds({ ...metric('cpu', '%', 'same', row(53, 52, -3, 3), row(53, 52, -3, 3)), sameMargin: 12.5 }), null);
+
+  const t = renderTable([{ title: 'posts', measure: 'open-posts', metrics: [unclear('cpu', '%', row(53, 51.3, -10.7, 8.2), 12.5)] }], plain);
+  assert.match(t.find((l) => l.startsWith('unclear'))!, /-10\.7…\+8\.2% \(needs ±12\.5%\)/);
+  for (const l of t) assert.ok(l.length <= 100, `${l.length}: ${l}`);
+});
+
+test('sameMarginsText: the threshold, then the judged metrics held to another margin', () => {
+  const t = (sameMargin?: Record<string, number>) => sameMarginsText({ ...summary.threshold, sameMargin: sameMargin as never });
+  assert.equal(t({ initialDisplay: 5, cpu: 12.5, memory: 5, jank: 10, hitch: 5 }), '±5%; cpu ±12.5%, jank ±10%');
+  assert.equal(t({ cpu: 5, hitch: 20 }), '±5%', 'informational metrics are never judged');
+  assert.equal(t(undefined), null);
 });

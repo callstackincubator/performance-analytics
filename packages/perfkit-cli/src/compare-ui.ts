@@ -2,7 +2,9 @@
  * Terminal output of `perfkit-cli compare`: boxed header, one status line per step, one line per launch, and the result table.
  * Pure string builders (a `Paint` decides colour), so tests render them colourless from a fake `CompareSummary`.
  */
-import { describeSide, type CompareSummary, type MeasureVerdict, type MetricVerdict, type StatRow, type Verdict } from './compare.ts';
+import { describeSide, MIN_ABS_DELTA, type CompareSummary, type MeasureVerdict, type MetricVerdict, type StatRow, type Verdict } from './compare.ts';
+import { isInformational } from './compare-settings.ts';
+import type { MetricKey } from './metrics.ts';
 import { supportsColor } from './summary.ts';
 
 export const MAX_WIDTH = 100;
@@ -75,6 +77,30 @@ const value = (v: number | null, unit: string) => (v === null ? 'n/a' : `${v}${u
 const change = (s: StatRow, unit: string) => (s.delta === null ? 'n/a' : s.pct === null ? `${signed(s.delta, 2)}${unit ? ` ${unit}` : ''}` : `${signed(s.pct)}%`);
 const interval = (s: StatRow, unit: string) => (s.ci ? `${signed(s.ci.lo)}…${signed(s.ci.hi)}${s.ciUnit === 'pct' ? '%' : unit ? ` ${unit}` : ''}` : 'n/a');
 
+/**
+ * What an unclear row's interval had to stay inside to be proven `same` (see `provenSame`): its margin in percent, or the metric's unit floor
+ * where that applies and is the wider of the two. Null for other verdicts and for summaries saved before margins were recorded.
+ */
+export function sameNeeds(x: MetricVerdict): string | null {
+  if (x.verdict !== 'inconclusive' || x.sameMargin === undefined || x.p50.delta === null) return null;
+  const floor = `±${MIN_ABS_DELTA[x.metric]}${x.unit ? ` ${x.unit}` : ''}`;
+  if (x.p50.ciUnit === 'abs') return floor;
+  const floorPct = x.p50.base ? (MIN_ABS_DELTA[x.metric] / Math.abs(x.p50.base)) * 100 : 0;
+  return Math.abs(x.p50.delta) < MIN_ABS_DELTA[x.metric] && floorPct > x.sameMargin ? floor : `±${x.sameMargin}%`;
+}
+
+/** `±5%; cpu ±12.5%, jank ±10%`: the `same` margin, and the metrics whose margin differs from the threshold. Null in older summaries. */
+export function sameMarginsText(t: CompareSummary['threshold']): string | null {
+  if (!t.sameMargin) return null;
+  const wider = Object.entries(t.sameMargin).filter(([k, m]) => m !== t.pct && !isInformational(k as MetricKey));
+  return `±${t.pct}%${wider.length ? `; ${wider.map(([k, m]) => `${k} ±${m}%`).join(', ')}` : ''}`;
+}
+
+const rangeCell = (x: MetricVerdict) => {
+  const needs = sameNeeds(x);
+  return needs ? `${interval(x.p50, x.unit)} (needs ${needs})` : interval(x.p50, x.unit);
+};
+
 export const HEAD = ['verdict', 'metric', 'base p50', 'head p50', 'Δ p50', '95% range', 'p95 Δ'];
 /** Auto mode: intervals are 99.5% when decided early, 95% otherwise, and a last column says when each verdict was decided. */
 export const AUTO_HEAD = ['verdict', 'metric', 'base p50', 'head p50', 'Δ p50', 'range', 'p95 Δ', 'decided'];
@@ -83,7 +109,7 @@ export const AUTO_HEAD = ['verdict', 'metric', 'base p50', 'head p50', 'Δ p50',
 export const isAuto = (measures: MeasureVerdict[]): boolean => measures.some((m) => m.metrics.some((x) => x.decidedAt !== undefined));
 
 /** The cells of one metric row, in the order of HEAD / AUTO_HEAD; `label` is the verdict text (the terminal and markdown renderers differ only there). */
-export const metricCells = (x: MetricVerdict, auto: boolean, label: string): string[] => [label, x.metric, value(x.p50.base, x.unit), value(x.p50.head, x.unit), change(x.p50, x.unit), interval(x.p50, x.unit), change(x.p95, x.unit), ...(auto ? [x.decidedAt == null ? '' : `(decided at ${x.decidedAt})`] : [])];
+export const metricCells = (x: MetricVerdict, auto: boolean, label: string): string[] => [label, x.metric, value(x.p50.base, x.unit), value(x.p50.head, x.unit), change(x.p50, x.unit), rangeCell(x), change(x.p95, x.unit), ...(auto ? [x.decidedAt == null ? '' : `(decided at ${x.decidedAt})`] : [])];
 
 /**
  * The result table, grouped by test: a heading line `test › measure` per group, then one row per metric, with rules around the header and each group. Rows never exceed `width`

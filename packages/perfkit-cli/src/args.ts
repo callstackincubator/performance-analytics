@@ -336,7 +336,7 @@ export const COMPARE_USAGE = `usage: perfkit-cli compare [ios|android] [test fil
   --head-app <path>     perfkit-cli build with this project's contracts (recorded in .perf/build-manifest.json). Not with --base, --rebuild or --cleanup
   --alternations <n|auto>  app launches per side, interleaved (default auto: 3 to 10 pairs, stops once every verdict is decided; a count n >= 3 runs exactly n; compare.alternations)
   --alternations auto   run 3 to 10 pairs and stop as soon as every metric is decided (a regression, an improvement, or proven same); compare.alternations { min, max }, compare.waitFor
-  --threshold <pct>     a metric regresses when its p50 is more than this % worse and the change is significant (default 5; compare.threshold)
+  --threshold <pct>     a metric regresses when its p50 is more than this % worse and the change is significant (default 5; compare.threshold); same needs the whole interval inside it (cpu 12.5, jank 10 unless higher; compare.sameMargin)
   --device <device>     the simulator, emulator or phone (name, UDID, adb serial or AVD name; default: the e2e target's device)
   --json                print only the JSON summary on stdout (progress goes to stderr); the summary is also saved next to the reports
   --rebuild             rebuild the base even if a build of the same commit and contracts is cached
