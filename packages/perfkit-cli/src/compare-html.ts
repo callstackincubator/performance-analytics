@@ -2,9 +2,8 @@
  * Self-contained HTML report of a compare.json (`index.html` next to it): header, per-test verdict table and, per metric, the p50 of every launch
  * in ABAB order so drift is visible, with links to each launch's own run report. Styling is the run report's (html.ts); no external assets.
  */
-import { describeSide, type CompareSummary, type MetricVerdict, type SideInfo, type Verdict } from './compare.ts';
-import { AUTO_HEAD, HEAD, isAuto, LABEL, metricCells } from './compare-ui.ts';
-import { exitMeaning } from './compare-md.ts';
+import { describeSide, failedOnHead, type CompareSummary, type MetricVerdict, type SideInfo, type Verdict } from './compare.ts';
+import { AUTO_HEAD, exitMeaning, HEAD, isAuto, LABEL, metricCells, outcomeLine } from './compare-ui.ts';
 import { CSS, esc } from './html.ts';
 
 const EXTRA_CSS = `.badge.warn{color:#9a6700;background:rgba(210,153,34,.18)}.base{color:#a371f7}.head{color:#0969da}@media(prefers-color-scheme:dark){.head{color:#58a6ff}}
@@ -51,12 +50,13 @@ export function renderCompareHtml(s: CompareSummary): string {
       return `<section class="card" data-title="${esc(m.title)}"><header><h2>${esc(m.title)} <span class="mut">› ${esc(m.measure)}</span></h2><span class="badge ${BADGE[worst]}">${esc(LABEL[worst])}</span></header>${verdictTable(m)}${launchTable(m)}</section>`;
     })
     .join('');
+  const notCompared = [...failedOnHead(s).map((t) => `<p class="verdict-regression">✗ ${esc(outcomeLine(t))}</p>`), ...(s.tests ?? []).filter((t) => t.status === 'could-not-run').map((t) => `<p class="warn">○ ${esc(outcomeLine(t))}</p>`)].join('');
   const links = order.length ? `<p class="launchlinks">Launch reports: ${order.map((l) => `<a class="${l.side}" href="${esc(l.report)}">${l.side} #${l.n}</a>`).join(' · ')}</p>` : '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Compare report</title><style>${CSS}${EXTRA_CSS}</style></head><body>
 <h1>Compare report <span class="badge ${exit.code ? 'bad' : 'ok'}">${esc(exit.text)}</span></h1>
 <dl class="hdr"><dt>base</dt><dd class="base">${refAt(s.base)}</dd><dt>head</dt><dd class="head">${refAt(s.head)}${s.head.dirty ? ' + uncommitted' : ''}</dd><dt>device</dt><dd>${esc(s.device ?? 'default device')} (${esc(s.platform)})</dd><dt>alternations</dt><dd>${esc(launchesText)}</dd>${decided.length ? `<dt>decided at</dt><dd>${esc(decided.map((n) => `pair ${n}`).join(', '))}</dd>` : ''}<dt>threshold</dt><dd>${s.threshold.pct}% on ${esc(s.threshold.stat)}, ${Math.round(s.threshold.confidence * 100)}% interval${a ? `, ${Math.round(a.interimConfidence * 1000) / 10}% when decided early` : ''}</dd></dl>
 <p><b>${c.regression} regression${c.regression === 1 ? '' : 's'}</b> · ${c.inconclusive} unclear · ${c.improvement} improved · ${c.same} same${s.iterations ? ` <span class="mut">(${s.iterations.base}/${s.iterations.head} measured iterations)</span>` : ''}</p>
-${info.length ? `<p class="mut">${esc(info.join(', '))} ${info.length === 1 ? 'is' : 'are'} informational (unstable): shown, never judged, never a regression.</p>` : ''}${s.warnings.map((w) => `<p class="warn">⚠ ${esc(w)}</p>`).join('')}${links}
+${info.length ? `<p class="mut">${esc(info.join(', '))} ${info.length === 1 ? 'is' : 'are'} informational (unstable): shown, never judged, never a regression.</p>` : ''}${notCompared}${s.warnings.map((w) => `<p class="warn">⚠ ${esc(w)}</p>`).join('')}${links}
 ${cards || '<p class="mut">no metric was compared</p>'}
 </body></html>`;
 }

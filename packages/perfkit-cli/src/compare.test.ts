@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addLaunch, classify, compareSides, conditionWarnings, describeSide, failedLaunchWarnings, MIN_ABS_DELTA, missingMetricWarnings, runsNotes, summarize, type SideSamples, type StatRow } from './compare.ts';
+import { addLaunch, classify, compareSides, conditionWarnings, describeSide, failedLaunchWarnings, MIN_ABS_DELTA, missingMetricWarnings, nothingToJudge, runsNotes, summarize, type SideSamples, type StatRow, type TestOutcome } from './compare.ts';
 import { schedule } from './compare-run.ts';
 import { parseCompareArgs } from './args.ts';
 import { validatePerfConfig } from './build.ts';
@@ -141,9 +141,44 @@ test('launches that had to be run again are always said, per side', () => {
     { side: 'base', n: 2, problems: ['posts: timeout'], log: 'base-2.log' },
   ]);
   assert.deepEqual(warnings, [
-    '1 base launch failed and was run again, not counted: base #2 (posts: timeout)',
-    '2 head launches failed and were run again, not counted: head #1 (posts: app crashed), head #3 (posts: timeout)',
+    '1 base launch had failed tests, not counted: base #2 (posts: timeout)',
+    '2 head launches had failed tests, not counted: head #1 (posts: app crashed), head #3 (posts: timeout)',
   ]);
+});
+
+test('a launch and its retry are one entry, which says whether the retry failed the same way', () => {
+  const warnings = failedLaunchWarnings([
+    { side: 'base', n: 1, problems: ['settings: not found'], log: 'base-1.log' },
+    { side: 'base', n: 1, problems: ['settings: not found'], log: 'base-1-retry-1.log' },
+    { side: 'head', n: 1, problems: ['albums: not visible', 'settings: not found'], log: 'head-1.log' },
+    { side: 'head', n: 1, problems: ['settings: not found'], log: 'head-1-retry-1.log' },
+  ]);
+  assert.deepEqual(warnings, [
+    '1 base launch had failed tests, not counted: base #1, also on retry (settings: not found)',
+    '1 head launch had failed tests, not counted: head #1 (albums: not visible; settings: not found) · retry (settings: not found)',
+  ]);
+});
+
+const outcome = (title: string, status: TestOutcome['status']): TestOutcome =>
+  status === 'compared' ? { title, status } : { title, status, failures: [{ side: status === 'failed-on-head' ? 'head' : 'base', n: 1, error: 'element not found', log: 'x.log' }] };
+
+test('a test that fails on head only fails the verdict, even when every compared metric is the same', () => {
+  const same = compareSides(side(3, 4, 600), side(4, 4, 600));
+  assert.equal(summarize(same.measures, [outcome('posts', 'compared')]).verdict, 'ok');
+  const { verdict, counts } = summarize(same.measures, [outcome('posts', 'compared'), outcome('albums', 'failed-on-head')]);
+  assert.equal(verdict, 'regression');
+  assert.equal(counts.regression, 0);
+});
+
+test('a test that could not run does not fail the verdict', () => {
+  const same = compareSides(side(3, 4, 600), side(4, 4, 600));
+  assert.equal(summarize(same.measures, [outcome('posts', 'compared'), outcome('list', 'could-not-run')]).verdict, 'ok');
+});
+
+test('there is no verdict only when every test could not run', () => {
+  assert.equal(nothingToJudge([outcome('list', 'could-not-run'), outcome('albums', 'could-not-run')]), true);
+  assert.equal(nothingToJudge([outcome('list', 'could-not-run'), outcome('posts', 'compared')]), false);
+  assert.equal(nothingToJudge([outcome('list', 'could-not-run'), outcome('albums', 'failed-on-head')]), false);
 });
 
 test('a metric only some launches reported is said; one a whole side lacks is left to compareSides', () => {

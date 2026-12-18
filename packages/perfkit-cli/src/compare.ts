@@ -203,8 +203,30 @@ export function compareSides(base: SideSamples, head: SideSamples, opts: Compare
   return { measures, notes };
 }
 
-/** A failure that exits 2 (could not compare), as opposed to a verdict. */
-export class CompareError extends Error {}
+/**
+ * How a selected test ended. `compared`: it measured everything on both builds; its metrics are in `measures`. `failed-on-head`: it measured
+ * on the base build but failed on the head build, which fails the compare like a regression. `could-not-run`: it failed on the base build
+ * (and maybe on the head build too), so there is nothing to compare it with; it does not fail the compare.
+ */
+export type TestStatus = 'compared' | 'failed-on-head' | 'could-not-run';
+/** Why a test was not compared: its last failure on each build that failed it, and the log of that attempt. */
+export type TestFailure = { side: 'base' | 'head'; n: number; error: string; log: string };
+export type TestOutcome = { title: string; status: TestStatus; failures?: TestFailure[] };
+
+/** The tests that failed on the head build only: each one fails the compare. */
+export const failedOnHead = (s: { tests?: readonly TestOutcome[] }): TestOutcome[] => (s.tests ?? []).filter((t) => t.status === 'failed-on-head');
+
+/** No verdict is possible: no test was compared, and none fails on the head build only (which would be a verdict of its own). */
+export const nothingToJudge = (tests: readonly TestOutcome[]): boolean => tests.every((t) => t.status === 'could-not-run');
+
+/** A failure that exits 2 (could not compare), as opposed to a verdict. `tests`: how each test ended, when the launches got that far. */
+export class CompareError extends Error {
+  readonly tests?: TestOutcome[];
+  constructor(message: string, tests?: TestOutcome[]) {
+    super(message);
+    this.tests = tests;
+  }
+}
 
 /** One of the two builds: a commit (`ref`, `sha`), or with `app` a built app given as a file (`ref` = its path, `sha` = SHA-256 of its contents). */
 export type SideInfo = { ref: string; sha: string; app?: true };
@@ -214,7 +236,7 @@ export const describeSide = (s: SideInfo): string => (s.app ? `${s.ref} (sha256 
 
 export type CompareSummary = {
   schema: 1;
-  /** `regression` when any metric regressed (exit code 1); else `ok`. `inconclusive` metrics are listed, they do not fail the compare. */
+  /** `regression` when any metric regressed or any test failed on the head build only (exit code 1); else `ok`. `inconclusive` metrics are listed, they do not fail the compare. */
   verdict: 'regression' | 'ok';
   counts: Record<CountedVerdict, number>;
   threshold: { pct: number; stat: 'p50'; confidence: number; minAbsDelta: typeof MIN_ABS_DELTA };
@@ -238,17 +260,20 @@ export type CompareSummary = {
   iterations?: { base: number; head: number };
   /** Every launch in the order it ran, with its run report relative to the directory of compare.json. */
   launches?: { side: 'base' | 'head'; n: number; report: string }[];
-  /** Launches that did not measure everything and were run again: never part of the numbers. Absent when there were none. */
+  /** Launches with tests that did not measure everything; those tests were run again, and a failed attempt is never part of the numbers. Absent when there were none. */
   failedLaunches?: { side: 'base' | 'head'; n: number; problems: string[]; log: string }[];
   /** Conditions that differ between launches, and anything that weakens the comparison. */
   warnings: string[];
+  /** Every selected test and how it ended; only `compared` tests are in `measures`. Absent in older summaries, where every test was compared. */
+  tests?: TestOutcome[];
   measures: MeasureVerdict[];
 };
 
-export function summarize(measures: MeasureVerdict[]): { verdict: CompareSummary['verdict']; counts: CompareSummary['counts'] } {
+/** `regression` when a metric regressed or a test failed on the head build only; `counts` counts metrics. */
+export function summarize(measures: MeasureVerdict[], tests: readonly TestOutcome[] = []): { verdict: CompareSummary['verdict']; counts: CompareSummary['counts'] } {
   const counts: CompareSummary['counts'] = { regression: 0, improvement: 0, same: 0, inconclusive: 0, 'n/a': 0 };
   for (const m of measures) for (const x of m.metrics) if (x.verdict !== 'informational') counts[x.verdict]++;
-  return { verdict: counts.regression ? 'regression' : 'ok', counts };
+  return { verdict: counts.regression || tests.some((t) => t.status === 'failed-on-head') ? 'regression' : 'ok', counts };
 }
 
 /** Warnings for launches of the two builds that ran under different conditions (device, battery saver, thermal status, CPU caps). */
@@ -257,12 +282,25 @@ export function conditionWarnings(launches: { label: string; reports: readonly P
   return compareWarnings(rows).map((w) => w.replace('reports differ in', 'the compared launches differ in'));
 }
 
-/** One warning per side with launches that failed and had to be run again: a build that fails more often may be the problem itself. */
+/**
+ * One warning per side with launches whose tests failed: a build that fails more often may be the problem itself. A launch and its retries
+ * share a number, so they are one entry.
+ */
 export function failedLaunchWarnings(failed: NonNullable<CompareSummary['failedLaunches']>): string[] {
   return (['base', 'head'] as const).flatMap((side) => {
-    const own = failed.filter((f) => f.side === side);
-    return own.length ? [`${own.length} ${side} ${own.length === 1 ? 'launch' : 'launches'} failed and ${own.length === 1 ? 'was' : 'were'} run again, not counted: ${own.map((f) => `${side} #${f.n} (${f.problems.join('; ')})`).join(', ')}`] : [];
+    const launches = new Map<number, string[]>();
+    for (const f of failed) if (f.side === side) launches.set(f.n, [...(launches.get(f.n) ?? []), f.problems.join('; ')]);
+    if (!launches.size) return [];
+    const list = [...launches].map(([n, attempts]) => `${side} #${n}${attemptsText(attempts)}`).join(', ');
+    return [`${launches.size} ${side} ${launches.size === 1 ? 'launch' : 'launches'} had failed tests, not counted: ${list}`];
   });
+}
+
+/** A launch's attempts: the first one's problems, then how its retries went. */
+function attemptsText([first, ...retries]: string[]): string {
+  if (!retries.length) return ` (${first})`;
+  if (retries.every((r) => r === first)) return `, also on ${retries.length === 1 ? 'retry' : `${retries.length} retries`} (${first})`;
+  return ` (${first}) · ${retries.map((r) => `retry (${r})`).join(' · ')}`;
 }
 
 /**
