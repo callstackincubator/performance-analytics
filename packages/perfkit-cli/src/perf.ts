@@ -8,6 +8,7 @@ import type { MockSpec } from './mock.ts';
 import { aggregate, checkBudgets, round, type Budgets, type Metrics } from './metrics.ts';
 import { startMetrics, type MetricsSession } from './core/metrics/session.ts';
 import { projectRoot } from './project.ts';
+import { noteTest } from './progress.ts';
 import {
   budgetError,
   crossRunFailures,
@@ -170,6 +171,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
   const t = test.extend<{ perfSession: Session }>({
     perfSession: async ({ app, agent, device, platform }, use) => {
       const startedAt = new Date();
+      noteTest(fullTitle, 'started');
       const setupSteps: StepRecord[] = [];
       let current = setupSteps;
       const measures: MeasureRecord[] = [];
@@ -501,6 +503,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
           measures,
         };
         const merged = writeReport(root, report, { run: runIdx, planned: runs });
+        noteTest(fullTitle, 'ended');
         // last run: the pooled cross-run budgets decide (earlier runs can't know the final aggregate)
         const crossFail = runIdx === runs - 1 && !state.error ? crossRunFailures(merged.crossRun) : [];
         if (crossFail.length) throw new Error(`perf budgets exceeded across ${runs} runs: ${crossFail.join('; ')}`);

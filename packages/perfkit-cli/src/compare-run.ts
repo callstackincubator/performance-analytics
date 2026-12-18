@@ -24,6 +24,7 @@ import { installArtifact, verifyInstalled } from './compare-device.ts';
 import { renderCompareHtml } from './compare-html.ts';
 import { launchWithRetry, testTracker } from './compare-launch.ts';
 import { maxLaunches, resolveAlternations } from './compare-settings.ts';
+import { followTests, progressFromEnv } from './progress.ts';
 import { appSource, gitSource, type CompareSource, type Side } from './compare-source.ts';
 import { colorFor, launchLine, outcomeLine, painter, progress, renderHeader, renderResult, stepLine } from './compare-ui.ts';
 import { targetsOf } from './device-switch.ts';
@@ -89,6 +90,8 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
   const contracts = filterContracts(allContracts, args.filters);
   delete process.env.PERF_COLLECT_ONLY;
   if (!filesOf(contracts).length) throw new CompareError('no perf contracts selected (performance/*.perf.ts)');
+  const live = progressFromEnv();
+  live?.starting(contracts.map((t) => t.title));
 
   for (const n of runsNotes(contracts, plan.mode === 'fixed' ? plan.n : plan)) say(stepLine('warn', n, paint));
 
@@ -134,14 +137,19 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
         installArtifact(device, appId, builds[side]);
         verifyInstalled(device, appId, builds[side]);
         let t0 = Date.now();
+        let retry = 0;
         const finish = (ok: boolean, detail?: string) => ui.line(launchLine(i, total, side, n, paint, { ok, ms: Date.now() - t0, detail }));
         const logOf = (name: string) => join(out, `${name}.log`);
         const { reports, attempts, failed, failures } = await launchWithRetry(`${side}-${n}`, tracker.active(), {
           run: async (name, titles) => {
             t0 = Date.now();
             ui.running(launchLine(i, total, side, n, paint));
+            live?.launch({ side, n, of: plan.mode === 'fixed' ? plan.n : null, retry: retry++ });
             const dir = join(out, name);
-            const status = await runCli(runArgsOf(titles), { cwd: root, env: { PERFKIT_REPORT_DIR: dir, ...onDevice?.env }, logFile: logOf(name) });
+            const testsFile = join(out, `${name}.progress.jsonl`);
+            const stopFollowing = live && followTests(testsFile, live.running);
+            const env = { PERFKIT_REPORT_DIR: dir, ...(live ? { PERFKIT_PROGRESS_FILE: testsFile } : {}), ...onDevice?.env };
+            const status = await runCli(runArgsOf(titles), { cwd: root, env, logFile: logOf(name) }).finally(() => stopFollowing?.());
             return { status, reports: readReports(dir) };
           },
           onFailed: (f, willRetry) => finish(false, `${f.problems.join('; ')}${willRetry ? ` · running ${f.problems.length === 1 ? 'it' : 'them'} again` : ''}`),
@@ -155,6 +163,7 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
         addLaunch(samples[side], reports);
         const decided = tracker.record(side, failures.map((f) => ({ title: f.title, side, n, error: f.problem, log: `${f.attempt}.log` })));
         forget(decided);
+        live?.launched(side, reports.map((r) => r.title), tracker.outcomes().filter((o) => decided.includes(o.title)));
         for (const t of tracker.outcomes().filter((o) => decided.includes(o.title))) say(stepLine(t.status === 'failed-on-head' ? false : 'warn', outcomeLine(t), paint));
         if (!reports.length) continue;
         const iterations = `${measured.reduce((t, e) => t + (Object.values(e.metrics)[0]?.flat().length ?? 0), 0)} iterations measured`;
@@ -168,6 +177,7 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
       if (auto?.stop) break;
     }
   } finally {
+    live?.close();
     onDevice?.remove();
     // leave the device with the head build
     try {
