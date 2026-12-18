@@ -47,7 +47,8 @@ export const isDecided = (v: MetricVerdict): boolean => v.verdict === 'regressio
  * the ones that just became so) and whether to stop. When it stops (all decided, or `max`) it also returns the final verdicts at 95%.
  */
 export function autoStep(base: SideSamples, head: SideSamples, pairs: number, cfg: AutoConfig, state: AutoState): AutoStep {
-  const waited = (k: MetricKey) => !isInformational(k) && (!cfg.waitFor || cfg.waitFor.includes(k));
+  // by verdict, not key: a metric can be informational in one measure only (REPLACED_BY)
+  const waited = (v: MetricVerdict) => v.verdict !== 'informational' && (!cfg.waitFor || cfg.waitFor.includes(v.metric));
   const lock = (key: string, v: MetricVerdict, confidence: number) => {
     const locked = { ...v, decidedAt: pairs, confidence };
     state.locked.set(key, locked);
@@ -59,9 +60,9 @@ export function autoStep(base: SideSamples, head: SideSamples, pairs: number, cf
     for (const m of fresh.measures)
       for (const v of m.metrics) {
         if (isDecided(v)) lock(keyOf(m.title, m.measure, v.metric), v, INTERIM_CONFIDENCE);
-        else if (waited(v.metric)) open++;
+        else if (waited(v)) open++;
       }
-    const decided = [...state.locked.values()].filter((v) => waited(v.metric)).length;
+    const decided = [...state.locked.values()].filter(waited).length;
     if (open) return { decided, total: decided + open, stop: null };
   }
   const full = compareSides(base, head, { threshold: cfg.threshold, alpha: 1 - FINAL_CONFIDENCE });
@@ -75,7 +76,7 @@ export function autoStep(base: SideSamples, head: SideSamples, pairs: number, cf
       return { ...v, decidedAt: null, confidence: FINAL_CONFIDENCE };
     }),
   }));
-  const awaited = measures.flatMap((m) => m.metrics).filter((v) => waited(v.metric));
+  const awaited = measures.flatMap((m) => m.metrics).filter(waited);
   const decided = awaited.filter((v) => v.decidedAt != null).length;
   return { decided, total: awaited.length, stop: pairs < cfg.max || decided === awaited.length ? 'all decided' : 'max reached', measures, notes: full.notes };
 }

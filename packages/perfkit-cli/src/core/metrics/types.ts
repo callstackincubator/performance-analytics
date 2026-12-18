@@ -16,6 +16,11 @@ export type CpuSample = { at: number; deviceUs: number; cpuTimeUs: number; memor
 export type Reduced = {
   /** % of one core (100 = one full core) over the bracketed window, or null. */
   cpu: number | null;
+  /**
+   * App start windows only (else null): ms of CPU the new process used from its start to the end of the window, the work behind `cpu`.
+   * A start's window is as long as the start itself, so `cpu` falls when single-threaded work makes the start slower; this does not.
+   */
+  cpuTime: number | null;
   /** Peak memory in MB (iOS physical footprint, Android RssAnon + VmSwap) over samples inside the window, or null. */
   memory: number | null;
   /** Wall time the CPU figure covers (the samples bracketing the window), else the window itself. */

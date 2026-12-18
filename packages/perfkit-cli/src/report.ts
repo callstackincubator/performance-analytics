@@ -295,6 +295,7 @@ export const METRIC_INFO: Record<MetricKey, { unit: string; def: string }> = {
   initialDisplay: { unit: 'ms', def: "time to the first screen, from the app's own paint events (n/a where the app reported none)" },
   fullDisplay: { unit: 'ms', def: "time until the screen is fully drawn, from the app's own paint events (n/a where the app reported none)" },
   cpu: { unit: '%', def: '% of one core over the samples bracketing the run' },
+  cpuTime: { unit: 'ms', def: 'CPU time the app used from its start (app start tests only); judged there instead of cpu, which falls as a start gets longer' },
   memory: { unit: 'MB', def: 'peak memory' },
   jank: { unit: '%', def: '% of frames that missed their deadline (iOS needs 18+)' },
   hitch: { unit: 'ms/s', def: 'ms lost to missed frames per second' },
@@ -391,9 +392,9 @@ function mdRun(out: string[], run: RunRecord, h: string): void {
   for (const m of run.measures) {
     out.push('', `${h} measure \`${m.name}\``);
     metricsMd(out, m.aggregate, m.budgets, '');
-    out.push('', '| # | phase | run | reset | ready | initialDisplay | fullDisplay | cpu% | memMB | jank% | hitch ms/s | window ms | samples |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+    out.push('', '| # | phase | run | reset | ready | initialDisplay | fullDisplay | cpu% | cpu ms | memMB | jank% | hitch ms/s | window ms | samples |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
     for (const it of m.iterations) {
-      out.push(`| ${it.n} | ${it.phase} | ${phaseCell(it.run)} | ${phaseCell(it.reset)} | ${phaseCell(it.ready)} | ${fmt(it.metrics.initialDisplay)} | ${fmt(it.metrics.fullDisplay)} | ${fmt(it.metrics.cpu)} | ${fmt(it.metrics.memory)} | ${fmt(it.metrics.jank)} | ${fmt(it.metrics.hitch)} | ${fmt(it.windowMs)} | ${fmt(it.sampleCount)}${it.metricsGap ? ` GAP: ${it.metricsGap}` : ''}${it.displayNote ? ` DISPLAY: ${it.displayNote}` : ''}${it.unmocked?.length ? ` UNMOCKED: ${it.unmocked.map(describeUnmocked).join('; ')}` : ''} |`);
+      out.push(`| ${it.n} | ${it.phase} | ${phaseCell(it.run)} | ${phaseCell(it.reset)} | ${phaseCell(it.ready)} | ${fmt(it.metrics.initialDisplay)} | ${fmt(it.metrics.fullDisplay)} | ${fmt(it.metrics.cpu)} | ${fmt(it.metrics.cpuTime)} | ${fmt(it.metrics.memory)} | ${fmt(it.metrics.jank)} | ${fmt(it.metrics.hitch)} | ${fmt(it.windowMs)} | ${fmt(it.sampleCount)}${it.metricsGap ? ` GAP: ${it.metricsGap}` : ''}${it.displayNote ? ` DISPLAY: ${it.displayNote}` : ''}${it.unmocked?.length ? ` UNMOCKED: ${it.unmocked.map(describeUnmocked).join('; ')}` : ''} |`);
     }
   }
 }

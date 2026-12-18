@@ -32,7 +32,7 @@ const withAgg = (title: string, startedAt: string, p50: number, device = 'iPhone
   r.device = device;
   (r as { platform?: string }).platform = 'ios';
   r.measures[0].name = 'open';
-  r.measures[0].aggregate = { initialDisplay: { p50: null, p95: null }, fullDisplay: { p50: null, p95: null }, cpu: { p50, p95: p50 + 1 }, memory: { p50: 100, p95: 120 }, jank: { p50: 1, p95: 2 }, hitch: { p50: 1, p95: 2 } };
+  r.measures[0].aggregate = { initialDisplay: { p50: null, p95: null }, fullDisplay: { p50: null, p95: null }, cpu: { p50, p95: p50 + 1 }, cpuTime: { p50: null, p95: null }, memory: { p50: 100, p95: 120 }, jank: { p50: 1, p95: 2 }, hitch: { p50: 1, p95: 2 } };
   r.measures[0].budgets = [{ metric: 'cpu', stat: 'p50', limit: 40, actual: p50, pass: p50 <= 40 }];
   return r;
 };

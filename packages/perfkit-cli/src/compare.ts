@@ -14,7 +14,7 @@ import { bootstrapDelta, flatten, type Clusters } from './stats.ts';
 
 /** A metric is a regression when its p50 is more than this many percent worse (and the change is significant). */
 export const DEFAULT_THRESHOLD_PCT = 5;
-import { isInformational } from './compare-settings.ts';
+import { isInformationalIn } from './compare-settings.ts';
 export { DEFAULT_ALTERNATIONS, INFORMATIONAL_METRICS, MIN_ALTERNATIONS } from './compare-settings.ts';
 /** Two-sided confidence level of the interval a verdict needs to clear zero. */
 export const CONFIDENCE = 0.95;
@@ -23,7 +23,7 @@ export const CONFIDENCE = 0.95;
  * Smallest change that can count as a regression, in the metric's unit, whatever the percentage: 5% of a 3 ms display time or of a 0.4% CPU
  * reading is measurement noise on any device. A metric is flagged only when it clears both this and the percent threshold.
  */
-export const MIN_ABS_DELTA: Record<MetricKey, number> = { initialDisplay: 10, fullDisplay: 10, cpu: 1, memory: 1, jank: 0.5, hitch: 1 };
+export const MIN_ABS_DELTA: Record<MetricKey, number> = { initialDisplay: 10, fullDisplay: 10, cpu: 1, cpuTime: 10, memory: 1, jank: 0.5, hitch: 1 };
 
 export type MetricSamples = Partial<Record<MetricKey, Clusters>>;
 /** Measured samples of one side: per test and measure, per metric, one cluster per launch. */
@@ -46,7 +46,7 @@ export function addLaunch(side: SideSamples, reports: readonly PerfReport[]): vo
   }
 }
 
-/** `same` is always proven (see `provenSame`); `informational` metrics are shown but never judged (INFORMATIONAL_METRICS). */
+/** `same` is always proven (see `provenSame`); `informational` metrics are shown but never judged (INFORMATIONAL_METRICS, REPLACED_BY). */
 export type Verdict = 'regression' | 'improvement' | 'same' | 'inconclusive' | 'informational' | 'n/a';
 /** The verdicts that are counted (and can fail the compare). */
 export type CountedVerdict = Exclude<Verdict, 'informational'>;
@@ -184,6 +184,7 @@ export function compareSides(base: SideSamples, head: SideSamples, opts: Compare
       continue;
     }
     const metrics: MetricVerdict[] = [];
+    const bothHave = (k: MetricKey) => Boolean(b.metrics[k] && h.metrics[k]);
     for (const k of METRIC_KEYS) {
       const bc = b.metrics[k];
       const hc = h.metrics[k];
@@ -195,7 +196,7 @@ export function compareSides(base: SideSamples, head: SideSamples, opts: Compare
       }
       const p50 = statRow(k, bc, hc, 50, seed, alpha);
       const tail = HIGHER_IS_BETTER.includes(k) ? 5 : 95;
-      metrics.push({ metric: k, unit: METRIC_INFO[k].unit, samples: { base: flatten(bc).length, head: flatten(hc).length }, p50, p95: withTail ? statRow(k, bc, hc, tail, seed + 1, alpha) : p50, verdict: isInformational(k) ? 'informational' : classify(k, p50, threshold) });
+      metrics.push({ metric: k, unit: METRIC_INFO[k].unit, samples: { base: flatten(bc).length, head: flatten(hc).length }, p50, p95: withTail ? statRow(k, bc, hc, tail, seed + 1, alpha) : p50, verdict: isInformationalIn(k, bothHave) ? 'informational' : classify(k, p50, threshold) });
     }
     measures.push({ title: h.title, measure: h.measure, metrics });
   }

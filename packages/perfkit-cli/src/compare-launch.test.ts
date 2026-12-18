@@ -6,7 +6,7 @@ import type { IterationRecord, PerfReport } from './report.ts';
 
 const iteration = (n: number, metrics: Partial<Metrics> = { cpu: 20 }): IterationRecord => ({
   n, phase: 'measured', run: { pass: true, ms: 1, steps: [] }, reset: { pass: true, ms: 1, steps: [] }, ready: null,
-  metrics: { initialDisplay: null, fullDisplay: null, cpu: null, memory: null, jank: null, hitch: null, ...metrics },
+  metrics: { initialDisplay: null, fullDisplay: null, cpu: null, cpuTime: null, memory: null, jank: null, hitch: null, ...metrics },
 });
 const report = (title: string, over: Partial<PerfReport> = {}, its = [iteration(0), iteration(1)]): PerfReport => ({
   title, startedAt: '2026-01-01T00:00:00.000Z', durationMs: 1, status: 'passed', device: 'sim', build: 'release', metricSources: [], iterations: { warmup: 0, measured: 2 },

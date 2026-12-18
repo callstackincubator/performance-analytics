@@ -4,7 +4,7 @@ import { captureLimits, decideReference, mergeBudgetValue, roundingStep, withHea
 import type { Metrics } from './metrics.ts';
 import type { RunDevice } from './reference-device.ts';
 
-const m = (o: Partial<Metrics>): Metrics => ({ initialDisplay: null, fullDisplay: null, cpu: null, memory: null, jank: null, hitch: null, ...o });
+const m = (o: Partial<Metrics>): Metrics => ({ initialDisplay: null, fullDisplay: null, cpu: null, cpuTime: null, memory: null, jank: null, hitch: null, ...o });
 const sim17: RunDevice = { platform: 'ios', kind: 'simulator', name: 'iPhone 17', id: 'UDID-1', os: 'iOS 26.0' };
 const sim17pro: RunDevice = { platform: 'ios', kind: 'simulator', name: 'iPhone 17 Pro', id: 'UDID-2', os: 'iOS 26.0' };
 
@@ -32,7 +32,7 @@ test('limits pool every sample of every run, add headroom, and p95 never undercu
   assert.deepEqual(measured.cpu, { p50: 18, p95: 28 }); // nearest rank over the pooled samples
   assert.deepEqual(limits.cpu, { p50: 22, p95: 34 }); // 21.6 -> 22, 33.6 -> 34
   assert.deepEqual(limits.memory, { p50: 120, p95: 120 });
-  assert.deepEqual(skipped.map((s) => s.metric), ['initialDisplay', 'fullDisplay', 'jank', 'hitch']);
+  assert.deepEqual(skipped.map((s) => s.metric), ['initialDisplay', 'fullDisplay', 'cpuTime', 'jank', 'hitch']); // cpuTime: no app start here
 });
 
 test('metrics with no data are skipped with a reason, not written as zero', () => {
