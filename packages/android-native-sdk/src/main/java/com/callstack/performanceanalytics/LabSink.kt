@@ -65,6 +65,7 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
   private var thermalListener: Any? = null
 
   fun start() {
+    FrameCollector.labEnabled = true
     q.execute {
       lastFlushMs = nowMs()
       lastFramesMs = lastFlushMs

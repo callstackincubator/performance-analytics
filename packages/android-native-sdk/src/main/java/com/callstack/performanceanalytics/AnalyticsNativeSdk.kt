@@ -77,13 +77,21 @@ object AnalyticsNativeSdk {
   private var lastBatterySampleTimestampMs: Long = 0L
 
   private var labOverrides: LabOverrides? = null
+
+  /** Written in [setup] under [lock]; read without it from the JS thread (`labEvent`, `labHoldFlush`). */
+  @Volatile
   private var labSink: LabSink? = null
+
+  /** The app's BuildConfig flag, looked up once: it cannot change while the process runs. */
+  @Volatile
+  private var labCompiledIn: Boolean? = null
 
   /**
    * True when this is a lab build (flag in the app's BuildConfig). Safe to ask before [setup] has run: JS asks right after
    * calling `setup`, which React Native runs on another thread.
    */
-  fun labEnabled(context: Context): Boolean = LabMode.compiledIn(context)
+  fun labEnabled(context: Context): Boolean =
+    labCompiledIn ?: LabMode.compiledIn(context).also { labCompiledIn = it }
 
   /** Lab-mode options from JS (`AnalyticsConfig.lab`). Must be called before `setup`; ignored unless the build has the lab flag. */
   fun configureLab(sampleIntervalMs: Double?) {
@@ -148,7 +156,7 @@ object AnalyticsNativeSdk {
       appContextRef = WeakReference(appContext)
       this.host = host
       this.apiKey = apiKey
-      val lab = LabMode.resolve(LabMode.compiledIn(appContext), labOverrides)
+      val lab = LabMode.resolve(labEnabled(appContext), labOverrides)
       // 1 s floor normally; 100 ms floor only in lab mode (the lab sampler has its own interval).
       this.sampleIntervalMs = LabMode.clampSampleInterval(sampleIntervalMs, lab)
       if (lab != null && labSink == null) {
@@ -190,7 +198,7 @@ object AnalyticsNativeSdk {
     }
 
     // Lab mode keeps observer cost low: no touch tracking.
-    if (enableTouchTracking && !labEnabled(context)) {
+    if (enableTouchTracking && !labEnabled(context.applicationContext)) {
       TouchTracker.enable()
       AutoLifecycleCallbacks.currentActivity?.get()?.let {
         TouchTracker.installOnActivity(it)

@@ -313,9 +313,11 @@ final class AnalyticsSDK: NSObject {
       self.queue.async {
         guard let start = StartupTiming.launch else { return }
         let durationMs = endUptimeMs - start.startUptimeMs
-        // lab mode: the same two points as events on the device clock (no-ops otherwise)
-        LabSink.shared.recordEvent(name: "app.launchStart", kind: "native", tm: start.startUptimeMs, detail: ["startType": start.startType.rawValue])
-        LabSink.shared.recordEvent(name: "app.fcp", kind: "native", tm: endUptimeMs, startMs: start.startUptimeMs, durationMs: durationMs, detail: ["startType": start.startType.rawValue, "source": source])
+        // lab mode: the same two points as events on the device clock (skipped entirely in a normal build)
+        if self.labConfig != nil {
+          LabSink.shared.recordEvent(name: "app.launchStart", kind: "native", tm: start.startUptimeMs, detail: ["startType": start.startType.rawValue])
+          LabSink.shared.recordEvent(name: "app.fcp", kind: "native", tm: endUptimeMs, startMs: start.startUptimeMs, durationMs: durationMs, detail: ["startType": start.startType.rawValue, "source": source])
+        }
         let entry = MargeloAnalyticsPerformanceEntry(
           name: "app.fcp",
           entryType: "measure",
