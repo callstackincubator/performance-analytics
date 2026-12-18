@@ -141,8 +141,21 @@ test('launches that had to be run again are always said, per side', () => {
     { side: 'base', n: 2, problems: ['posts: timeout'], log: 'base-2.log' },
   ]);
   assert.deepEqual(warnings, [
-    '1 base attempt had failed tests, not counted: base #2 (posts: timeout)',
-    '2 head attempts had failed tests, not counted: head #1 (posts: app crashed), head #3 (posts: timeout)',
+    '1 base launch had failed tests, not counted: base #2 (posts: timeout)',
+    '2 head launches had failed tests, not counted: head #1 (posts: app crashed), head #3 (posts: timeout)',
+  ]);
+});
+
+test('a launch and its retry are one entry, which says whether the retry failed the same way', () => {
+  const warnings = failedLaunchWarnings([
+    { side: 'base', n: 1, problems: ['settings: not found'], log: 'base-1.log' },
+    { side: 'base', n: 1, problems: ['settings: not found'], log: 'base-1-retry-1.log' },
+    { side: 'head', n: 1, problems: ['albums: not visible', 'settings: not found'], log: 'head-1.log' },
+    { side: 'head', n: 1, problems: ['settings: not found'], log: 'head-1-retry-1.log' },
+  ]);
+  assert.deepEqual(warnings, [
+    '1 base launch had failed tests, not counted: base #1, also on retry (settings: not found)',
+    '1 head launch had failed tests, not counted: head #1 (albums: not visible; settings: not found) · retry (settings: not found)',
   ]);
 });
 

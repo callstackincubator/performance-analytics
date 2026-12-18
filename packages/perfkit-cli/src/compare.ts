@@ -282,12 +282,25 @@ export function conditionWarnings(launches: { label: string; reports: readonly P
   return compareWarnings(rows).map((w) => w.replace('reports differ in', 'the compared launches differ in'));
 }
 
-/** One warning per side with attempts whose tests failed: a build that fails more often may be the problem itself. */
+/**
+ * One warning per side with launches whose tests failed: a build that fails more often may be the problem itself. A launch and its retries
+ * share a number, so they are one entry.
+ */
 export function failedLaunchWarnings(failed: NonNullable<CompareSummary['failedLaunches']>): string[] {
   return (['base', 'head'] as const).flatMap((side) => {
-    const own = failed.filter((f) => f.side === side);
-    return own.length ? [`${own.length} ${side} ${own.length === 1 ? 'attempt' : 'attempts'} had failed tests, not counted: ${own.map((f) => `${side} #${f.n} (${f.problems.join('; ')})`).join(', ')}`] : [];
+    const launches = new Map<number, string[]>();
+    for (const f of failed) if (f.side === side) launches.set(f.n, [...(launches.get(f.n) ?? []), f.problems.join('; ')]);
+    if (!launches.size) return [];
+    const list = [...launches].map(([n, attempts]) => `${side} #${n}${attemptsText(attempts)}`).join(', ');
+    return [`${launches.size} ${side} ${launches.size === 1 ? 'launch' : 'launches'} had failed tests, not counted: ${list}`];
   });
+}
+
+/** A launch's attempts: the first one's problems, then how its retries went. */
+function attemptsText([first, ...retries]: string[]): string {
+  if (!retries.length) return ` (${first})`;
+  if (retries.every((r) => r === first)) return `, also on ${retries.length === 1 ? 'retry' : `${retries.length} retries`} (${first})`;
+  return ` (${first}) · ${retries.map((r) => `retry (${r})`).join(' · ')}`;
 }
 
 /**
