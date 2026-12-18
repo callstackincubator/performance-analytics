@@ -10,6 +10,8 @@ final class FrameCollector {
   private var current = FrameScope(screen: "", phase: "unknown", from: "", transition: "")
   private var pending: [FrameScope] = []
   private var outcomes: [(String, String, Int64)] = []
+  private var labEnabled = false
+  private var labStats = LabFrameStats()
   // UIKit owns the update callbacks and scene lifecycle on the main thread.
   private var links: [ObjectIdentifier: UIUpdateLink] = [:]
   private var observers: [NSObjectProtocol] = []
@@ -80,9 +82,25 @@ final class FrameCollector {
     return current
   }
 
+  /// Lab mode only: start summing every committed frame for `drainLab()`.
+  func setLab(enabled: Bool) {
+    lock.lock()
+    labEnabled = enabled
+    labStats = LabFrameStats()
+    lock.unlock()
+  }
+
+  /// Frames since the previous call as an `app.frames` event detail, or nil when none was committed (an idle screen).
+  func drainLab() -> [String: String]? {
+    lock.lock()
+    defer { lock.unlock() }
+    return labEnabled ? labStats.takeDetail() : nil
+  }
+
   private func record(scope: FrameScope, duration: Double, overrun: Double, hitch: Double) {
     lock.lock()
     defer { lock.unlock() }
+    if labEnabled { labStats.record(overrun: overrun, hitch: hitch) }
     if scope.total == 0 { pending.append(scope) }
     scope.record(duration: duration, overrun: overrun, hitch: hitch)
   }

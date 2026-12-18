@@ -34,6 +34,28 @@ public final class CallstackPerformanceAnalytics: NSObject {
     setup(host: host, apiKey: apiKey, sampleIntervalMs: sampleIntervalMs, enableBackgroundSampling: enableBackgroundSampling, autoInjectFCP: true, enableTouchTracking: true)
   }
 
+  @objc(configureLabWithSampleIntervalMs:metrics:)
+  public func configureLab(sampleIntervalMs: NSNumber?, metrics: [String]?) {
+    AnalyticsSDK.shared.configureLab(sampleIntervalMs: sampleIntervalMs?.doubleValue, metrics: metrics)
+  }
+
+  @objc(labHoldFlushWithMaxMs:)
+  public func labHoldFlush(maxMs: Double) {
+    AnalyticsSDK.shared.labHoldFlush(maxMs: maxMs)
+  }
+
+  @objc(labReleaseFlush)
+  public func labReleaseFlush() {
+    AnalyticsSDK.shared.labReleaseFlush()
+  }
+
+  @objc(labEventWithName:kind:startMs:durationMs:)
+  public func labEvent(name: String, kind: String, startMs: Double, durationMs: Double) {
+    AnalyticsSDK.shared.labEvent(name: name, kind: kind, startMs: startMs, durationMs: durationMs)
+  }
+
+  @objc public var labEnabled: Bool { AnalyticsSDK.shared.labEnabled }
+
   @objc(observeFirstContentfulPaintInView:source:)
   public func observeFirstContentfulPaint(in view: UIView, source: String) {
     AnalyticsSDK.shared.observeFirstContentfulPaint(in: view, source: source)

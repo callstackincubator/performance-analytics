@@ -361,6 +361,40 @@ enableTouchTracking:(BOOL)enableTouchTracking
 #endif
 }
 
+- (void)configureLab:(NSNumber *)sampleIntervalMs metrics:(NSArray<NSString *> *)metrics
+{
+#if HAS_ANALYTICS_NATIVE
+  [[CallstackPerformanceAnalyticsObjC shared] configureLabWithSampleIntervalMs:sampleIntervalMs metrics:metrics];
+#endif
+}
+
+- (void)labWindow:(BOOL)open maxMs:(double)maxMs
+{
+#if HAS_ANALYTICS_NATIVE
+  if (open) {
+    [[CallstackPerformanceAnalyticsObjC shared] labHoldFlushWithMaxMs:maxMs];
+  } else {
+    [[CallstackPerformanceAnalyticsObjC shared] labReleaseFlush];
+  }
+#endif
+}
+
+- (void)labEvent:(NSString *)name kind:(NSString *)kind startMs:(double)startMs durationMs:(double)durationMs
+{
+#if HAS_ANALYTICS_NATIVE
+  [[CallstackPerformanceAnalyticsObjC shared] labEventWithName:name kind:kind startMs:startMs durationMs:durationMs];
+#endif
+}
+
+- (NSNumber *)isLabEnabled
+{
+#if HAS_ANALYTICS_NATIVE
+  return @([CallstackPerformanceAnalyticsObjC shared].labEnabled);
+#else
+  return @NO;
+#endif
+}
+
 - (void)flushNow
 {
 #if HAS_ANALYTICS_NATIVE

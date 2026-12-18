@@ -17,7 +17,8 @@
     "publish:core-cpp:mavenLocal": "yarn workspace @callstack/performance-analytics-core-cpp publish:mavenLocal",
     "build:android-native": "yarn workspace @callstack/performance-analytics-android-native assemble",
     "publish:android-native:mavenLocal": "yarn workspace @callstack/performance-analytics-android-native publish:mavenLocal",
-    "build:ios-native:spm": "yarn workspace @callstack/performance-analytics-ios-native build:spm"
+    "build:ios-native:spm": "yarn workspace @callstack/performance-analytics-ios-native build:spm",
+    "test:ios-native": "yarn workspace @callstack/performance-analytics-ios-native test"
   },
   "repository": {
     "type": "git",

@@ -5,6 +5,7 @@ import com.facebook.jni.HybridData
 import com.facebook.proguard.annotations.DoNotStrip
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
+import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactMarker
 import com.facebook.react.bridge.ReactMarkerConstants
@@ -148,6 +149,22 @@ class MargeloAnalyticsSdkModule(reactContext: ReactApplicationContext) :
   override fun finishFrameTransition(transition: String, outcome: String) {
     AnalyticsNativeSdk.finishFrameTransition(transition, outcome)
   }
+
+  // Lab mode: samples and windows only (`metrics` is iOS-only: Android always streams cpu + memory).
+  // Lab mode: the app's marks/measures are forwarded as events (JS `performance.now()` is the `System.nanoTime()` clock the lab samples use).
+  override fun configureLab(sampleIntervalMs: Double?, metrics: ReadableArray?) {
+    AnalyticsNativeSdk.configureLab(sampleIntervalMs)
+  }
+
+  override fun labWindow(open: Boolean, maxMs: Double) {
+    if (open) AnalyticsNativeSdk.labHoldFlush(maxMs) else AnalyticsNativeSdk.labReleaseFlush()
+  }
+
+  override fun labEvent(name: String, kind: String, startMs: Double, durationMs: Double) {
+    AnalyticsNativeSdk.labEvent(name, kind, startMs, durationMs)
+  }
+
+  override fun isLabEnabled(): Boolean = AnalyticsNativeSdk.labEnabled(reactApplicationContext)
 
   override fun flushNow() {
     AnalyticsNativeSdk.flushNow(reactApplicationContext)
