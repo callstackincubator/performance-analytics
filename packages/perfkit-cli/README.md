@@ -557,6 +557,8 @@ Writes what a machine without your source needs to run the comparison on an Andr
 
 On the other machine, unpack `tests.zip` and run `npm ci` and `npm start -- --device <serial> --out <dir>`. It is the same compare with the same exit codes; `<dir>/result.json` has the outcome (with the compare's summary, or the error; when no test could run on both builds, `tests` says why for each) and the reports are next to it. `--base-app` with `--head-app` packs two finished builds, and `--smoke` packs only the last build, to check that every metric comes back.
 
+To follow a compare while it runs, set `PERFKIT_PROGRESS_URL` (and `PERFKIT_PROGRESS_TOKEN`, sent as a bearer token) for `npm start` or `perfkit-cli compare`. Each change POSTs the whole state as JSON: `seq` (counts up, so a late request is stale), `phase` (`starting`, then `testing`), `launch` (`side`, `n`, `of` launches per build or null in auto mode, `retry`), `running` (the full titles running now, in the order they started: more than one with `workers` above 1) and `tests` (per title, the `base` and `head` launches that measured it, and `status` once it runs no more). It is best effort: requests are given up after 3 s, one at a time, and failures never touch the compare.
+
 A contract may import other files of the project and packages from npm, and they are packed with it. One that imports a package of your own repository cannot run elsewhere; pack says which file does. Android only for now.
 
 The Callstack platform runs these packages on real phones: `npx @callstack/cli regression run`, or its GitHub Action.
