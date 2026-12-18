@@ -81,28 +81,71 @@ export async function launchWithRetry(
   return { reports, attempts, failed, failures };
 }
 
+type Side = 'base' | 'head';
+/** One launch of a compare: its build, its number on that build, and the tests it ran. */
+export type Launch = { side: Side; n: number; ran: readonly string[] };
+/** A test that failed every attempt of a launch: why, and the log of the last attempt. */
+export type LaunchFailure = { title: string; error: string; log: string };
+
+/** Failed launches of one build that decide a test: no fewer than this, and more than half of that build's launches of it. */
+export const FAILED_LAUNCHES_TO_DECIDE = 2;
+
+/** `failed` of `launches` launches of one build is a failure of that build, not a one-off. */
+const decides = (failed: number, launches: number): boolean => failed >= FAILED_LAUNCHES_TO_DECIDE && failed * 2 > launches;
+
+type Tracked = { failures: TestFailure[]; launches: Record<Side, number>; status?: TestStatus };
+
+const failedLaunches = (t: Tracked, side: Side): number => t.failures.filter((f) => f.side === side).length;
+const failedIn = (t: Tracked, side: Side, n: number): boolean => t.failures.some((f) => f.side === side && f.n === n);
+
+/** How `launch` leaves `t`: decided, or still undecided. */
+function decide(t: Tracked, { side, n }: Launch): TestStatus | undefined {
+  if (decides(failedLaunches(t, 'base'), t.launches.base)) return 'could-not-run';
+  if (decides(failedLaunches(t, 'head'), t.launches.head)) return 'failed-on-head';
+  // both builds failed it in one pair: the test itself is broken, whatever the change
+  if (side === 'head' && failedIn(t, 'base', n) && failedIn(t, 'head', n)) return 'could-not-run';
+  return undefined;
+}
+
 /**
- * How each selected test fares over the launches of a compare. A test that failed a base launch still runs in the head launch of the same
- * pair, to tell whether it fails on both builds; after that head launch it is decided: `could-not-run`. A test that failed a head launch
- * only is decided at once: `failed-on-head`. A decided test runs no more, and none of its samples count. Every other test is `compared`.
+ * How each selected test fares over the launches of a compare. One failed launch decides nothing: a device or harness can fail a launch
+ * of either build, and a run must not fail on that. A test is decided when one build failed it in at least `FAILED_LAUNCHES_TO_DECIDE`
+ * launches and in more than half of its launches of that build: `could-not-run` for the base build (there is nothing to compare it with),
+ * else `failed-on-head`. A test that fails on both builds in the same pair is `could-not-run` at once. A decided test runs no more, and
+ * none of its samples count. Every other test is `compared`, without the launches it failed.
  */
 export function testTracker(titles: readonly string[]) {
-  const tests = new Map(titles.map((title) => [title, { failures: [] as TestFailure[], status: undefined as TestStatus | undefined }]));
+  const tests = new Map<string, Tracked>(titles.map((title) => [title, { failures: [], launches: { base: 0, head: 0 } }]));
   return {
     /** The tests the next launch runs, in their order. */
     active: (): string[] => titles.filter((t) => !tests.get(t)!.status),
-    /** Records the tests that failed every attempt of one launch; returns the tests decided by it. */
-    record(side: 'base' | 'head', failures: readonly (TestFailure & { title: string })[]): string[] {
-      for (const { title, ...failure } of failures) tests.get(title)?.failures.push(failure);
-      if (side === 'base') return [];
+    /** Records one launch and the tests that failed every attempt of it; returns the tests decided by it. */
+    record(launch: Launch, failures: readonly LaunchFailure[]): string[] {
+      const { side, n, ran } = launch;
+      const undecided = ran.filter((title) => tests.has(title) && !tests.get(title)!.status);
+      for (const title of undecided) tests.get(title)!.launches[side]++;
+      for (const { title, ...failure } of failures) if (undecided.includes(title)) tests.get(title)!.failures.push({ side, n, ...failure });
       const decided: string[] = [];
-      for (const [title, t] of tests) {
-        if (t.status || !t.failures.length) continue;
-        t.status = t.failures.some((f) => f.side === 'base') ? 'could-not-run' : 'failed-on-head';
-        decided.push(title);
+      for (const title of undecided) {
+        const t = tests.get(title)!;
+        t.status = decide(t, launch);
+        if (t.status) decided.push(title);
       }
       return decided;
     },
+    /**
+     * The undecided tests one more failed launch of a build would decide, per build. When the compare's own launches are over, one more
+     * launch of that build settles each: later launches would have, had the failure come earlier.
+     */
+    toConfirm: (): { side: Side; titles: string[] }[] =>
+      (['base', 'head'] as const).flatMap((side) => {
+        const open = titles.filter((title) => {
+          const t = tests.get(title)!;
+          const failed = failedLaunches(t, side);
+          return !t.status && failed > 0 && decides(failed + 1, t.launches[side] + 1);
+        });
+        return open.length ? [{ side, titles: open }] : [];
+      }),
     outcomes: (): TestOutcome[] => titles.map((title) => {
       const { status, failures } = tests.get(title)!;
       return status ? { title, status, failures } : { title, status: 'compared' };

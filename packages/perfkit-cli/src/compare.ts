@@ -204,12 +204,13 @@ export function compareSides(base: SideSamples, head: SideSamples, opts: Compare
 }
 
 /**
- * How a selected test ended. `compared`: it measured everything on both builds; its metrics are in `measures`. `failed-on-head`: it measured
- * on the base build but failed on the head build, which fails the compare like a regression. `could-not-run`: it failed on the base build
- * (and maybe on the head build too), so there is nothing to compare it with; it does not fail the compare.
+ * How a selected test ended (compare-launch.ts `testTracker`). `compared`: it measured everything on both builds, apart from single launches
+ * it failed (left out, and listed in `warnings`); its metrics are in `measures`. `failed-on-head`: it failed most launches of the head build,
+ * at least two, which fails the compare like a regression. `could-not-run`: it failed most launches of the base build, or both builds in
+ * one pair, so there is nothing to compare it with; it does not fail the compare.
  */
 export type TestStatus = 'compared' | 'failed-on-head' | 'could-not-run';
-/** Why a test was not compared: its last failure on each build that failed it, and the log of that attempt. */
+/** A launch a test failed in: the build, the launch's number on it, the error of its last attempt, and the log of that attempt. */
 export type TestFailure = { side: 'base' | 'head'; n: number; error: string; log: string };
 export type TestOutcome = { title: string; status: TestStatus; failures?: TestFailure[] };
 
