@@ -101,47 +101,118 @@ test('a launch where every test fails twice has no reports', async () => {
   assert.deepEqual(r.failures, [{ title: 'posts', problem: 'app crashed', attempt: 'head-2-retry-1' }]);
 });
 
-const failure = (title: string, side: 'base' | 'head', n = 1) => ({ title, side, n, error: `${title} broke`, log: `${side}-${n}-retry-1.log` });
+type Side = 'base' | 'head';
+const failure = (title: string, side: Side, n = 1) => ({ title, error: `${title} broke`, log: `${side}-${n}-retry-1.log` });
+/** Plays one launch of `side` #`n` over the tracker's active tests, with `failing` failing every attempt; returns the tests it decided. */
+const play = (t: ReturnType<typeof testTracker>, side: Side, n: number, failing: string[] = []) =>
+  t.record({ side, n, ran: t.active() }, failing.map((title) => failure(title, side, n)));
+/** Plays `pairs` pairs: `failing[side][n]` lists the tests that fail launch `side` #`n`. */
+const playPairs = (t: ReturnType<typeof testTracker>, pairs: number, failing: Partial<Record<Side, Record<number, string[]>>> = {}) => {
+  for (let n = 1; n <= pairs; n++) for (const side of ['base', 'head'] as const) play(t, side, n, failing[side]?.[n]);
+};
 
 test('tracker: tests that never fail are compared', () => {
   const t = testTracker(['posts', 'comments']);
-  assert.deepEqual(t.record('base', []), []);
-  assert.deepEqual(t.record('head', []), []);
+  assert.deepEqual(play(t, 'base', 1), []);
+  assert.deepEqual(play(t, 'head', 1), []);
   assert.deepEqual(t.active(), ['posts', 'comments']);
+  assert.deepEqual(t.toConfirm(), []);
   assert.deepEqual(t.outcomes(), [{ title: 'posts', status: 'compared' }, { title: 'comments', status: 'compared' }]);
 });
 
-test('tracker: a test that passes on base and fails on head fails on head only, and runs no more', () => {
-  const t = testTracker(['posts', 'albums']);
-  t.record('base', []);
-  assert.deepEqual(t.record('head', [failure('albums', 'head')]), ['albums']);
-  assert.deepEqual(t.active(), ['posts']);
-  assert.deepEqual(t.outcomes()[1], { title: 'albums', status: 'failed-on-head', failures: [{ side: 'head', n: 1, error: 'albums broke', log: 'head-1-retry-1.log' }] });
+test('tracker: one failed head launch decides nothing; the test runs on and is compared when it measures in the others', () => {
+  const t = testTracker(['posts', 'startup']);
+  playPairs(t, 2);
+  play(t, 'base', 3);
+  assert.deepEqual(play(t, 'head', 3, ['startup']), []);
+  assert.deepEqual(t.active(), ['posts', 'startup']);
+  // one more failure would be 2 of 4: not most of them, so there is nothing to confirm
+  assert.deepEqual(t.toConfirm(), []);
+  assert.deepEqual(t.outcomes()[1], { title: 'startup', status: 'compared' });
 });
 
-test('tracker: a test that fails on base still runs on head in that pair, then could not run, with both errors', () => {
-  const t = testTracker(['posts', 'list']);
-  assert.deepEqual(t.record('base', [failure('list', 'base')]), []);
-  assert.deepEqual(t.active(), ['posts', 'list']);
-  assert.deepEqual(t.record('head', [failure('list', 'head')]), ['list']);
+test('tracker: a test failing in two head launches, most of them, while base passes, fails on head only, and runs no more', () => {
+  const t = testTracker(['posts', 'albums']);
+  play(t, 'base', 1);
+  assert.deepEqual(play(t, 'head', 1, ['albums']), []);
+  play(t, 'base', 2);
+  assert.deepEqual(play(t, 'head', 2, ['albums']), ['albums']);
   assert.deepEqual(t.active(), ['posts']);
-  assert.deepEqual(t.outcomes()[1].status, 'could-not-run');
+  assert.deepEqual(t.outcomes()[1], {
+    title: 'albums',
+    status: 'failed-on-head',
+    failures: [{ side: 'head', n: 1, error: 'albums broke', log: 'head-1-retry-1.log' }, { side: 'head', n: 2, error: 'albums broke', log: 'head-2-retry-1.log' }],
+  });
+});
+
+test('tracker: two failed head launches that are not most of them decide nothing yet', () => {
+  const t = testTracker(['posts']);
+  playPairs(t, 4, { head: { 1: ['posts'], 4: ['posts'] } });
+  assert.equal(t.outcomes()[0].status, 'compared');
+  // failing a fifth would make 3 of 5
+  assert.deepEqual(t.toConfirm(), [{ side: 'head', titles: ['posts'] }]);
+});
+
+test('tracker: two failed head launches of three fail on head only, whichever they are', () => {
+  const t = testTracker(['posts']);
+  playPairs(t, 2, { head: { 1: ['posts'] } });
+  play(t, 'base', 3);
+  assert.deepEqual(play(t, 'head', 3, ['posts']), ['posts']);
+  assert.equal(t.outcomes()[0].status, 'failed-on-head');
+});
+
+test('tracker: a test that fails on both builds in one pair could not run at once, with both errors', () => {
+  const t = testTracker(['posts', 'list']);
+  assert.deepEqual(play(t, 'base', 1, ['list']), []);
+  assert.deepEqual(t.active(), ['posts', 'list']);
+  assert.deepEqual(play(t, 'head', 1, ['list']), ['list']);
+  assert.deepEqual(t.active(), ['posts']);
+  assert.equal(t.outcomes()[1].status, 'could-not-run');
   assert.deepEqual(t.outcomes()[1].failures?.map((f) => f.side), ['base', 'head']);
 });
 
-test('tracker: a test that fails on base but passes on head could not run: there is no base to compare with', () => {
+test('tracker: failures on both builds in different pairs are one-offs on each', () => {
   const t = testTracker(['list']);
-  t.record('base', [failure('list', 'base')]);
-  assert.deepEqual(t.record('head', []), ['list']);
-  assert.deepEqual(t.outcomes(), [{ title: 'list', status: 'could-not-run', failures: [{ side: 'base', n: 1, error: 'list broke', log: 'base-1-retry-1.log' }] }]);
+  playPairs(t, 3, { base: { 1: ['list'] }, head: { 2: ['list'] } });
+  assert.equal(t.outcomes()[0].status, 'compared');
 });
 
-test('tracker: a test that fails in a later pair is decided then; earlier pairs do not save it', () => {
-  const t = testTracker(['posts']);
-  t.record('base', []);
-  t.record('head', []);
-  t.record('base', []);
-  assert.deepEqual(t.record('head', [failure('posts', 'head', 2)]), ['posts']);
-  assert.equal(t.outcomes()[0].status, 'failed-on-head');
-  assert.deepEqual(t.active(), []);
+test('tracker: one failed base launch decides nothing either; failing most base launches could not run', () => {
+  const once = testTracker(['list']);
+  playPairs(once, 3, { base: { 2: ['list'] } });
+  assert.deepEqual(once.outcomes(), [{ title: 'list', status: 'compared' }]);
+
+  const most = testTracker(['list']);
+  playPairs(most, 1, { base: { 1: ['list'] } });
+  assert.deepEqual(play(most, 'base', 2, ['list']), ['list']);
+  assert.deepEqual(most.outcomes(), [{
+    title: 'list',
+    status: 'could-not-run',
+    failures: [{ side: 'base', n: 1, error: 'list broke', log: 'base-1-retry-1.log' }, { side: 'base', n: 2, error: 'list broke', log: 'base-2-retry-1.log' }],
+  }]);
+  assert.deepEqual(most.active(), []);
+});
+
+test('tracker: a failure one more launch would decide is confirmed by that launch, of that build only', () => {
+  const t = testTracker(['posts', 'startup']);
+  playPairs(t, 1, { head: { 1: ['startup'] } });
+  assert.deepEqual(t.toConfirm(), [{ side: 'head', titles: ['startup'] }]);
+
+  const failsAgain = testTracker(['startup']);
+  playPairs(failsAgain, 1, { head: { 1: ['startup'] } });
+  assert.deepEqual(failsAgain.record({ side: 'head', n: 2, ran: ['startup'] }, [failure('startup', 'head', 2)]), ['startup']);
+  assert.equal(failsAgain.outcomes()[0].status, 'failed-on-head');
+
+  const passes = testTracker(['startup']);
+  playPairs(passes, 1, { head: { 1: ['startup'] } });
+  assert.deepEqual(passes.record({ side: 'head', n: 2, ran: ['startup'] }, []), []);
+  assert.equal(passes.outcomes()[0].status, 'compared');
+});
+
+test('tracker: a confirmation launch records only the tests it ran', () => {
+  const t = testTracker(['posts', 'startup']);
+  playPairs(t, 1, { base: { 1: ['startup'] } });
+  assert.deepEqual(t.toConfirm(), [{ side: 'base', titles: ['startup'] }]);
+  t.record({ side: 'base', n: 2, ran: ['startup'] }, [failure('posts', 'base', 2)]);
+  assert.equal(t.outcomes()[0].status, 'compared');
 });

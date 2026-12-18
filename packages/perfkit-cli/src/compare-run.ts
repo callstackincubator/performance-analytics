@@ -8,8 +8,9 @@
  * - each launch is a normal `perfkit-cli run --runs 1` child process (fresh app launch, warmup + measured iterations, environment and device
  *   state handling as always) that writes its reports into its own directory; the verdict reads those reports.
  * - each test is judged on its own (compare-launch.ts): the tests of a launch that did not measure everything run once more. A test that still
- *   fails is decided: failing on the head build only fails the compare like a regression, failing on the base build means it could not run.
- *   Either way it runs no more and the other tests go on; with no test left to compare (and none failing on head only) there is no verdict.
+ *   fails has failed that launch, which alone decides nothing. Failing most launches of the head build (at least two) fails the compare like
+ *   a regression; failing most launches of the base build, or both builds in one pair, means it could not run. Either way it runs no more
+ *   and the other tests go on; with no test left to compare (and none failing on head only) there is no verdict.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -22,7 +23,7 @@ import {
 import { autoStep, INTERIM_CONFIDENCE, newAutoState, type AutoStep } from './compare-auto.ts';
 import { installArtifact, verifyInstalled } from './compare-device.ts';
 import { renderCompareHtml } from './compare-html.ts';
-import { launchWithRetry, testTracker } from './compare-launch.ts';
+import { launchWithRetry, testTracker, type FailedTest } from './compare-launch.ts';
 import { maxLaunches, resolveAlternations } from './compare-settings.ts';
 import { followTests, progressFromEnv } from './progress.ts';
 import { appSource, gitSource, type CompareSource, type Side } from './compare-source.ts';
@@ -119,52 +120,66 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
     const selected = contracts.filter((t) => titles.includes(t.title));
     return ['run', ...filesOf(selected), '--target', target, '--runs', '1', ...titleGrepArgs(allContracts, selected), ...(onDevice?.args ?? [])];
   };
-  /** A decided test's samples leave the comparison: it is compared on every launch or not at all. */
+  /** A decided test's samples leave the comparison: it is compared on the launches it measured in, or not at all. */
   const forget = (titles: readonly string[]) => {
     const keep = (s: SideSamples) => s.filter((e) => !titles.includes(e.title));
     samples.base = keep(samples.base);
     samples.head = keep(samples.head);
     for (const l of perLaunch) l.samples = keep(l.samples);
   };
+  let total: number | null = plan.mode === 'fixed' ? plan.n * 2 : null;
+  let launched = 0;
+  /** Runs one launch of `side` with `titles` (retrying the tests that fail, compare-launch.ts) and prints its progress. */
+  const runLaunch = async (side: Side, n: number, titles: readonly string[]) => {
+    const i = ++launched;
+    installArtifact(device, appId, builds[side]);
+    verifyInstalled(device, appId, builds[side]);
+    let t0 = Date.now();
+    let retry = 0;
+    const finish = (ok: boolean, detail?: string) => ui.line(launchLine(i, total, side, n, paint, { ok, ms: Date.now() - t0, detail }));
+    const result = await launchWithRetry(`${side}-${n}`, titles, {
+      run: async (name, attemptTitles) => {
+        t0 = Date.now();
+        ui.running(launchLine(i, total, side, n, paint));
+        // a launch past the planned ones only confirms a failure: it has no place in `of`
+        live?.launch({ side, n, of: plan.mode === 'fixed' && n <= plan.n ? plan.n : null, retry: retry++ });
+        const dir = join(out, name);
+        const testsFile = join(out, `${name}.progress.jsonl`);
+        const stopFollowing = live && followTests(testsFile, live.running);
+        const env = { PERFKIT_REPORT_DIR: dir, ...(live ? { PERFKIT_PROGRESS_FILE: testsFile } : {}), ...onDevice?.env };
+        const status = await runCli(runArgsOf(attemptTitles), { cwd: root, env, logFile: join(out, `${name}.log`) }).finally(() => stopFollowing?.());
+        return { status, reports: readReports(dir) };
+      },
+      onFailed: (f, willRetry) => finish(false, `${f.problems.join('; ')}${willRetry ? ` · running ${f.problems.length === 1 ? 'it' : 'them'} again` : ''}`),
+    });
+    failedLaunches.push(...result.failed.map((f) => ({ side, n, problems: f.problems, log: `${f.name}.log` })));
+    return { ...result, finish };
+  };
+  /**
+   * Records a launch with the tests it ran; a test it decides leaves the comparison, and is said. `measured` are the tests whose
+   * samples it adds to the comparison, for the live progress: none for a launch that only confirms a failure.
+   */
+  const settle = (side: Side, n: number, ran: readonly string[], failures: readonly FailedTest[], measured: readonly string[]) => {
+    const decided = tracker.record({ side, n, ran }, failures.map((f) => ({ title: f.title, error: f.problem, log: `${f.attempt}.log` })));
+    forget(decided);
+    live?.launched(side, measured, tracker.outcomes().filter((o) => decided.includes(o.title)));
+    for (const t of tracker.outcomes().filter((o) => decided.includes(o.title))) say(stepLine(t.status === 'failed-on-head' ? false : 'warn', outcomeLine(t), paint));
+  };
   try {
     if (args.device) onDevice = runInstalledApp(root, configText, resolved);
     const autoState = newAutoState();
-    const total = plan.mode === 'fixed' ? plan.n * 2 : null;
     for (let pair = 1; pair <= maxLaunches(plan) && tracker.active().length; pair++) {
-      for (const [k, side] of (['base', 'head'] as const).entries()) {
-        const i = (pair - 1) * 2 + k + 1;
+      for (const side of ['base', 'head'] as const) {
         const n = pair;
-        installArtifact(device, appId, builds[side]);
-        verifyInstalled(device, appId, builds[side]);
-        let t0 = Date.now();
-        let retry = 0;
-        const finish = (ok: boolean, detail?: string) => ui.line(launchLine(i, total, side, n, paint, { ok, ms: Date.now() - t0, detail }));
-        const logOf = (name: string) => join(out, `${name}.log`);
-        const { reports, attempts, failed, failures } = await launchWithRetry(`${side}-${n}`, tracker.active(), {
-          run: async (name, titles) => {
-            t0 = Date.now();
-            ui.running(launchLine(i, total, side, n, paint));
-            live?.launch({ side, n, of: plan.mode === 'fixed' ? plan.n : null, retry: retry++ });
-            const dir = join(out, name);
-            const testsFile = join(out, `${name}.progress.jsonl`);
-            const stopFollowing = live && followTests(testsFile, live.running);
-            const env = { PERFKIT_REPORT_DIR: dir, ...(live ? { PERFKIT_PROGRESS_FILE: testsFile } : {}), ...onDevice?.env };
-            const status = await runCli(runArgsOf(titles), { cwd: root, env, logFile: logOf(name) }).finally(() => stopFollowing?.());
-            return { status, reports: readReports(dir) };
-          },
-          onFailed: (f, willRetry) => finish(false, `${f.problems.join('; ')}${willRetry ? ` · running ${f.problems.length === 1 ? 'it' : 'them'} again` : ''}`),
-        });
-        failedLaunches.push(...failed.map((f) => ({ side, n, problems: f.problems, log: `${f.name}.log` })));
+        const ran = tracker.active();
+        const { reports, attempts, failures, finish } = await runLaunch(side, n, ran);
         const measured: SideSamples = [];
         addLaunch(measured, reports);
         sides[side].push({ reports });
         perLaunch.push({ side, n, samples: measured });
         if (attempts.length) launchReports.push({ side, n, report: `${attempts[0]}/index.html` });
         addLaunch(samples[side], reports);
-        const decided = tracker.record(side, failures.map((f) => ({ title: f.title, side, n, error: f.problem, log: `${f.attempt}.log` })));
-        forget(decided);
-        live?.launched(side, reports.map((r) => r.title), tracker.outcomes().filter((o) => decided.includes(o.title)));
-        for (const t of tracker.outcomes().filter((o) => decided.includes(o.title))) say(stepLine(t.status === 'failed-on-head' ? false : 'warn', outcomeLine(t), paint));
+        settle(side, n, ran, failures, reports.map((r) => r.title));
         if (!reports.length) continue;
         const iterations = `${measured.reduce((t, e) => t + (Object.values(e.metrics)[0]?.flat().length ?? 0), 0)} iterations measured`;
         // auto mode: after each pair from `min` on, look at which metrics are decided (and stop when the awaited ones all are)
@@ -175,6 +190,15 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
         } else finish(true, iterations);
       }
       if (auto?.stop) break;
+    }
+    // a test one more failed launch would decide gets that launch now; it only decides, its samples are not compared (the launches stay paired)
+    const confirm = tracker.toConfirm();
+    if (total !== null && confirm.length) total = launched + confirm.length;
+    for (const { side, titles } of confirm) {
+      const n = sides[side].length + 1;
+      const { reports, failures, finish } = await runLaunch(side, n, titles);
+      settle(side, n, titles, failures, []);
+      if (reports.length) finish(true, `to confirm ${titles.map((t) => `'${t}'`).join(', ')}, not compared`);
     }
   } finally {
     live?.close();
