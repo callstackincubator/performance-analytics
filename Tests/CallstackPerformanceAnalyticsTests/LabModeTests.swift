@@ -1,7 +1,7 @@
 import XCTest
 @testable import CallstackPerformanceAnalytics
 
-/// Both gates. Run twice: plain, and with `PERFKIT_LAB=1` (compiles the flag in). `testCompiledInMatchesBuild`
+/// Both gates. Run twice: plain, and with `CALLSTACK_REGRESSION_LAB=1` (compiles the flag in). `testCompiledInMatchesBuild`
 /// pins which build flavour the run is.
 final class LabModeTests: XCTestCase {
   private let host = "http://192.168.1.5:7777"
@@ -16,7 +16,7 @@ final class LabModeTests: XCTestCase {
   }
 
   func testCompiledInMatchesBuild() {
-    let flagged = ProcessInfo.processInfo.environment["PERFKIT_LAB"] == "1"
+    let flagged = ProcessInfo.processInfo.environment["CALLSTACK_REGRESSION_LAB"] == "1"
     XCTAssertEqual(LabMode.compiledIn, flagged)
   }
 
@@ -24,7 +24,7 @@ final class LabModeTests: XCTestCase {
 
   func testNoFlagNeverEnablesLabEvenWithHost() {
     XCTAssertNil(resolve(compiledIn: false, env: [LabMode.hostKey: host]))
-    XCTAssertNil(resolve(compiledIn: false, args: ["-PERFKIT_LAB_HOST", host]))
+    XCTAssertNil(resolve(compiledIn: false, args: ["-CALLSTACK_REGRESSION_LAB_HOST", host]))
     XCTAssertNil(resolve(compiledIn: false, plist: [LabMode.plistHostKey: host]))
     XCTAssertFalse(warnings.isEmpty, "requesting lab without the flag must warn")
   }
@@ -67,7 +67,7 @@ final class LabModeTests: XCTestCase {
   func testHostSourcesAndPrecedence() {
     XCTAssertEqual(resolve(compiledIn: true, env: [LabMode.hostKey: host])?.host.absoluteString, host)
     XCTAssertEqual(resolve(compiledIn: true, plist: [LabMode.plistHostKey: host])?.host.absoluteString, host)
-    let cfg = resolve(compiledIn: true, args: ["-PERFKIT_LAB_HOST", "http://10.0.0.2:1"],
+    let cfg = resolve(compiledIn: true, args: ["-CALLSTACK_REGRESSION_LAB_HOST", "http://10.0.0.2:1"],
                       env: [LabMode.hostKey: host], plist: [LabMode.plistHostKey: "http://x:2"])
     XCTAssertEqual(cfg?.host.absoluteString, "http://10.0.0.2:1")
   }
@@ -90,16 +90,16 @@ final class LabModeTests: XCTestCase {
   }
 
   func testIntervalFromLaunchArgumentBeatsEnv() {
-    let a = resolve(compiledIn: true, args: ["-PERFKIT_LAB_INTERVAL_MS", "500"], env: [LabMode.hostKey: host, LabMode.intervalKey: "250"])
+    let a = resolve(compiledIn: true, args: ["-CALLSTACK_REGRESSION_LAB_INTERVAL_MS", "500"], env: [LabMode.hostKey: host, LabMode.intervalKey: "250"])
     XCTAssertEqual(a?.sampleIntervalMs, 500)
     XCTAssertEqual(resolve(compiledIn: true, env: [LabMode.hostKey: host, LabMode.intervalKey: "250"])?.sampleIntervalMs, 250)
-    XCTAssertEqual(resolve(compiledIn: true, args: ["-PERFKIT_LAB_INTERVAL_MS", "junk"], env: [LabMode.hostKey: host])?.sampleIntervalMs, 100)
+    XCTAssertEqual(resolve(compiledIn: true, args: ["-CALLSTACK_REGRESSION_LAB_INTERVAL_MS", "junk"], env: [LabMode.hostKey: host])?.sampleIntervalMs, 100)
   }
 
   func testScreenAwakeOnlyWhenAsked() {
     XCTAssertEqual(resolve(compiledIn: true, env: [LabMode.hostKey: host])?.screenAwake, false)
-    XCTAssertEqual(resolve(compiledIn: true, args: ["-PERFKIT_LAB_SCREEN_AWAKE", "1"], env: [LabMode.hostKey: host])?.screenAwake, true)
-    XCTAssertEqual(resolve(compiledIn: true, args: ["-PERFKIT_LAB_SCREEN_AWAKE", "0"], env: [LabMode.hostKey: host])?.screenAwake, false)
+    XCTAssertEqual(resolve(compiledIn: true, args: ["-CALLSTACK_REGRESSION_LAB_SCREEN_AWAKE", "1"], env: [LabMode.hostKey: host])?.screenAwake, true)
+    XCTAssertEqual(resolve(compiledIn: true, args: ["-CALLSTACK_REGRESSION_LAB_SCREEN_AWAKE", "0"], env: [LabMode.hostKey: host])?.screenAwake, false)
     XCTAssertEqual(resolve(compiledIn: true, env: [LabMode.hostKey: host, LabMode.screenAwakeKey: "1"])?.screenAwake, true)
   }
 

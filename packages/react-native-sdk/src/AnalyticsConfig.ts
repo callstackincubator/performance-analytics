@@ -16,8 +16,8 @@ export type AnalyticsConfig = {
   /** Record touch interactions automatically. @default true */
   enableTouchTracking?: boolean;
   /**
-   * Local-only lab mode options for `perfkit-cli`. Honored only in builds compiled with the `PERFKIT_LAB`
-   * flag and given a lab host out-of-band (launch argument or env `PERFKIT_LAB_HOST`); otherwise ignored
+   * Local-only lab mode options for `callstack regression`. Honored only in builds compiled with the `CALLSTACK_REGRESSION_LAB`
+   * flag and given a lab host out-of-band (launch argument or env `CALLSTACK_REGRESSION_LAB_HOST`); otherwise ignored
    * with a native warning. The lab host never goes in `host`. Lab mode needs no app code: it is switched on
    * by the build, so this option only tunes it.
    */

@@ -29,9 +29,9 @@ Pod::Spec.new do |s|
     "ObjC/include/CallstackPerformanceAnalytics/MargeloMeasurementViewObjC.h"
   ]
 
-  # Local-only lab mode (perfkit-cli): `PERFKIT_LAB=1 pod install` compiles the PERFKIT_LAB Swift
+  # Local-only lab mode (callstack regression): `CALLSTACK_REGRESSION_LAB=1 pod install` compiles the CALLSTACK_REGRESSION_LAB Swift
   # condition in. Without it the lab code path is dead and the SDK behaves exactly as a normal build.
-  lab_conditions = ENV["PERFKIT_LAB"] == "1" ? " PERFKIT_LAB" : ""
+  lab_conditions = ENV["CALLSTACK_REGRESSION_LAB"] == "1" ? " CALLSTACK_REGRESSION_LAB" : ""
 
   s.pod_target_xcconfig = {
     "DEFINES_MODULE" => "YES",

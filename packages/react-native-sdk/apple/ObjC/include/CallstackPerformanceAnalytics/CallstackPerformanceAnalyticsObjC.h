@@ -37,7 +37,7 @@ NS_ASSUME_NONNULL_BEGIN
          sampleIntervalMs:(double)sampleIntervalMs
  enableBackgroundSampling:(BOOL)enableBackgroundSampling;
 
-/// Lab mode only: honored when the build has the PERFKIT_LAB flag and a lab host was supplied. Call before setup.
+/// Lab mode only: honored when the build has the CALLSTACK_REGRESSION_LAB flag and a lab host was supplied. Call before setup.
 - (void)configureLabWithSampleIntervalMs:(NSNumber * _Nullable)sampleIntervalMs metrics:(NSArray<NSString *> * _Nullable)metrics;
 /// Lab mode only: open a measurement window (no network I/O until released or maxMs elapses).
 - (void)labHoldFlushWithMaxMs:(double)maxMs;

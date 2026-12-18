@@ -17,17 +17,17 @@ internal data class LabOverrides(val sampleIntervalMs: Double?)
 /**
  * Local-only "lab mode" gate (mirrors the iOS `LabMode`).
  *
- * Lab mode is on only if the app was built with the `PERFKIT_LAB` BuildConfig flag, which `perfkit-cli`'s
- * `perf.init.gradle` injects into the app's release build (`buildConfigField boolean PERFKIT_LAB = true`).
+ * Lab mode is on only if the app was built with the `CALLSTACK_REGRESSION_LAB` BuildConfig flag, which `callstack regression`'s
+ * `perf.init.gradle` injects into the app's release build (`buildConfigField boolean CALLSTACK_REGRESSION_LAB = true`).
  * Anything else leaves the SDK exactly as in a normal build (10 s default, 1 s floor, no lab sink).
  *
- * The host is fixed: `perfkit-cli` runs `adb reverse tcp:[LAB_DEVICE_PORT] tcp:<sink port>`, so the app always dials
+ * The host is fixed: `callstack regression` runs `adb reverse tcp:[LAB_DEVICE_PORT] tcp:<sink port>`, so the app always dials
  * `127.0.0.1:[LAB_DEVICE_PORT]` and no launch argument is needed (a deep-link launch carries none).
  */
 internal object LabMode {
-  const val FLAG_FIELD = "PERFKIT_LAB"
+  const val FLAG_FIELD = "CALLSTACK_REGRESSION_LAB"
 
-  /** Device-side port of `adb reverse`; must match `ANDROID_LAB_PORT` in perfkit-cli. */
+  /** Device-side port of `adb reverse`; must match `ANDROID_LAB_PORT` in callstack regression. */
   const val LAB_DEVICE_PORT = 38917
   const val DEFAULT_HOST = "http://127.0.0.1:$LAB_DEVICE_PORT"
 
@@ -38,7 +38,7 @@ internal object LabMode {
   const val MAX_HOLD_MS = 60_000L
 
   /**
-   * True when the host app's `BuildConfig` carries `PERFKIT_LAB = true`. Read reflectively: the SDK ships as a prebuilt
+   * True when the host app's `BuildConfig` carries `CALLSTACK_REGRESSION_LAB = true`. Read reflectively: the SDK ships as a prebuilt
    * AAR, so only the app's own BuildConfig can be switched per build. Absent class or field means off.
    */
   fun compiledIn(context: Context): Boolean = compiledIn(context.packageName, context.applicationInfo.className)

@@ -14,7 +14,7 @@ struct LabModeConfig: Equatable {
   var metrics: Set<LabMetric>
   /// Flush cadence when no measurement window API is in use.
   var flushIntervalMs: Double
-  /// Disable the idle timer for the lab session (`-PERFKIT_LAB_SCREEN_AWAKE 1`). Off unless asked: the app's own setting is left alone.
+  /// Disable the idle timer for the lab session (`-CALLSTACK_REGRESSION_LAB_SCREEN_AWAKE 1`). Off unless asked: the app's own setting is left alone.
   var screenAwake: Bool = false
 }
 
@@ -27,16 +27,16 @@ struct LabOverrides: Equatable {
 /// Local-only "lab mode" gate.
 ///
 /// Lab mode is enabled only if BOTH hold:
-///  1. the binary was built with the `PERFKIT_LAB` Swift compilation condition (`compiledIn`), and
-///  2. a lab host was supplied out-of-band: launch argument `-PERFKIT_LAB_HOST <url>`, env `PERFKIT_LAB_HOST`,
-///     or Info.plist key `PerfKitLabHost`.
+///  1. the binary was built with the `CALLSTACK_REGRESSION_LAB` Swift compilation condition (`compiledIn`), and
+///  2. a lab host was supplied out-of-band: launch argument `-CALLSTACK_REGRESSION_LAB_HOST <url>`, env `CALLSTACK_REGRESSION_LAB_HOST`,
+///     or Info.plist key `CallstackRegressionLabHost`.
 /// Anything else leaves the SDK exactly as in a normal build (10 s default, 1 s floor, no lab sink).
 enum LabMode {
-  static let hostKey = "PERFKIT_LAB_HOST"
-  static let plistHostKey = "PerfKitLabHost"
-  static let intervalKey = "PERFKIT_LAB_INTERVAL_MS"
-  static let metricsKey = "PERFKIT_LAB_METRICS"
-  static let screenAwakeKey = "PERFKIT_LAB_SCREEN_AWAKE"
+  static let hostKey = "CALLSTACK_REGRESSION_LAB_HOST"
+  static let plistHostKey = "CallstackRegressionLabHost"
+  static let intervalKey = "CALLSTACK_REGRESSION_LAB_INTERVAL_MS"
+  static let metricsKey = "CALLSTACK_REGRESSION_LAB_METRICS"
+  static let screenAwakeKey = "CALLSTACK_REGRESSION_LAB_SCREEN_AWAKE"
 
   static let defaultLabIntervalMs = 100.0
   static let labIntervalFloorMs = 100.0
@@ -44,9 +44,9 @@ enum LabMode {
   static let defaultFlushIntervalMs = 250.0
   static let maxHoldMs = 60_000.0
 
-  /// Compile-time switch. Set by the `PERFKIT_LAB` Swift active compilation condition.
+  /// Compile-time switch. Set by the `CALLSTACK_REGRESSION_LAB` Swift active compilation condition.
   static let compiledIn: Bool = {
-    #if PERFKIT_LAB
+    #if CALLSTACK_REGRESSION_LAB
     return true
     #else
     return false
@@ -65,18 +65,18 @@ enum LabMode {
   ) -> LabModeConfig? {
     guard compiledIn else {
       if overrides != nil || hostString(arguments: arguments, environment: environment, infoPlist: [:]) != nil {
-        warn("Lab mode requested but this build lacks the PERFKIT_LAB flag; ignoring.")
+        warn("Lab mode requested but this build lacks the CALLSTACK_REGRESSION_LAB flag; ignoring.")
       }
       return nil
     }
     guard let raw = hostString(arguments: arguments, environment: environment, infoPlist: infoPlist),
           let host = originOnly(raw)
     else {
-      warn("PERFKIT_LAB build but no valid lab host (-\(hostKey), env \(hostKey) or Info.plist \(plistHostKey)); lab mode off.")
+      warn("CALLSTACK_REGRESSION_LAB build but no valid lab host (-\(hostKey), env \(hostKey) or Info.plist \(plistHostKey)); lab mode off.")
       return nil
     }
 
-    // launch argument first (the only channel perfkit-cli has on a physical iPhone), then env
+    // launch argument first (the only channel callstack regression has on a physical iPhone), then env
     var interval = Double(argumentValue(intervalKey, in: arguments) ?? environment[intervalKey] ?? "") ?? defaultLabIntervalMs
     if let requested = overrides?.sampleIntervalMs { interval = requested }
     interval = clampLabInterval(interval)

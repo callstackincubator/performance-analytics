@@ -154,7 +154,7 @@ final class AnalyticsSDK: NSObject {
   }
 
   /// Lab-mode options from JS (`AnalyticsConfig.lab`). Must be called before `setup`. Ignored (with a warning)
-  /// unless the build has the PERFKIT_LAB flag and a lab host is supplied.
+  /// unless the build has the CALLSTACK_REGRESSION_LAB flag and a lab host is supplied.
   func configureLab(sampleIntervalMs: Double?, metrics: [String]?) {
     queue.async {
       self.labOverrides = LabOverrides(sampleIntervalMs: sampleIntervalMs, metrics: metrics)
