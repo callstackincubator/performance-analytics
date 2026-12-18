@@ -82,12 +82,13 @@ test('readPackInfo: a directory that is no package says so', () => {
 });
 
 test('pack and packed arguments', () => {
-  const defaults = { platform: 'android', filters: [], base: undefined, apps: undefined, rebuild: false, cleanup: false, smoke: false, out: undefined };
+  const defaults = { platform: 'android', filters: [], base: undefined, apps: undefined, rebuild: false, cleanup: false, cacheHead: false, smoke: false, out: undefined };
   assert.deepEqual(parsePackArgs([]), defaults);
   assert.deepEqual(parsePackArgs(['users', '--base', 'main', '--out=dist dir']), { ...defaults, filters: ['users'], base: 'main', out: 'dist dir' });
   assert.deepEqual(parsePackArgs(['--base-app', 'a.apk', '--head-app', 'b.apk', '--out', 'o']), { ...defaults, apps: { base: 'a.apk', head: 'b.apk' }, out: 'o' });
   assert.deepEqual(parsePackArgs(['--smoke']), { ...defaults, smoke: true });
-  for (const [argv, problem] of [[['--out'], /--out needs a value/], [['--out='], /--out needs a value/], [['ios'], /only Android/], [['--smoke', '--base', 'x'], /--smoke packs the last build alone/], [['--device', 'x'], /unknown option --device/], [['--base-app', 'a.apk'], /needs --head-app/]] as const) assert.match(String(parsePackArgs([...argv])), problem);
+  assert.deepEqual(parsePackArgs(['--cache-head']), { ...defaults, cacheHead: true });
+  for (const [argv, problem] of [[['--out'], /--out needs a value/], [['--out='], /--out needs a value/], [['ios'], /only Android/], [['--smoke', '--base', 'x'], /--smoke packs the last build alone/], [['--smoke', '--cache-head'], /--smoke packs the last build alone/], [['--device', 'x'], /unknown option --device/], [['--base-app', 'a.apk'], /needs --head-app/]] as const) assert.match(String(parsePackArgs([...argv])), problem);
 
   assert.deepEqual(parsePackedArgs(['--device', 'SERIAL', '--out', 'logs']), { device: 'SERIAL', out: 'logs' });
   for (const [argv, problem] of [[['--out', 'x'], /pass --device/], [['--device', 'x'], /pass --out/], [['--device', '--out', 'x'], /--device needs a value/], [['--device', 'x', '--out', 'y', 'z'], /unknown option z/]] as const) assert.match(String(parsePackedArgs([...argv])), problem);

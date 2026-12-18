@@ -321,9 +321,11 @@ export type CompareArgs = {
   json: boolean;
   rebuild: boolean;
   cleanup: boolean;
+  /** Also cache the head build as the base build of its commit, for later compares whose base that commit is. */
+  cacheHead: boolean;
 };
 
-export const COMPARE_USAGE = `usage: perfkit-cli compare [ios|android] [test filters...] [--base <ref>] [--alternations <n|auto>] [--threshold <pct>] [--device <device>] [--json] [--rebuild] [--cleanup]
+export const COMPARE_USAGE = `usage: perfkit-cli compare [ios|android] [test filters...] [--base <ref>] [--alternations <n|auto>] [--threshold <pct>] [--device <device>] [--json] [--rebuild] [--cleanup] [--cache-head]
        perfkit-cli compare --base-app <path> --head-app <path> [test filters...] [--alternations <n|auto>] [--threshold <pct>] [--device <device>] [--json]   # two finished builds: builds nothing, needs no git repository
   Builds the base commit (a git worktree) and the working tree (head) with the HEAD's contracts, installs them alternately on one device
   (base, head, base, head, ...) and prints one line per metric: REGRESSION / improved / same (proven) / unclear, with p50 and p95 deltas and a 95% interval; hitch is shown as info and never judged.
@@ -340,9 +342,11 @@ export const COMPARE_USAGE = `usage: perfkit-cli compare [ios|android] [test fil
   --device <device>     the simulator, emulator or phone (name, UDID, adb serial or AVD name; default: the e2e target's device)
   --json                print only the JSON summary on stdout (progress goes to stderr); the summary is also saved next to the reports
   --rebuild             rebuild the base even if a build of the same commit, contracts and perfkit-cli is cached
-  --cleanup             remove the base worktree and its cached build afterwards`;
+  --cleanup             remove the base worktree and its cached build afterwards
+  --cache-head          also cache the head build as the base build of its commit, so a later compare against that commit doesn't
+                        build it. Needs a clean working tree, which the head build then is: e.g. a CI run on the default branch`;
 
-export const PACK_USAGE = `usage: perfkit-cli pack [test filters...] [--base <ref>] [--out <dir>] [--rebuild] [--cleanup]
+export const PACK_USAGE = `usage: perfkit-cli pack [test filters...] [--base <ref>] [--out <dir>] [--rebuild] [--cleanup] [--cache-head]
        perfkit-cli pack --base-app <path.apk> --head-app <path.apk> [test filters...] [--out <dir>]
        perfkit-cli pack --smoke [test filters...] [--out <dir>]
   Writes what another machine needs to run this project's perf tests on an Android phone, e.g. a device farm: app.apk, tests.zip and pack.json.
@@ -356,9 +360,10 @@ export const PACK_USAGE = `usage: perfkit-cli pack [test filters...] [--base <re
   --smoke               pack the last Android perf build alone: no verdict, it only checks that every metric comes back
   --out <dir>           where to write (default .perf/pack; its contents are replaced)
   --rebuild             rebuild the base even if a build of the same commit, contracts and perfkit-cli is cached
-  --cleanup             remove the base worktree and its cached build afterwards`;
+  --cleanup             remove the base worktree and its cached build afterwards
+  --cache-head          also cache the head build as the base build of its commit, as perfkit-cli compare --cache-head`;
 
-export type PackArgs = Pick<CompareArgs, 'platform' | 'filters' | 'base' | 'apps' | 'rebuild' | 'cleanup'> & { smoke: boolean; out?: string };
+export type PackArgs = Pick<CompareArgs, 'platform' | 'filters' | 'base' | 'apps' | 'rebuild' | 'cleanup' | 'cacheHead'> & { smoke: boolean; out?: string };
 
 /** Takes `flag` and its value out of `argv`; an error message when the value is missing. */
 function takeFlag(argv: string[], flag: string): { value?: string; rest: string[] } | string {
@@ -379,10 +384,10 @@ export function parsePackArgs(argv: string[]): PackArgs | string {
   const smoke = out.rest.includes('--smoke');
   const compare = parseCompareArgs(out.rest.filter((a) => a !== '--smoke'));
   if (typeof compare === 'string') return compare;
-  const { platform, filters, base, apps, rebuild, cleanup } = compare;
+  const { platform, filters, base, apps, rebuild, cleanup, cacheHead } = compare;
   if (platform === 'ios') return 'only Android tests can be packed for now';
-  if (smoke && (base !== undefined || apps || rebuild || cleanup)) return '--smoke packs the last build alone, it does not go with --base, --base-app, --head-app, --rebuild or --cleanup';
-  return { platform: 'android', filters, base, apps, rebuild, cleanup, smoke, out: out.value };
+  if (smoke && (base !== undefined || apps || rebuild || cleanup || cacheHead)) return '--smoke packs the last build alone, it does not go with --base, --base-app, --head-app, --rebuild, --cleanup or --cache-head';
+  return { platform: 'android', filters, base, apps, rebuild, cleanup, cacheHead, smoke, out: out.value };
 }
 
 export const PACKED_USAGE = `usage: perfkit-cli packed --device <serial> --out <dir>   # in an unpacked test package (perfkit-cli pack): run it on that phone
@@ -404,7 +409,7 @@ export function parsePackedArgs(argv: string[]): PackedArgs | string {
 
 /** Parses `perfkit-cli compare` arguments; returns an error message string on bad input. */
 export function parseCompareArgs(argv: string[]): CompareArgs | string {
-  const out: CompareArgs = { filters: [], json: false, rebuild: false, cleanup: false };
+  const out: CompareArgs = { filters: [], json: false, rebuild: false, cleanup: false, cacheHead: false };
   let baseApp: string | undefined;
   let headApp: string | undefined;
   const value = (flag: string, i: number): { v: string; next: number } | string => {
@@ -419,6 +424,7 @@ export function parseCompareArgs(argv: string[]): CompareArgs | string {
     if (a === '--json') out.json = true;
     else if (a === '--rebuild') out.rebuild = true;
     else if (a === '--cleanup') out.cleanup = true;
+    else if (a === '--cache-head') out.cacheHead = true;
     else if (flag === '--base' || flag === '--base-app' || flag === '--head-app' || flag === '--device' || flag === '--alternations' || flag === '--threshold') {
       const r = value(flag, i);
       if (typeof r === 'string') return r;
@@ -440,11 +446,13 @@ export function parseCompareArgs(argv: string[]): CompareArgs | string {
     else if ((a === 'ios' || a === 'android') && !out.platform && !out.filters.length) out.platform = a;
     else out.filters.push(a);
   }
+  // --cleanup removes the base cache that --cache-head would add to
+  if (out.cacheHead && out.cleanup) return '--cache-head keeps the head build for later compares, and --cleanup removes the cache afterwards: pass one of them';
   if (baseApp === undefined && headApp === undefined) return out;
   if (baseApp === undefined || headApp === undefined) return `${headApp === undefined ? '--base-app needs --head-app' : '--head-app needs --base-app'} too: compare takes both builds or makes both`;
   // an unset variable in a script must not turn into a compare of something else
   if (!baseApp || !headApp) return `${baseApp ? '--head-app' : '--base-app'} needs the path of a build, got an empty value`;
-  const gitOnly = out.base !== undefined ? '--base' : out.rebuild ? '--rebuild' : out.cleanup ? '--cleanup' : undefined;
+  const gitOnly = out.base !== undefined ? '--base' : out.rebuild ? '--rebuild' : out.cleanup ? '--cleanup' : out.cacheHead ? '--cache-head' : undefined;
   if (gitOnly) return `${gitOnly} is for builds made from git, it does not go with --base-app and --head-app`;
   out.apps = { base: baseApp, head: headApp };
   return out;
