@@ -14,14 +14,14 @@ import { join } from 'node:path';
 import type { CompareArgs } from './args.ts';
 import { loadPerfConfig } from './build.ts';
 import {
-  addLaunch, attachLaunches, CompareError, compareSides, conditionWarnings, CONFIDENCE, DEFAULT_THRESHOLD_PCT, failedLaunchWarnings, MIN_ABS_DELTA, missingMetricWarnings, runsNotes, summarize,
+  addLaunch, attachLaunches, CompareError, compareSides, conditionWarnings, CONFIDENCE, DEFAULT_THRESHOLD_PCT, failedLaunchWarnings, measuredIterations, MIN_ABS_DELTA, missingMetricWarnings, runsNotes, summarize,
   type CompareSummary, type LaunchSamples, type MeasureVerdict, type SideSamples,
 } from './compare.ts';
 import { autoStep, INTERIM_CONFIDENCE, newAutoState, type AutoStep } from './compare-auto.ts';
 import { installArtifact, verifyInstalled } from './compare-device.ts';
 import { renderCompareHtml } from './compare-html.ts';
 import { launchWithRetry } from './compare-launch.ts';
-import { maxLaunches, resolveAlternations } from './compare-settings.ts';
+import { maxLaunches, resolveAlternations, resolveSameMargins } from './compare-settings.ts';
 import { appSource, gitSource, type CompareSource, type Side } from './compare-source.ts';
 import { colorFor, launchLine, painter, progress, renderHeader, renderResult, stepLine } from './compare-ui.ts';
 import { targetsOf } from './device-switch.ts';
@@ -38,7 +38,6 @@ let ui = progress(process.stderr, painter(false), false);
 const say = (m: string) => ui.line(m);
 
 /** Measured iterations of a side, all launches pooled. */
-const iterationsOf = (side: SideSamples): number => side.reduce((t, e) => t + (Object.values(e.metrics)[0]?.flat().length ?? 0), 0);
 
 /** The launch order: base, head, base, head, ... (ABAB). */
 export const schedule = (alternations: number): Side[] => Array.from({ length: alternations * 2 }, (_, i) => (i % 2 === 0 ? 'base' : 'head'));
@@ -67,6 +66,7 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
   const plan = resolveAlternations(args.alternations, config?.compare?.alternations);
   const waitFor = config?.compare?.waitFor;
   const threshold = args.threshold ?? config?.compare?.threshold ?? DEFAULT_THRESHOLD_PCT;
+  const sameMargins = resolveSameMargins(threshold, config?.compare?.sameMargin);
   const source = args.apps ? appSource(root, args.apps) : gitSource(root, args, config?.compare?.base);
   const { base, head } = source;
   const { platform, appId, target, configText } = compareTarget(root, args.platform, source);
@@ -139,10 +139,10 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
         perLaunch.push({ side, n, samples: measured });
         launchReports.push({ side, n, report: `${name}/index.html` });
         addLaunch(samples[side], reports);
-        const iterations = `${measured.reduce((t, e) => t + (Object.values(e.metrics)[0]?.flat().length ?? 0), 0)} iterations measured`;
+        const iterations = `${measuredIterations(measured)} iterations measured`;
         // auto mode: after each pair from `min` on, look at which metrics are decided (and stop when the awaited ones all are)
         if (plan.mode === 'auto' && side === 'head' && pair >= plan.min) {
-          auto = autoStep(samples.base, samples.head, pair, { min: plan.min, max: plan.max, threshold, waitFor }, autoState);
+          auto = autoStep(samples.base, samples.head, pair, { min: plan.min, max: plan.max, threshold, sameMargins, waitFor }, autoState);
           finish(true, `${iterations} · decided ${auto.decided}/${auto.total}`);
           if (auto.stop) break;
         } else finish(true, iterations);
@@ -161,7 +161,7 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
   let measures: MeasureVerdict[];
   let notes: string[];
   if (auto?.measures) ({ measures, notes } = { measures: auto.measures, notes: auto.notes ?? [] });
-  else ({ measures, notes } = compareSides(samples.base, samples.head, { threshold }));
+  else ({ measures, notes } = compareSides(samples.base, samples.head, { threshold, sameMargins }));
   attachLaunches(measures, perLaunch);
   const { verdict, counts } = summarize(measures);
   const warnings = [
@@ -176,14 +176,14 @@ export async function runCompare(args: CompareArgs, root: string): Promise<{ sum
     schema: 1,
     verdict,
     counts,
-    threshold: { pct: threshold, stat: 'p50', confidence: CONFIDENCE, minAbsDelta: MIN_ABS_DELTA },
+    threshold: { pct: threshold, stat: 'p50', confidence: CONFIDENCE, minAbsDelta: MIN_ABS_DELTA, sameMargin: sameMargins },
     base,
     head,
     platform,
     device: device.name,
     alternations: sides.head.length,
     ...(plan.mode === 'auto' && auto?.stop ? { adaptive: { min: plan.min, max: plan.max, waitFor: waitFor ? [...waitFor] : ('all' as const), stop: auto.stop, interimConfidence: INTERIM_CONFIDENCE } } : {}),
-    iterations: { base: iterationsOf(samples.base), head: iterationsOf(samples.head) },
+    iterations: { base: measuredIterations(samples.base), head: measuredIterations(samples.head) },
     launches: launchReports,
     ...(failedLaunches.length ? { failedLaunches } : {}),
     warnings,

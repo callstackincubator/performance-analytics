@@ -2,7 +2,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { alternationsError, waitForError } from './compare-settings.ts';
+import { alternationsError, sameMarginError, waitForError } from './compare-settings.ts';
 import type { MetricKey } from './metrics.ts';
 
 /**
@@ -55,6 +55,11 @@ export type PerfConfig = {
     waitFor?: MetricKey[];
     /** A metric regresses when its p50 is more than this percent worse and the change is significant (default 5). */
     threshold?: number;
+    /**
+     * Per metric, the percent its whole interval must stay inside to be proven `same` (default: the threshold; cpu 12.5 and jank 10, or the
+     * threshold when that is higher). Never changes what counts as a regression.
+     */
+    sameMargin?: Partial<Record<MetricKey, number>>;
   };
   /** The app start test perfkit-cli runs for a project that has no `performance/*.perf.ts`. */
   startup?: {
@@ -107,14 +112,16 @@ export function validatePerfConfig(value: unknown, file = 'perf.config.ts'): Per
   if (config.workers !== undefined && !(Number.isInteger(config.workers) && (config.workers as number) >= 1)) bad('workers must be an integer >= 1');
   if (config.compare !== undefined) {
     const c = config.compare as Record<string, unknown>;
-    if (typeof c !== 'object' || c === null || Array.isArray(c)) bad('compare must be an object { base?, alternations?, threshold?, waitFor? }');
-    for (const k of Object.keys(c)) if (!['base', 'alternations', 'threshold', 'waitFor'].includes(k)) bad(`unknown key "compare.${k}" (known: base, alternations, threshold, waitFor)`);
+    if (typeof c !== 'object' || c === null || Array.isArray(c)) bad('compare must be an object { base?, alternations?, threshold?, sameMargin?, waitFor? }');
+    for (const k of Object.keys(c)) if (!['base', 'alternations', 'threshold', 'sameMargin', 'waitFor'].includes(k)) bad(`unknown key "compare.${k}" (known: base, alternations, threshold, sameMargin, waitFor)`);
     if (c.base !== undefined && (typeof c.base !== 'string' || !c.base.trim())) bad('compare.base must be a branch, tag or commit');
     const altError = c.alternations === undefined ? undefined : alternationsError(c.alternations);
     if (altError) bad(altError);
     const waitError = c.waitFor === undefined ? undefined : waitForError(c.waitFor);
     if (waitError) bad(waitError);
     if (c.threshold !== undefined && !(typeof c.threshold === 'number' && c.threshold > 0)) bad('compare.threshold must be a positive number (percent)');
+    const marginError = c.sameMargin === undefined ? undefined : sameMarginError(c.sameMargin);
+    if (marginError) bad(marginError);
   }
   if (config.startup !== undefined) {
     const s = config.startup as Record<string, unknown>;

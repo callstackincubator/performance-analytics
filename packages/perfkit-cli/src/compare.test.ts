@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addLaunch, classify, compareSides, conditionWarnings, describeSide, failedLaunchWarnings, MIN_ABS_DELTA, missingMetricWarnings, runsNotes, summarize, type SideSamples, type StatRow } from './compare.ts';
+import { addLaunch, classify, compareSides, conditionWarnings, describeSide, failedLaunchWarnings, measuredIterations, MIN_ABS_DELTA, missingMetricWarnings, runsNotes, summarize, type SideSamples, type StatRow } from './compare.ts';
 import { schedule } from './compare-run.ts';
+import { DEFAULT_SAME_MARGIN_PCT, resolveSameMargins, sameMarginError } from './compare-settings.ts';
 import { parseCompareArgs } from './args.ts';
 import { validatePerfConfig } from './build.ts';
 import { aggregate } from './metrics.ts';
@@ -43,6 +44,36 @@ test('classify: the threshold is configurable', () => {
   assert.equal(classify('fullDisplay', row({ pct: 10, delta: 10 }), 2), 'regression');
 });
 
+test('classify: a same margin wider than the threshold proves same, and never hides a regression', () => {
+  // an Android emulator run with the same app on both sides: jank p50 -4.1%, 95% interval -8.2…+1.7% after 10 pairs
+  const jank = row({ base: 88.4, head: 84.8, delta: -3.6, pct: -4.1, change: 'better', ci: { lo: -8.2, hi: 1.7 }, significant: false });
+  assert.equal(classify('jank', jank, 5), 'inconclusive', 'the margin defaults to the threshold');
+  assert.equal(classify('jank', jank, 5, 10), 'same');
+  assert.equal(classify('jank', row({ ci: { lo: 1, hi: 9 } }), 5, 10), 'regression', '+10% with an interval above zero is past the threshold');
+  assert.equal(classify('jank', row({ pct: 3, delta: 3, ci: { lo: -2, hi: 4 } }), 5, 3), 'inconclusive', 'a margin may also be tighter');
+});
+
+test('resolveSameMargins: cpu and jank default wider, the rest use the threshold, the config wins', () => {
+  const d = resolveSameMargins(5);
+  assert.equal(d.cpu, DEFAULT_SAME_MARGIN_PCT.cpu);
+  assert.equal(d.jank, DEFAULT_SAME_MARGIN_PCT.jank);
+  assert.equal(d.memory, 5);
+  assert.equal(d.fullDisplay, 5);
+  assert.equal(resolveSameMargins(15).cpu, 15, 'never tighter than the threshold by default');
+  assert.equal(resolveSameMargins(15).jank, 15);
+  assert.deepEqual([resolveSameMargins(5, { memory: 8, cpu: 3 }).memory, resolveSameMargins(5, { memory: 8, cpu: 3 }).cpu], [8, 3]);
+});
+
+test('compare.sameMargin is validated', () => {
+  assert.equal(sameMarginError({ cpu: 12.5, memory: 7 }), undefined);
+  assert.match(sameMarginError({ fps: 5 })!, /unknown key "compare.sameMargin.fps"/);
+  assert.match(sameMarginError({ hitch: 5 })!, /cannot set hitch: it is informational/);
+  for (const bad of [0, -1, Number.NaN, '5']) assert.match(sameMarginError({ cpu: bad })!, /compare.sameMargin.cpu must be a positive number/);
+  for (const bad of [5, [], null]) assert.match(sameMarginError(bad)!, /must be an object/);
+  assert.deepEqual(validatePerfConfig({ compare: { sameMargin: { jank: 8 } } }).compare, { sameMargin: { jank: 8 } });
+  assert.throws(() => validatePerfConfig({ compare: { sameMargin: { jank: 0 } } }), /compare.sameMargin.jank/);
+});
+
 test('classify: missing numbers are n/a', () => {
   assert.equal(classify('fullDisplay', row({ delta: null, change: null, head: null }), 5), 'n/a');
 });
@@ -64,6 +95,29 @@ test('addLaunch keeps measured, passed iterations per metric as one cluster per 
   assert.deepEqual(side[0].metrics.fullDisplay, [[100, 200], [110]]);
   assert.deepEqual(side[0].metrics.cpu, [[10], [12]]);
   assert.equal(side[0].metrics.memory, undefined);
+});
+
+test('addLaunch keeps one memory value per launch: its highest measured, passed iteration', () => {
+  const side: SideSamples = [];
+  addLaunch(side, [report('t', [iteration(0, { memory: 500 }, true, 'warmup'), iteration(1, { memory: 110 }), iteration(2, { memory: 225 }), iteration(3, { memory: 212 }), iteration(4, { memory: 900 }, false)])]);
+  addLaunch(side, [report('t', [iteration(1, { memory: 120, cpu: 10 }), iteration(2, { cpu: 12 })])]);
+  assert.deepEqual(side[0].metrics.memory, [[225], [120]]);
+  assert.deepEqual(side[0].metrics.cpu, [[10, 12]], 'other metrics keep every iteration');
+});
+
+test('measuredIterations counts iterations, never the one memory value per launch', () => {
+  const s: SideSamples = [];
+  addLaunch(s, [report('t', [iteration(1, { memory: 110, jank: 2 }), iteration(2, { memory: 225, jank: 3 }), iteration(3, { memory: 212, jank: 1 })])]);
+  addLaunch(s, [report('u', [iteration(1, { memory: 120 })])]);
+  assert.equal(measuredIterations(s), 3, 'memory comes first here, and a memory-only measure has no iteration count');
+});
+
+test('compareSides records the same margin each judged metric was held to', () => {
+  const r = compareSides(side(3, 4, 600), side(4, 4, 600), { sameMargins: { ...resolveSameMargins(5), fullDisplay: 9 } });
+  const by = (k: string) => r.measures[0].metrics.find((m) => m.metric === k)!;
+  assert.equal(by('fullDisplay').sameMargin, 9);
+  assert.equal(by('cpu').sameMargin, DEFAULT_SAME_MARGIN_PCT.cpu);
+  assert.equal(compareSides(side(3, 4, 600), side(4, 4, 600)).measures[0].metrics.find((m) => m.metric === 'cpu')!.sameMargin, DEFAULT_SAME_MARGIN_PCT.cpu, 'defaults from the threshold');
 });
 
 /** A side of `n` launches of 10 iterations of fullDisplay around `center` and cpu around 20. */

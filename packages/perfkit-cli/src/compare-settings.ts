@@ -43,6 +43,32 @@ export function waitForError(v: unknown): string | undefined {
   return undefined;
 }
 
+/** Percent a metric's whole interval must stay inside to be proven `same`, per metric. */
+export type SameMargins = Record<MetricKey, number>;
+
+/**
+ * Default `same` margins wider than the regression threshold, for metrics whose app launches vary more than it on a device: with the same
+ * app on both sides, 10 pairs on an Android emulator gave intervals of about ±8% for jank and ±11% for cpu, so ±5% could never be proven.
+ * Other metrics use the threshold. A margin only decides `same`; a regression is still anything past the threshold.
+ */
+export const DEFAULT_SAME_MARGIN_PCT: Partial<Record<MetricKey, number>> = { cpu: 12.5, jank: 10 };
+
+/** Each metric's `same` margin: `compare.sameMargin` when set, else the default, never tighter than the regression threshold. */
+export function resolveSameMargins(threshold: number, config?: Partial<Record<MetricKey, number>>): SameMargins {
+  return Object.fromEntries(METRIC_KEYS.map((k) => [k, config?.[k] ?? Math.max(threshold, DEFAULT_SAME_MARGIN_PCT[k] ?? threshold)])) as SameMargins;
+}
+
+/** An error message when `v` is not a valid `compare.sameMargin` (judged metric keys to positive percents), else undefined. */
+export function sameMarginError(v: unknown): string | undefined {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return 'compare.sameMargin must be an object of metric keys to percents, e.g. { cpu: 12.5 }';
+  for (const [k, pct] of Object.entries(v)) {
+    if (!(METRIC_KEYS as readonly string[]).includes(k)) return `unknown key "compare.sameMargin.${k}" (known: ${METRIC_KEYS.filter((m) => !isInformational(m)).join(', ')})`;
+    if (isInformational(k as MetricKey)) return `compare.sameMargin cannot set ${k}: it is informational (unstable) and never judged`;
+    if (!(typeof pct === 'number' && Number.isFinite(pct) && pct > 0)) return `compare.sameMargin.${k} must be a positive number (percent)`;
+  }
+  return undefined;
+}
+
 /** The flag wins over the config. `auto` on the command line uses the config's `{ min, max }` when it has them. */
 export function resolveAlternations(flag: number | 'auto' | undefined, config: AlternationsInput | undefined): Alternations {
   const pick: AlternationsInput = flag ?? config ?? DEFAULT_ALTERNATIONS;
