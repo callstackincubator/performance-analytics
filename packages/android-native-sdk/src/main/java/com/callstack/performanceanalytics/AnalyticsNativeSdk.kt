@@ -28,7 +28,6 @@ data class AppStartInfo(
 
 object AnalyticsNativeSdk {
   private const val DEFAULT_SAMPLE_INTERVAL_MS = 10_000L
-  private const val MIN_SAMPLE_INTERVAL_MS = 1_000L
   private const val BATTERY_SAMPLE_INTERVAL_MS = 60_000L
   private const val STARTUP_TIMING_START_KEY = "reactNativeStartupStartTimeMs"
   private const val STARTUP_TIMING_END_KEY = "reactNativeStartupEndTimeMs"
@@ -76,6 +75,37 @@ object AnalyticsNativeSdk {
   private var lastThermalMetricsSignature: String? = null
   private var lastBatteryMetricsSignature: String? = null
   private var lastBatterySampleTimestampMs: Long = 0L
+
+  private var labOverrides: LabOverrides? = null
+
+  /** Written in [setup] under [lock]; read without it from the JS thread (`labEvent`, `labHoldFlush`). */
+  @Volatile
+  private var labSink: LabSink? = null
+
+  /** The app's BuildConfig flag, looked up once: it cannot change while the process runs. */
+  @Volatile
+  private var labCompiledIn: Boolean? = null
+
+  /**
+   * True when this is a lab build (flag in the app's BuildConfig). Safe to ask before [setup] has run: JS asks right after
+   * calling `setup`, which React Native runs on another thread.
+   */
+  fun labEnabled(context: Context): Boolean =
+    labCompiledIn ?: LabMode.compiledIn(context).also { labCompiledIn = it }
+
+  /** Lab-mode options from JS (`AnalyticsConfig.lab`). Must be called before `setup`; ignored unless the build has the lab flag. */
+  fun configureLab(sampleIntervalMs: Double?) {
+    synchronized(lock) { labOverrides = LabOverrides(sampleIntervalMs) }
+  }
+
+  fun labHoldFlush(maxMs: Double) { labSink?.holdFlush(maxMs) }
+
+  fun labReleaseFlush() { labSink?.release() }
+
+  /** Lab mode only: the app's `performance.mark` / `performance.measure`, forwarded by the JS layer. `startMs` is on the `System.nanoTime()` clock. */
+  fun labEvent(name: String, kind: String, startMs: Double, durationMs: Double) {
+    labSink?.recordEvent(name, kind, tm = startMs + durationMs, startMs = startMs, durationMs = durationMs)
+  }
 
   /**
    * Returns the effective app start info, accounting for cold vs warm start.
@@ -126,7 +156,12 @@ object AnalyticsNativeSdk {
       appContextRef = WeakReference(appContext)
       this.host = host
       this.apiKey = apiKey
-      this.sampleIntervalMs = sampleIntervalMs.coerceAtLeast(MIN_SAMPLE_INTERVAL_MS)
+      val lab = LabMode.resolve(labEnabled(appContext), labOverrides)
+      // 1 s floor normally; 100 ms floor only in lab mode (the lab sampler has its own interval).
+      this.sampleIntervalMs = LabMode.clampSampleInterval(sampleIntervalMs, lab)
+      if (lab != null && labSink == null) {
+        labSink = LabSink(lab, appContext).also { it.start() }
+      }
       this.enableBackgroundSampling = enableBackgroundSampling
       autoInjectNativeFCP = autoInjectFCP
       if (dataStore == null) {
@@ -162,7 +197,8 @@ object AnalyticsNativeSdk {
       observeNativeFCPIfNeeded()
     }
 
-    if (enableTouchTracking) {
+    // Lab mode keeps observer cost low: no touch tracking.
+    if (enableTouchTracking && !labEnabled(context.applicationContext)) {
       TouchTracker.enable()
       AutoLifecycleCallbacks.currentActivity?.get()?.let {
         TouchTracker.installOnActivity(it)
@@ -575,7 +611,7 @@ object AnalyticsNativeSdk {
     timestamp: Long,
     context: Context
   ) {
-    if (!shouldSampleBatteryLocked(timestamp)) {
+    if (labSink != null || !shouldSampleBatteryLocked(timestamp)) {
       return
     }
 
@@ -641,6 +677,10 @@ object AnalyticsNativeSdk {
         dimensions = dimensions
       )
       fcpCaptured = true
+      // lab mode: the same two points as events on the device clock (no-ops otherwise)
+      val startMs = start.startNanos / 1_000_000.0
+      labSink?.recordEvent("app.launchStart", "native", tm = startMs, detail = mapOf("startType" to startType))
+      labSink?.recordEvent("app.fcp", "native", tm = endNanos / 1_000_000.0, startMs = startMs, durationMs = durationMs, detail = mapOf("startType" to startType, "source" to source))
       ManualPerformanceEntries.record(entry)
     }
   }

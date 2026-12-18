@@ -22,6 +22,13 @@ internal object FrameCollector {
   private var handler: Handler? = null
   private var enabled = false
 
+  /** Frames since the last lab tick; drained by `LabSink` into an `app.frames` event. */
+  internal val labStats = LabFrameStats()
+
+  /** Set by `LabSink.start`; until then frames are not summed into [labStats], so a normal build does no lab work per frame. */
+  @Volatile
+  internal var labEnabled = false
+
   private class Scope(
     val since: Long,
     val screen: String,
@@ -113,6 +120,7 @@ internal object FrameCollector {
     val scope = scopes[index]
     scope.lostReports += dropped
     if (firstDraw || duration < 0 || deadline <= 0) return
+    if (labEnabled) labStats.record(duration, deadline)
     scope.total++
     scope.duration += duration
     if (duration > deadline) {

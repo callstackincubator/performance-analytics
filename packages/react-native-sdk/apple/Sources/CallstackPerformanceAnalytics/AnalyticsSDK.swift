@@ -40,6 +40,8 @@ final class AnalyticsSDK: NSObject {
   private var enableBackgroundSampling: Bool = false
   private var autoInjectFCP: Bool = false
   private var enableTouchTracking: Bool = true
+  private var labOverrides: LabOverrides?
+  private(set) var labConfig: LabModeConfig?
   private var isForeground: Bool = false
   private var appStartEpochMs: Int64 = 0
   private var sessionId: String?
@@ -151,22 +153,52 @@ final class AnalyticsSDK: NSObject {
     }
   }
 
+  /// Lab-mode options from JS (`AnalyticsConfig.lab`). Must be called before `setup`. Ignored (with a warning)
+  /// unless the build has the CALLSTACK_REGRESSION_LAB flag and a lab host is supplied.
+  func configureLab(sampleIntervalMs: Double?, metrics: [String]?) {
+    queue.async {
+      self.labOverrides = LabOverrides(sampleIntervalMs: sampleIntervalMs, metrics: metrics)
+    }
+  }
+
+  func labHoldFlush(maxMs: Double) { LabSink.shared.holdFlush(maxMs: maxMs) }
+  func labReleaseFlush() { LabSink.shared.releaseFlush() }
+
+  /// Lab mode only: the app's `performance.mark` / `performance.measure`, forwarded by the JS layer (see `labEvent` in the RN module).
+  func labEvent(name: String, kind: String, startMs: Double, durationMs: Double) {
+    LabSink.shared.recordEvent(name: name, kind: kind, tm: startMs + durationMs, startMs: startMs, durationMs: durationMs)
+  }
+
+  /// True when this is a lab build that was given a lab host (the JS layer forwards marks and measures only then).
+  var labEnabled: Bool { labOverheadReductionActive }
+
+  /// True when a lab build was given a lab host. Needs no JS overrides, so it is safe to ask before `setup`.
+  private var labOverheadReductionActive: Bool {
+    LabMode.compiledIn && LabMode.resolve(warn: { _ in }) != nil
+  }
+
   func setup(host: URL, apiKey: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool, autoInjectFCP: Bool = true, enableTouchTracking: Bool = true) {
     queue.async {
       self.handleEarlyInitializationLocked()
       self.host = host
       self.apiKey = apiKey
       BackgroundTransport.shared.registerTaskIfNeeded(dataStore: self.dataStore, host: host, apiKey: apiKey)
-      self.sampleIntervalMs = max(1_000, sampleIntervalMs)
+      let lab = LabMode.resolve(overrides: self.labOverrides)
+      self.labConfig = lab
+      // 1 s floor normally; 100 ms floor only in lab mode.
+      self.sampleIntervalMs = LabMode.clampSampleInterval(sampleIntervalMs, lab: lab)
       self.enableBackgroundSampling = enableBackgroundSampling
       self.autoInjectFCP = autoInjectFCP
+      // Lab mode keeps observer cost low: no touch tracking, battery or MetricKit.
+      let enableTouchTracking = lab == nil ? enableTouchTracking : false
       self.enableTouchTracking = enableTouchTracking
+      if let lab { LabSink.shared.start(config: lab) }
       self.ensureSession()
       let movedSessions = self.dataStore.promoteStaleCurrentSessions(activeSessionId: self.sessionId)
       AnalyticsLogger.i(
         "Setup received. sampleIntervalMs=\(Int(self.sampleIntervalMs)) backgroundSampling=\(enableBackgroundSampling) tokenPresent=\(!apiKey.isEmpty) promoted=\(movedSessions)"
       )
-      if self.metricKitHitches == nil {
+      if self.metricKitHitches == nil && lab == nil {
         self.metricKitHitches = MetricKitHitchCollector { [weak self] timestamp, metrics, dimensions in
           guard let self else { return }
           self.queue.async {
@@ -238,7 +270,7 @@ final class AnalyticsSDK: NSObject {
 
   private func enableBatteryMonitoringIfNeeded() {
     #if os(iOS)
-    guard !didRequestBatteryMonitoring else {
+    guard !didRequestBatteryMonitoring, !labOverheadReductionActive else {
       return
     }
     didRequestBatteryMonitoring = true
@@ -281,6 +313,11 @@ final class AnalyticsSDK: NSObject {
       self.queue.async {
         guard let start = StartupTiming.launch else { return }
         let durationMs = endUptimeMs - start.startUptimeMs
+        // lab mode: the same two points as events on the device clock (skipped entirely in a normal build)
+        if self.labConfig != nil {
+          LabSink.shared.recordEvent(name: "app.launchStart", kind: "native", tm: start.startUptimeMs, detail: ["startType": start.startType.rawValue])
+          LabSink.shared.recordEvent(name: "app.fcp", kind: "native", tm: endUptimeMs, startMs: start.startUptimeMs, durationMs: durationMs, detail: ["startType": start.startType.rawValue, "source": source])
+        }
         let entry = MargeloAnalyticsPerformanceEntry(
           name: "app.fcp",
           entryType: "measure",
@@ -387,7 +424,7 @@ final class AnalyticsSDK: NSObject {
       dataStore.addSample(type: "thermal", timestamp: timestamp, metrics: thermalMetrics)
     }
 
-    if shouldSampleBattery(timestamp: timestamp) {
+    if labConfig == nil && shouldSampleBattery(timestamp: timestamp) {
       let batteryMetrics = MetricsCollector.collectBattery()
       let batterySignature = metricsSignature(batteryMetrics)
       lastBatterySampleEpochMs = timestamp

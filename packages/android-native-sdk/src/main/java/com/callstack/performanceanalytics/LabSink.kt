@@ -1,0 +1,348 @@
+package com.callstack.performanceanalytics
+
+import android.content.Context
+import android.os.Build
+import android.os.PowerManager
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
+
+/**
+ * Lab-mode streamer (mirrors the iOS `LabSink`). Only started by `AnalyticsNativeSdk.setup` when `LabMode.resolve` returned a
+ * config. Samples on its own timer, buffers in memory, and speaks the shared `/lab` protocol to the host:
+ *
+ *   POST <host>/lab/samples  {"v":2,"samples":[{"seq","tm","cpuMs","memBytes"}],"pings":[{"t0","t1","th"}],
+ *                             "events":[{"name","kind","tm","start"?,"dur"?,"detail"?}]?,
+ *                             "states":[{"id","tag","tm","thermal",...}]?, "thermal": <0-6, now>?,
+ *                             "readUs", "clock":{...}?, "sendTm", "held", "drain"?}
+ *   POST <host>/lab/ping     {} -> {"th": <host epoch ms>, "hold"?: <ms>}
+ *   GET  <host>/lab/control[?ack=<id>]  long poll, re-armed after every reply ->
+ *        {"id","cmd":"open","maxMs"} | {"id","cmd":"close"} | {"id","cmd":"snapshot","tag"} | {"id":0,"cmd":"noop"}
+ *
+ * `tm`/`t0`/`t1`/`sendTm` are monotonic ms (`System.nanoTime`, CLOCK_MONOTONIC), the clock `appStartNanos` uses. The wall clock is
+ * never used. Network I/O happens only while no measurement window is open: `open` buffers for at most `maxMs`, `close`
+ * flushes, runs a ping burst and posts a batch tagged `drain`.
+ *
+ * Per sample: `cpuMs` is the cumulative process CPU time (`Process.getElapsedCpuTime`, ms, no file read), `memBytes` is
+ * RssAnon + VmSwap from `/proc/self/status` (a kept-open descriptor, not PSS). `readUs` is the mean cost of one sample's two reads
+ * in the batch (the observer cost). Frames ride as one `app.frames` event per tick (see [LabFrameStats]); FCP and the app's marks/measures
+ * as events too. Device state: a `snapshot` command collects `LabDeviceState` (between windows only) into a `states` entry; `thermal` (raw
+ * `PowerManager` status) rides every batch and a change is an `app.thermal` event (`detail`: from, to).
+ *
+ * Threads: `q` owns all state and sampling; `net` does blocking POSTs (so a slow host never delays a sample); `control` holds the
+ * long poll. Replies are marshalled back onto `q`.
+ */
+internal class LabSink(private val config: LabModeConfig, context: Context) {
+  private val appContext: Context = context.applicationContext ?: context
+  private val q: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { Thread(it, "MargeloAnalyticsLab") }
+  private val net = Executors.newSingleThreadExecutor { Thread(it, "MargeloAnalyticsLabNet") }
+  private val control = Executors.newSingleThreadExecutor { Thread(it, "MargeloAnalyticsLabControl").apply { isDaemon = true } }
+
+  private val samples = ArrayList<JSONObject>()
+  private val events = ArrayList<JSONObject>()
+  private val states = ArrayList<JSONObject>()
+  private val pings = ArrayList<JSONObject>()
+  private val group = ArrayList<DoubleArray>() // t0, t1, th
+  private var bestClock: JSONObject? = null
+  private var seq = 0
+  private var lastFlushMs = 0.0
+  private var lastFramesMs = 0.0
+  private var holdDeadlineMs: Double? = null
+  private var burstRemaining = 0
+  private var drainId: Int? = null
+  private var controlDisabled = false
+  private var controlBackoffMs = 500L
+  private var controlNeedsRearm = false
+  private var windowApiUsed = false
+  private var readNs = 0L
+  private var readCount = 0
+  private val statusReader = LabProc.Reader("/proc/self/status")
+  private val thermal = LabDeviceState.ThermalTracker(null)
+  private var thermalListener: Any? = null
+
+  fun start() {
+    FrameCollector.labEnabled = true
+    q.execute {
+      lastFlushMs = nowMs()
+      lastFramesMs = lastFlushMs
+      q.scheduleAtFixedRate({ guarded { tick() } }, 0L, config.sampleIntervalMs, TimeUnit.MILLISECONDS)
+      armControl(null)
+      startThermal()
+      AnalyticsLogger.i("Lab sink started intervalMs=${config.sampleIntervalMs} host=${config.host}")
+    }
+  }
+
+  // MARK: - Device state (q)
+
+  /** Seeds the thermal status and listens for changes (API 29+); each change is an `app.thermal` event. Older devices report none. */
+  private fun startThermal() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+    val initial = LabDeviceState.currentThermal(appContext) ?: return
+    thermal.change(initial) // first reading: seeds, no event
+    try {
+      val pm = appContext.getSystemService(Context.POWER_SERVICE) as PowerManager
+      val listener = PowerManager.OnThermalStatusChangedListener { status -> guarded { thermalChanged(status) } } // runs on q
+      thermalListener = listener
+      pm.addThermalStatusListener(q, listener)
+    } catch (e: Throwable) {
+      AnalyticsLogger.w("Lab thermal listener unavailable.", e)
+    }
+  }
+
+  private fun thermalChanged(status: Int) {
+    val detail = thermal.change(status) ?: return
+    addEvent(eventJson(LabDeviceState.THERMAL_EVENT, "native", nowMs(), null, null, detail))
+  }
+
+  /** Collects the device state for a `snapshot` command and buffers it for the next batch. Only called between windows. */
+  private fun snapshotState(id: Int, tag: String) {
+    val snap = LabDeviceState.collect(appContext)
+    if (states.size >= MAX_BUFFERED_STATES) states.removeAt(0)
+    states.add(snap.wire(nowMs(), id, tag))
+  }
+
+  /** Open a measurement window from the JS API: keep sampling, no network I/O until [release] or `maxMs` elapse. */
+  fun holdFlush(maxMs: Double) = q.execute { hold(maxMs) }
+
+  fun release() = q.execute { releaseWindow() }
+
+  /**
+   * Buffers an event for the next batch; no I/O. `tm` is when it happened (a measure's end) in monotonic ms (`System.nanoTime() / 1e6`).
+   * `kind` is `native` (SDK-owned), `mark` or `measure` (the app's own `performance.mark` / `performance.measure`).
+   */
+  fun recordEvent(name: String, kind: String, tm: Double, startMs: Double? = null, durationMs: Double? = null, detail: Map<String, String>? = null) =
+    q.execute { guarded { addEvent(eventJson(name, kind, tm, startMs, durationMs, detail)) } }
+
+  private fun addEvent(event: JSONObject) {
+    if (events.size >= MAX_BUFFERED_EVENTS) events.subList(0, events.size - MAX_BUFFERED_EVENTS + 1).clear()
+    events.add(event)
+  }
+
+  /** Frames committed since the previous tick, as one `app.frames` event spanning that interval (`start`..`tm`, `dur`). */
+  private fun recordFrames(now: Double) {
+    val start = lastFramesMs
+    lastFramesMs = now
+    val detail = FrameCollector.labStats.takeDetail() ?: return
+    addEvent(eventJson(FRAMES_EVENT, "native", now, start, now - start, detail))
+  }
+
+  // MARK: - Sampling (q)
+
+  private fun tick() {
+    val now = nowMs()
+    val t = System.nanoTime()
+    val cpuMs = LabProc.cpuMs()
+    val mem = statusReader.read()?.let { LabProc.memoryBytes(it) }
+    readNs += System.nanoTime() - t
+    readCount += 1
+    seq += 1
+    val sample = JSONObject().put("seq", seq).put("tm", now)
+    sample.put("cpuMs", cpuMs)
+    if (mem != null) sample.put("memBytes", mem)
+    if (samples.size >= MAX_BUFFERED_SAMPLES) samples.subList(0, samples.size - MAX_BUFFERED_SAMPLES + 1).clear()
+    samples.add(sample)
+    recordFrames(now)
+
+    val deadline = holdDeadlineMs
+    if (deadline != null) {
+      if (now >= deadline) releaseWindow()
+      return
+    }
+    if (burstRemaining == 0 && now - lastFlushMs >= config.flushIntervalMs - 1) {
+      flush(now)
+      if (!windowApiUsed) sendPing() // continuous mode: one ping per flush
+    }
+  }
+
+  private fun hold(maxMs: Double) {
+    windowApiUsed = true
+    holdDeadlineMs = nowMs() + maxMs.coerceIn(0.0, LabMode.MAX_HOLD_MS.toDouble())
+  }
+
+  private fun releaseWindow() {
+    if (holdDeadlineMs == null) return
+    holdDeadlineMs = null
+    flush(nowMs())
+    burstRemaining = PINGS_PER_GROUP
+    sendPing()
+    if (controlNeedsRearm) armControl(null)
+  }
+
+  // MARK: - Control channel
+
+  private fun armControl(ack: Int?) {
+    if (controlDisabled) return
+    if (holdDeadlineMs != null && ack == null) { controlNeedsRearm = true; return } // no reconnects inside a window
+    controlNeedsRearm = false
+    val url = config.host + "/lab/control" + (ack?.let { "?ack=$it" } ?: "")
+    control.execute {
+      var status: Int? = null
+      var body: String? = null
+      try {
+        val c = open(url, "GET", readTimeoutMs = 60_000)
+        status = c.responseCode
+        if (status == 200) body = c.inputStream.bufferedReader().use { it.readText() }
+        c.disconnect()
+      } catch (_: Throwable) {
+        // handled as a failed poll below
+      }
+      q.execute { guarded { controlReply(status, body) } }
+    }
+  }
+
+  private fun controlReply(status: Int?, body: String?) {
+    if (status == 404 || status == 405) { controlDisabled = true; return } // host predates the control channel
+    val json = if (status == 200 && body != null) try { JSONObject(body) } catch (_: Throwable) { null } else null
+    val cmd = json?.optString("cmd")
+    if (json == null || cmd.isNullOrEmpty()) {
+      val delay = controlBackoffMs
+      controlBackoffMs = (controlBackoffMs * 2).coerceAtMost(5_000L)
+      q.schedule({ guarded { armControl(null) } }, delay, TimeUnit.MILLISECONDS)
+      return
+    }
+    controlBackoffMs = 500L
+    val id = json.optInt("id", 0)
+    when (cmd) {
+      "open" -> {
+        hold(json.optDouble("maxMs", LabMode.MAX_HOLD_MS.toDouble()))
+        armControl(id) // confirms the window is open; the request after this one is the idle poll
+      }
+      "close" -> {
+        drainId = id
+        armControl(id) // before the burst, so no control I/O lands in the host's flush window
+        closeWindow()
+      }
+      "snapshot" -> {
+        snapshotState(id, json.optString("tag", "snapshot"))
+        armControl(id)
+      }
+      else -> armControl(null)
+    }
+  }
+
+  /** Host-initiated close: flush, ping burst, and a final batch tagged `drain`. Works whether or not the hold still runs. */
+  private fun closeWindow() {
+    holdDeadlineMs = null
+    if (burstRemaining > 0) return // a release is already pinging: its final batch carries `drain`
+    burstRemaining = PINGS_PER_GROUP // set first so the buffer flush below is not tagged as the drain
+    flush(nowMs())
+    sendPing()
+  }
+
+  // MARK: - Transport
+
+  private fun flush(now: Double) {
+    lastFlushMs = now
+    if (samples.isEmpty() && pings.isEmpty() && events.isEmpty() && states.isEmpty() && bestClock == null) return
+    val body = JSONObject()
+      .put("v", 2)
+      .put("samples", JSONArray(samples))
+      .put("pings", JSONArray(pings))
+      .put("sendTm", now)
+      .put("held", holdDeadlineMs != null)
+    thermal.current?.let { body.put("thermal", it) }
+    if (events.isNotEmpty()) body.put("events", JSONArray(events))
+    if (states.isNotEmpty()) body.put("states", JSONArray(states))
+    if (readCount > 0) body.put("readUs", readNs / 1000.0 / readCount)
+    bestClock?.let { body.put("clock", it) }
+    val drain = drainId
+    if (burstRemaining == 0 && drain != null) body.put("drain", drain)
+    samples.clear()
+    events.clear()
+    states.clear()
+    pings.clear()
+    bestClock = null
+    readNs = 0L
+    readCount = 0
+    post("/lab/samples", body.toString(), null)
+  }
+
+  private fun sendPing() {
+    val t0 = nowMs()
+    post("/lab/ping", "{}") { reply ->
+      val t1 = nowMs()
+      q.execute {
+        guarded {
+          val th = reply?.let { try { JSONObject(it).optDouble("th", Double.NaN) } catch (_: Throwable) { Double.NaN } }
+          if (th != null && !th.isNaN()) recordPing(t0, t1, th)
+          advanceBurst()
+        }
+      }
+    }
+  }
+
+  private fun recordPing(t0: Double, t1: Double, th: Double) {
+    pings.add(JSONObject().put("t0", t0).put("t1", t1).put("th", th))
+    group.add(doubleArrayOf(t0, t1, th))
+    if (group.size < PINGS_PER_GROUP) return
+    val best = group.minByOrNull { it[1] - it[0] } ?: return
+    bestClock = JSONObject().put("t0", best[0]).put("t1", best[1]).put("th", best[2]).put("rtt", best[1] - best[0]).put("n", group.size)
+    group.clear()
+  }
+
+  private fun advanceBurst() {
+    if (burstRemaining <= 0) return
+    burstRemaining -= 1
+    if (burstRemaining > 0) { sendPing(); return }
+    flush(nowMs()) // deliver the pings / best clock
+    drainId = null
+  }
+
+  /** Blocking POST on the net thread. `reply` gets the body on 2xx with a body (ping), null on failure or empty. */
+  private fun post(path: String, body: String, reply: ((String?) -> Unit)?) {
+    net.execute {
+      var out: String? = null
+      try {
+        val c = open(config.host + path, "POST", readTimeoutMs = 5_000)
+        c.doOutput = true
+        c.setRequestProperty("Content-Type", "application/json")
+        c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+        if (c.responseCode in 200..299) out = try { c.inputStream.bufferedReader().use { it.readText() } } catch (_: Throwable) { null }
+        c.disconnect()
+      } catch (_: Throwable) {
+        // host unreachable: the batch is dropped, sampling goes on
+      }
+      reply?.invoke(out)
+    }
+  }
+
+  private fun open(url: String, method: String, readTimeoutMs: Int): HttpURLConnection =
+    (URL(url).openConnection() as HttpURLConnection).apply {
+      requestMethod = method
+      connectTimeout = 3_000
+      readTimeout = readTimeoutMs
+      useCaches = false
+    }
+
+  private inline fun guarded(block: () -> Unit) {
+    try {
+      block()
+    } catch (error: Throwable) {
+      AnalyticsLogger.w("Lab sink error.", error)
+    }
+  }
+
+  companion object {
+    private const val PINGS_PER_GROUP = 5
+    private const val MAX_BUFFERED_SAMPLES = 20_000
+    private const val MAX_BUFFERED_EVENTS = 2_000
+    private const val MAX_BUFFERED_STATES = 50
+
+    /** Event of the frames committed in one sample interval (`detail`: frames, late, hitchMs, overrunMs, worstOverrunMs). */
+    const val FRAMES_EVENT = "app.frames"
+
+    internal fun eventJson(name: String, kind: String, tm: Double, startMs: Double?, durationMs: Double?, detail: Map<String, String>?): JSONObject {
+      val e = JSONObject().put("name", name).put("kind", kind).put("tm", tm)
+      if (startMs != null) e.put("start", startMs)
+      if (durationMs != null) e.put("dur", durationMs)
+      if (!detail.isNullOrEmpty()) e.put("detail", JSONObject(detail))
+      return e
+    }
+
+    fun nowMs(): Double = System.nanoTime() / 1e6
+  }
+}
