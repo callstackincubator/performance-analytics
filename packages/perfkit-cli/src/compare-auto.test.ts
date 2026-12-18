@@ -140,3 +140,17 @@ test('hitch is informational: shown, never judged, never waited for, not counted
   assert.equal(summarize(only.measures).verdict, 'ok');
   assert.match(waitForError(['cpu', 'hitch'])!, /cannot list hitch: it is informational/);
 });
+
+test('app start: cpu, replaced by cpuTime there, is informational and does not hold the run', () => {
+  const start = (display: number): Specs => ({
+    initialDisplay: { center: display, launchSd: 3, iterSd: 5 },
+    cpu: { center: 120, launchSd: 15, iterSd: 10 }, // as unsettled as a start's cpu is (it swings with the window's end)
+    cpuTime: { center: 300, launchSd: 2, iterSd: 4 },
+  });
+  const { step, pairs } = runAuto(sideOf(5, 10, start(500)), sideOf(6, 10, start(200)), CFG);
+  assert.equal(pairs, 3);
+  assert.equal(`${step.decided}/${step.total}`, '2/2');
+  assert.equal(metricOf(step.measures, 'cpu').verdict, 'informational');
+  assert.equal(metricOf(step.measures, 'cpuTime').verdict, 'same');
+  assert.equal(summarize(step.measures!).verdict, 'ok');
+});

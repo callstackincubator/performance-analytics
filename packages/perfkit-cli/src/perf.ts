@@ -279,6 +279,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
         const pending: { rec: IterationRecord; promise: Promise<Real>; real?: Real }[] = [];
         const applyReal = (rec: IterationRecord, real: Real) => {
           rec.metrics.cpu = real.cpu == null ? null : round(real.cpu, 1);
+          rec.metrics.cpuTime = real.cpuTime == null ? null : round(real.cpuTime, 1);
           rec.metrics.memory = real.memory == null ? null : round(real.memory, 1);
           rec.metrics.jank = real.frames?.jank == null ? null : round(real.frames.jank, 2);
           rec.metrics.hitch = real.frames?.hitch == null ? null : round(real.frames.hitch, 2);
@@ -323,6 +324,7 @@ function register(title: string, a: PerfBody | PerfOptions, b?: PerfBody): void 
             initialDisplay: null,
             fullDisplay: null,
             cpu: null,
+            cpuTime: null,
             memory: null,
             jank: null,
             hitch: null,
@@ -562,7 +564,7 @@ type Perf = {
   runs(runs: number): void;
   /** The app's own `performance.measure` (or mark) names whose end is the screen's initial / full display: `perf.display({ full: 'posts.lcp' })`. fullDisplay = the time from the start (cold launch: `app.launchStart`; in-app navigation: the SDK's route-change mark at the interaction) to the end of that measure; initialDisplay = the same to `initial`, which defaults to `app.fcp` on a cold launch. A missing event gives n/a. The inner scope merges over the outer, per key. */
   display(spec: DisplaySpec): void;
-  /** p50/p95 limit for one metric (ms for displays, % of one core for cpu, peak MB for memory, % of frames that missed their deadline for jank (iOS 18+ on iOS), ms lost to those frames per second for hitch (skipped with a warning where the app reported no frames)). Per metric, an inner scope replaces an outer one. Per platform in one call: `perf.budget('jank', { ios: { p50: 2, p95: 10 }, android: { p50: 5, p95: 15 } })` (either key optional), the same as wrapping each in `perf.platform`. */
+  /** p50/p95 limit for one metric (ms for displays, % of one core for cpu, ms of CPU for cpuTime, peak MB for memory, % of frames that missed their deadline for jank (iOS 18+ on iOS), ms lost to those frames per second for hitch (skipped with a warning where the app reported no frames)). Per metric, an inner scope replaces an outer one. Per platform in one call: `perf.budget('jank', { ios: { p50: 2, p95: 10 }, android: { p50: 5, p95: 15 } })` (either key optional), the same as wrapping each in `perf.platform`. */
   budget(metric: MetricKey, limits: BudgetInput): void;
   /** What happens to a request no mock serves, for the tests in this scope: `'block'` (default) answers 503, `'passthrough'` sends it to the real network. Either way every such request is recorded with a timestamp, and the report flags the run when one starts or is in flight inside a measured window. An inner scope replaces an outer one. */
   network(options: { unmocked: UnmockedPolicy }): void;

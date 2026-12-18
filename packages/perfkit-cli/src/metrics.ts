@@ -1,11 +1,11 @@
 /**
- * `cpu` (% of one core), `memory` (peak MB), `jank` and `hitch` are measured, all from the perfkit-sdk lab stream (both platforms).
+ * `cpu` (% of one core), `cpuTime` (ms of CPU, app start tests only), `memory` (peak MB), `jank` and `hitch` are measured, all from the perfkit-sdk lab stream (both platforms).
  * `jank` = % of frames in the window that missed their deadline, `hitch` = time lost to them (ms per second); null when the app reported
  * no frames (iOS < 18, an SDK without them). There is no `fps`: it was dropped in the 0.1 decision, budget on jank. `initialDisplay`/`fullDisplay` (ms)
  * come from the app's paint events (`perf.display`) and are null when the app reported none.
  */
-export type Metrics = { initialDisplay: number | null; fullDisplay: number | null; cpu: number | null; memory: number | null; jank: number | null; hitch: number | null };
-export const METRIC_KEYS = ['initialDisplay', 'fullDisplay', 'cpu', 'memory', 'jank', 'hitch'] as const;
+export type Metrics = { initialDisplay: number | null; fullDisplay: number | null; cpu: number | null; cpuTime: number | null; memory: number | null; jank: number | null; hitch: number | null };
+export const METRIC_KEYS = ['initialDisplay', 'fullDisplay', 'cpu', 'cpuTime', 'memory', 'jank', 'hitch'] as const;
 export type MetricKey = (typeof METRIC_KEYS)[number];
 
 export const round = (n: number, d = 0) => Math.round(n * 10 ** d) / 10 ** d;

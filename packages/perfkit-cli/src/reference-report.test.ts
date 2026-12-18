@@ -6,7 +6,7 @@ import { crossRunFailures, mergeRun, renderMarkdown, type MeasureRecord, type Pe
 import { matchReference, type RunDevice } from './reference-device.ts';
 import { renderCliSummary } from './summary.ts';
 
-const met = (fullDisplay: number): Metrics => ({ initialDisplay: 1, fullDisplay, cpu: null, memory: null, jank: null, hitch: null });
+const met = (fullDisplay: number): Metrics => ({ initialDisplay: 1, fullDisplay, cpu: null, cpuTime: null, memory: null, jank: null, hitch: null });
 const agg = aggregate([met(480), met(900)]);
 const REASON = 'reference device Pixel 8, ran on Pixel 6: budgets not enforced';
 

@@ -61,4 +61,17 @@ export const maxLaunches = (a: Alternations): number => (a.mode === 'fixed' ? a.
 export const INFORMATIONAL_METRICS: readonly MetricKey[] = ['hitch'];
 export const isInformational = (k: MetricKey): boolean => INFORMATIONAL_METRICS.includes(k);
 
+/**
+ * Metrics that another one replaces where both were measured: there the first is shown but not judged. An app start's `cpu` is its CPU
+ * time over a window as long as the start, so single-threaded work that makes the start slower makes `cpu` lower; `cpuTime`, the work
+ * itself, is judged instead. Elsewhere (no `cpuTime`) `cpu` is judged as before.
+ */
+export const REPLACED_BY: Partial<Record<MetricKey, MetricKey>> = { cpu: 'cpuTime' };
+
+/** `isInformational` in one measure: also a metric replaced by one that the measure has (`has`). */
+export function isInformationalIn(k: MetricKey, has: (metric: MetricKey) => boolean): boolean {
+  const by = REPLACED_BY[k];
+  return isInformational(k) || (by !== undefined && has(by));
+}
+
 export type WaitFor = readonly MetricKey[] | undefined;

@@ -52,6 +52,7 @@ const start = { at: 1100, deviceMs: 1100, cold: true };
 test('a launch counts the new process only, from its start: cpu needs no sample before it, memory ignores the replaced process', () => {
   const r = reduceLaunch(restarted, start, 1450);
   assert.equal(r.cpu, 75); // 300 ms of CPU by the sample at 1500, 400 ms after the start
+  assert.equal(r.cpuTime, 300);
   assert.equal(r.memory, 90);
   assert.equal(r.windowMs, 400);
   assert.equal(r.sampleCount, 2);
@@ -59,8 +60,22 @@ test('a launch counts the new process only, from its start: cpu needs no sample 
 });
 
 test('a launch without an honest cpu value: no sample after the window, not a cold start, or a process replaced inside it', () => {
-  assert.deepEqual(reduceLaunch(restarted, start, 1800), { cpu: null, memory: 90, windowMs: 700, sampleCount: 3 });
+  assert.deepEqual(reduceLaunch(restarted, start, 1800), { cpu: null, cpuTime: null, memory: 90, windowMs: 700, sampleCount: 3 });
   assert.equal(reduceLaunch(restarted, { ...start, cold: false }, 1450).cpu, null);
+  assert.equal(reduceLaunch(restarted, { ...start, cold: false }, 1450).cpuTime, null);
   assert.equal(reduceLaunch([...restarted.slice(0, 3), c(1500, 1_500_000, 10_000, 20, 3)], start, 1450).cpu, null);
-  assert.deepEqual(reduceLaunch([], start, 1450), { cpu: null, memory: null, windowMs: 350, sampleCount: 0 });
+  assert.deepEqual(reduceLaunch([], start, 1450), { cpu: null, cpuTime: null, memory: null, windowMs: 350, sampleCount: 0 });
+});
+
+test('a launch: cpuTime is the work, cpu its rate; a shorter start with the same work keeps cpuTime and raises cpu', () => {
+  // 300 ms of CPU, first sampled when the start ends, 500 ms or 200 ms after it began
+  const startOf = (wallMs: number) => reduceLaunch([c(1100 + wallMs, (1100 + wallMs) * 1000, 300_000, 80, 2)], start, 1100 + wallMs);
+  const slow = startOf(500);
+  const fast = startOf(200);
+  assert.deepEqual([slow.cpuTime, fast.cpuTime], [300, 300]);
+  assert.deepEqual([slow.cpu, fast.cpu], [60, 150]);
+});
+
+test('cpuTime is for launches only: a plain window has none', () => {
+  assert.equal(reduce([c(1000, 1_000_000, 0), c(2000, 2_000_000, 500_000)], 1000, 2000).cpuTime, null);
 });

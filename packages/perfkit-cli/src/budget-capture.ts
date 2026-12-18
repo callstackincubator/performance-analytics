@@ -17,7 +17,8 @@ export type Captured = Partial<Record<MetricKey, Limits>>;
 export function roundingStep(metric: MetricKey, value: number): number {
   switch (metric) {
     case 'initialDisplay':
-    case 'fullDisplay': // ms
+    case 'fullDisplay':
+    case 'cpuTime': // ms
       return value < 100 ? 5 : value < 1000 ? 10 : 50;
     case 'cpu': // % of one core
     case 'memory': // MB
@@ -75,6 +76,7 @@ const NO_DATA: Record<MetricKey, string> = {
   initialDisplay: 'no samples (the test declares no perf.display, or the app reported no paint events)',
   fullDisplay: 'no samples (the test declares no perf.display, or the app reported no paint events)',
   cpu: 'no samples',
+  cpuTime: 'no samples (measured by app start tests only)',
   memory: 'no samples',
   jank: 'no frames reported in the measured windows (needs a lab-mode perfkit-sdk build, and iOS 18+ on iOS)',
   hitch: 'no frames reported in the measured windows (needs a lab-mode perfkit-sdk build, and iOS 18+ on iOS)',

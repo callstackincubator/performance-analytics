@@ -6,6 +6,7 @@ import { parseCompareArgs } from './args.ts';
 import { validatePerfConfig } from './build.ts';
 import { aggregate } from './metrics.ts';
 import { mulberry32 } from './stats.ts';
+import { sideOf, type Specs } from './compare-auto.sim.ts';
 import type { IterationRecord, PerfReport } from './report.ts';
 import type { Metrics } from './metrics.ts';
 
@@ -49,7 +50,7 @@ test('classify: missing numbers are n/a', () => {
 
 const iteration = (n: number, metrics: Partial<Metrics>, pass = true, phase: 'warmup' | 'measured' = 'measured'): IterationRecord => ({
   n, phase, run: { pass, ms: 1, steps: [] }, reset: { pass: true, ms: 1, steps: [] }, ready: null,
-  metrics: { initialDisplay: null, fullDisplay: null, cpu: null, memory: null, jank: null, hitch: null, ...metrics },
+  metrics: { initialDisplay: null, fullDisplay: null, cpu: null, cpuTime: null, memory: null, jank: null, hitch: null, ...metrics },
 });
 const report = (title: string, its: IterationRecord[]): PerfReport => ({
   title, startedAt: '2026-01-01T00:00:00.000Z', durationMs: 1, status: 'passed', device: 'sim', build: 'release', metricSources: [], iterations: { warmup: 0, measured: its.length },
@@ -86,6 +87,33 @@ test('a deliberately slower head is flagged, an unchanged one is not', () => {
 
   const same = compareSides(side(3, 4, 600), side(4, 4, 600));
   assert.equal(summarize(same.measures).verdict, 'ok');
+});
+
+/** An app start: initialDisplay, cpu and cpuTime (ms of CPU) around the given centers. */
+const appStart = (display: number, cpu: number, cpuTime: number): Specs => ({
+  initialDisplay: { center: display, launchSd: 3, iterSd: 5 },
+  cpu: { center: cpu, launchSd: 1, iterSd: 2 },
+  cpuTime: { center: cpuTime, launchSd: 3, iterSd: 5 },
+});
+const verdictOf = (r: ReturnType<typeof compareSides>, metric: string) => r.measures[0].metrics.find((m) => m.metric === metric)!.verdict;
+
+test('app start: cpuTime is judged instead of cpu, so a faster start with the same CPU work is not a cpu regression', () => {
+  // the same 300 ms of CPU in a 200 ms start instead of a 500 ms one: cpu goes from 60% to 150% of one core
+  const faster = compareSides(sideOf(1, 5, appStart(500, 60, 300)), sideOf(2, 5, appStart(200, 150, 300)));
+  assert.equal(verdictOf(faster, 'initialDisplay'), 'improvement');
+  assert.equal(verdictOf(faster, 'cpu'), 'informational');
+  assert.equal(verdictOf(faster, 'cpuTime'), 'same');
+  assert.equal(summarize(faster.measures).verdict, 'ok');
+
+  // 300 ms of single-threaded work added to the start: cpu falls, the work it adds is the regression
+  const busy = compareSides(sideOf(3, 5, appStart(200, 150, 300)), sideOf(4, 5, appStart(500, 120, 600)));
+  assert.equal(verdictOf(busy, 'cpu'), 'informational');
+  assert.equal(verdictOf(busy, 'cpuTime'), 'regression');
+});
+
+test('without cpuTime (no app start) cpu is judged', () => {
+  const busier = compareSides(sideOf(5, 4, { cpu: { center: 20, launchSd: 0.5, iterSd: 1 } }), sideOf(6, 4, { cpu: { center: 30, launchSd: 0.5, iterSd: 1 } }));
+  assert.equal(verdictOf(busier, 'cpu'), 'regression');
 });
 
 test('measures only one build ran are noted, not compared', () => {
