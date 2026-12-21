@@ -1,17 +1,10 @@
 import Foundation
 
-/// Metrics the lab sampler can stream.
-enum LabMetric: String, CaseIterable {
-  case cpu
-  case memory
-}
-
 /// Resolved lab-mode configuration. Exists only when the build opted in AND a lab host was supplied.
 struct LabModeConfig: Equatable {
   /// Lab host origin (scheme + host + port). Never carries a path or query.
   var host: URL
   var sampleIntervalMs: Double
-  var metrics: Set<LabMetric>
   /// Flush cadence when no measurement window API is in use.
   var flushIntervalMs: Double
   /// Disable the idle timer for the lab session (`-CALLSTACK_REGRESSION_LAB_SCREEN_AWAKE 1`). Off unless asked: the app's own setting is left alone.
@@ -19,8 +12,8 @@ struct LabModeConfig: Equatable {
 
   func sample(seq: Int, now: Double, cpu: () -> Double?, memory: () -> Double?) -> [String: Any] {
     var sample: [String: Any] = ["seq": seq, "tm": now]
-    if metrics.contains(.cpu) { sample["cpuMs"] = cpu() }
-    if metrics.contains(.memory) { sample["memBytes"] = memory() }
+    sample["cpuMs"] = cpu()
+    sample["memBytes"] = memory()
     return sample
   }
 }
@@ -92,11 +85,14 @@ enum LabMode {
 
     let selection = argumentValue(metricsKey, in: arguments) ?? environment[metricsKey]
     let names = overrides?.metrics ?? selection?.components(separatedBy: ",")
-    let metrics = names.map { values in
-      Set(values.compactMap { LabMetric(rawValue: $0.trimmingCharacters(in: .whitespaces)) })
-    } ?? Set(LabMetric.allCases)
+    if let names {
+      let requested = names.map { $0.trimmingCharacters(in: .whitespaces) }
+      if !requested.contains("cpu") || !requested.contains("memory") {
+        warn("Lab protocol v2 requires CPU and memory together. Remove the metrics filter.")
+      }
+    }
     let awake = argumentValue(screenAwakeKey, in: arguments) ?? environment[screenAwakeKey]
-    return LabModeConfig(host: host, sampleIntervalMs: interval, metrics: metrics, flushIntervalMs: defaultFlushIntervalMs, screenAwake: awake == "1" || awake == "true")
+    return LabModeConfig(host: host, sampleIntervalMs: interval, flushIntervalMs: defaultFlushIntervalMs, screenAwake: awake == "1" || awake == "true")
   }
 
   static func clampNormalInterval(_ requestedMs: Double) -> Double {

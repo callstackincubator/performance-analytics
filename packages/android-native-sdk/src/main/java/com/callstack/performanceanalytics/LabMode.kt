@@ -8,24 +8,19 @@ internal data class LabModeConfig(
   /** Lab host origin (scheme + host + port); reached through `adb reverse`. */
   val host: String,
   val sampleIntervalMs: Long,
-  val metrics: Set<LabMetric>,
   /** Flush cadence when no measurement window is open. */
   val flushIntervalMs: Long = LabMode.DEFAULT_FLUSH_INTERVAL_MS
 ) {
   inline fun sample(seq: Int, now: Double, cpu: () -> Double, memory: () -> Long?): JSONObject {
     val sample = JSONObject().put("seq", seq).put("tm", now)
-    if (LabMetric.CPU in metrics) sample.put("cpuMs", cpu())
-    if (LabMetric.MEMORY in metrics) memory()?.let { sample.put("memBytes", it) }
+    sample.put("cpuMs", cpu())
+    memory()?.let { sample.put("memBytes", it) }
     return sample
   }
 }
 
 /** JS-side overrides (`AnalyticsConfig.lab`). Only honored when lab mode is enabled. */
 internal data class LabOverrides(val sampleIntervalMs: Double?, val metrics: List<String>?)
-
-internal enum class LabMetric(val key: String) {
-  CPU("cpu"), MEMORY("memory")
-}
 
 /**
  * Local-only "lab mode" gate (mirrors the iOS `LabMode`).
@@ -75,8 +70,10 @@ internal object LabMode {
     if (!compiledIn) return null
     val requested = overrides?.sampleIntervalMs?.takeIf { it.isFinite() }?.toLong() ?: DEFAULT_LAB_INTERVAL_MS
     val names = overrides?.metrics?.map { it.trim() }
-    val metrics = LabMetric.entries.filterTo(mutableSetOf()) { names == null || it.key in names }
-    return LabModeConfig(host, clampLabInterval(requested), metrics)
+    if (names != null && ("cpu" !in names || "memory" !in names)) {
+      AnalyticsLogger.w("Lab protocol v2 requires CPU and memory together. Remove the metrics filter.")
+    }
+    return LabModeConfig(host, clampLabInterval(requested))
   }
 
   fun clampNormalInterval(requestedMs: Long): Long = requestedMs.coerceAtLeast(NORMAL_INTERVAL_FLOOR_MS)

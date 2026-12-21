@@ -64,16 +64,56 @@ final class LabWindowTests: XCTestCase {
     XCTAssertEqual(window.takePost(), .ping)
   }
 
-  func testDisabledCollectorsAreNeverCalled() throws {
-    var config = try XCTUnwrap(LabMode.resolve(compiledIn: true, arguments: [],
-                                              environment: [LabMode.hostKey: "http://localhost"]))
-    config.metrics = [.cpu]
-    let cpu = config.sample(seq: 1, now: 0, cpu: { 12 }, memory: { XCTFail("memory read"); return nil })
-    XCTAssertEqual(cpu["cpuMs"] as? Double, 12)
-    XCTAssertNil(cpu["memBytes"])
-    config.metrics = [.memory]
-    let memory = config.sample(seq: 2, now: 0, cpu: { XCTFail("cpu read"); return nil }, memory: { 42 })
-    XCTAssertEqual(memory["memBytes"] as? Double, 42)
-    XCTAssertNil(memory["cpuMs"])
+  func testRetryWaitsForTheNextCloseAndPreservesOriginalBatch() {
+    var window = LabWindow()
+    let data = Data("first".utf8)
+    window.close()
+    XCTAssertEqual(window.takePost(), .samples)
+    XCTAssertEqual(window.retryDelayMs(body: data), 100)
+    XCTAssertNil(window.takePost())
+    window.open(now: 0, maxMs: 1000)
+    window.retryReady()
+    XCTAssertNil(window.takePost())
+    XCTAssertTrue(window.deferControl(ack: nil))
+    XCTAssertFalse(window.deferControl(ack: 7))
+    window.close()
+    XCTAssertEqual(window.takePost(), .retry(data))
+    _ = window.completePost()
+    XCTAssertEqual(window.takePost(), .samples)
+    XCTAssertTrue(window.completePost())
+    XCTAssertEqual(window.takePost(), .ping)
+  }
+
+  func testRetryExhaustionSuppressesDrainUntilANewWindow() {
+    var window = LabWindow()
+    let data = Data("batch".utf8)
+    window.open(now: 0, maxMs: 100)
+    window.close()
+    XCTAssertEqual(window.takePost(), .samples)
+    for delay in [100, 200] {
+      XCTAssertEqual(window.retryDelayMs(body: data), delay)
+      window.retryReady()
+      XCTAssertEqual(window.takePost(), .retry(data))
+    }
+    XCTAssertNil(window.retryDelayMs(body: data))
+    window.close()
+    window.periodicFlush()
+    XCTAssertNil(window.takePost())
+    window.open(now: 200, maxMs: 100)
+    window.close()
+    XCTAssertEqual(window.takePost(), .samples)
+    XCTAssertEqual(window.retryDelayMs(body: data), 100)
+  }
+
+  func testProtocolV2AlwaysSendsPairedCounters() throws {
+    let filters: [[String]?] = [nil, ["cpu"], ["memory"], [], ["cpu", "memory"]]
+    for metrics in filters {
+      let config = try XCTUnwrap(LabMode.resolve(
+        compiledIn: true, arguments: [], environment: [LabMode.hostKey: "http://localhost"],
+        overrides: LabOverrides(sampleIntervalMs: nil, metrics: metrics)))
+      let sample = config.sample(seq: 1, now: 0, cpu: { 12 }, memory: { 42 })
+      XCTAssertEqual(sample["cpuMs"] as? Double, 12)
+      XCTAssertEqual(sample["memBytes"] as? Double, 42)
+    }
   }
 }

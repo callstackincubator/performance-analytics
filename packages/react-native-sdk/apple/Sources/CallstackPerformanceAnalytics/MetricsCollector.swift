@@ -106,33 +106,13 @@ enum MetricsCollector {
     ]
   }
 
-  /// Monotonically non-decreasing process CPU time in ms: live threads (`TASK_THREAD_TIMES_INFO`)
-  /// plus threads that already terminated (`task_basic_info` user/system time). CPU% over any
-  /// interval is the delta of two readings divided by the wall delta. Returns nil on failure.
+  /// One process-wide snapshot includes exited threads without counting a worker twice as it exits.
   static func collectCumulativeCPUTimeMs() -> Double? {
-    var live = task_thread_times_info_data_t()
-    var liveCount = mach_msg_type_number_t(
-      MemoryLayout<task_thread_times_info_data_t>.size / MemoryLayout<natural_t>.size
-    )
-    let liveResult = withUnsafeMutablePointer(to: &live) { ptr in
-      ptr.withMemoryRebound(to: integer_t.self, capacity: Int(liveCount)) { intPtr in
-        task_info(mach_task_self_, task_flavor_t(TASK_THREAD_TIMES_INFO), intPtr, &liveCount)
-      }
-    }
-    var basic = task_basic_info_data_t()
-    var basicCount = mach_msg_type_number_t(
-      MemoryLayout<task_basic_info_data_t>.size / MemoryLayout<natural_t>.size
-    )
-    let basicResult = withUnsafeMutablePointer(to: &basic) { ptr in
-      ptr.withMemoryRebound(to: integer_t.self, capacity: Int(basicCount)) { intPtr in
-        task_info(mach_task_self_, task_flavor_t(TASK_BASIC_INFO), intPtr, &basicCount)
-      }
-    }
-    guard liveResult == KERN_SUCCESS, basicResult == KERN_SUCCESS else { return nil }
-    func micros(_ t: time_value_t) -> Double { Double(t.seconds) * 1_000_000 + Double(t.microseconds) }
-    let totalMicros = micros(live.user_time) + micros(live.system_time)
-      + micros(basic.user_time) + micros(basic.system_time)
-    return totalMicros / microsecondsPerMillisecond
+    var usage = rusage()
+    guard getrusage(RUSAGE_SELF, &usage) == 0 else { return nil }
+    let seconds = usage.ru_utime.tv_sec + usage.ru_stime.tv_sec
+    let micros = usage.ru_utime.tv_usec + usage.ru_stime.tv_usec
+    return Double(seconds) * 1_000 + Double(micros) / microsecondsPerMillisecond
   }
 
   /// `phys_footprint` in bytes (the number Xcode/Instruments report), or nil on failure.

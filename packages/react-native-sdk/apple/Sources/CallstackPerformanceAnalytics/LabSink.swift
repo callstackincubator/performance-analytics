@@ -218,7 +218,7 @@ final class LabSink {
 
   private func armControl(ack: Int?) {
     guard let config, !controlDisabled else { return }
-    if window.held && ack == nil { controlNeedsRearm = true; return } // no reconnects inside a window
+    if window.deferControl(ack: ack) { controlNeedsRearm = true; return } // no reconnects inside a window
     controlNeedsRearm = false
     var comps = URLComponents(url: config.host.appendingPathComponent("lab/control"), resolvingAgainstBaseURL: false)
     if let ack { comps?.queryItems = [URLQueryItem(name: "ack", value: String(ack))] }
@@ -272,6 +272,7 @@ final class LabSink {
     guard let config else { return }
     switch window.takePost() {
     case .samples: flush(host: config.host, drain: nil)
+    case .retry(let data): sendBatch(data, host: config.host)
     case .ping: sendPing(host: config.host)
     case .drain:
       flush(host: config.host, drain: drainId)
@@ -288,14 +289,40 @@ final class LabSink {
     if !states.isEmpty { body["states"] = states }
     if let bestClock { body["clock"] = bestClock }
     if let drain { body["drain"] = drain }
+    let data: Data
+    do {
+      data = try JSONSerialization.data(withJSONObject: body)
+    } catch {
+      window.abortBatch()
+      pendingHostHoldMs = nil
+      AnalyticsLogger.e("Lab batch encoding failed. Window invalidated.", error: error)
+      return
+    }
     samples.removeAll(keepingCapacity: true)
     events.removeAll(keepingCapacity: true)
     states.removeAll(keepingCapacity: true)
     pings.removeAll(keepingCapacity: true)
     bestClock = nil
-    post("lab/samples", body: body, host: host) { [weak self] _ in
+    sendBatch(data, host: host)
+  }
+
+  private func sendBatch(_ data: Data, host: URL) {
+    post("lab/samples", data: data, host: host) { [weak self] reply in
       guard let self else { return }
       self.q.async {
+        guard reply != nil else {
+          guard let delay = self.window.retryDelayMs(body: data) else {
+            self.drainId = nil
+            self.pendingHostHoldMs = nil
+            AnalyticsLogger.e("Lab batch delivery failed after three attempts. Window invalidated.")
+            return
+          }
+          self.q.asyncAfter(deadline: .now() + .milliseconds(delay)) {
+            self.window.retryReady()
+            self.sendNext()
+          }
+          return
+        }
         let valid = self.window.completePost()
         if valid, let hold = self.pendingHostHoldMs { self.hold(hold) }
         self.sendNext()
@@ -305,7 +332,7 @@ final class LabSink {
 
   private func sendPing(host: URL) {
     let t0 = LabSink.nowMs()
-    post("lab/ping", body: [:], host: host) { [weak self] data in
+    post("lab/ping", data: Data("{}".utf8), host: host) { [weak self] data in
       let t1 = LabSink.nowMs()
       guard let self else { return }
       self.q.async {
@@ -329,15 +356,7 @@ final class LabSink {
     group.removeAll(keepingCapacity: true)
   }
 
-  private func post(_ path: String, body: [String: Any], host: URL, completion: @escaping (Data?) -> Void) {
-    let data: Data
-    do {
-      data = try JSONSerialization.data(withJSONObject: body)
-    } catch {
-      AnalyticsLogger.w("Lab POST encoding failed. path=\(path)", error: error)
-      completion(nil)
-      return
-    }
+  private func post(_ path: String, data: Data, host: URL, completion: @escaping (Data?) -> Void) {
     var r = URLRequest(url: host.appendingPathComponent(path))
     r.httpMethod = "POST"
     r.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -349,7 +368,7 @@ final class LabSink {
         completion(nil)
         return
       }
-      completion(data)
+      completion(data ?? Data())
     }.resume()
   }
 }

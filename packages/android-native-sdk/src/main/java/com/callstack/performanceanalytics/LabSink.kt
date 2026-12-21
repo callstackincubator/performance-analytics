@@ -60,7 +60,7 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
   private var controlNeedsRearm = false
   private var readNs = 0L
   private var readCount = 0
-  private val statusReader = if (LabMetric.MEMORY in config.metrics) LabProc.Reader("/proc/self/status") else null
+  private val statusReader = LabProc.Reader("/proc/self/status")
   private val thermal = LabDeviceState.ThermalTracker(null)
   private var thermalListener: Any? = null
 
@@ -136,7 +136,7 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
     val now = nowMs()
     val t = System.nanoTime()
     seq += 1
-    val sample = config.sample(seq, now, { LabProc.cpuMs() }, { statusReader?.read()?.let(LabProc::memoryBytes) })
+    val sample = config.sample(seq, now, { LabProc.cpuMs() }, { statusReader.read()?.let(LabProc::memoryBytes) })
     readNs += System.nanoTime() - t
     readCount += 1
     if (samples.size >= MAX_BUFFERED_SAMPLES) samples.subList(0, samples.size - MAX_BUFFERED_SAMPLES + 1).clear()
@@ -169,7 +169,7 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
 
   private fun armControl(ack: Int?) {
     if (controlDisabled) return
-    if (window.held && ack == null) { controlNeedsRearm = true; return } // no reconnects inside a window
+    if (window.deferControl(ack)) { controlNeedsRearm = true; return } // no reconnects inside a window
     controlNeedsRearm = false
     val url = config.host + "/lab/control" + (ack?.let { "?ack=$it" } ?: "")
     control.execute {
@@ -230,6 +230,7 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
   private fun sendNext() {
     when (window.takePost()) {
       LabWindow.Post.SAMPLES -> flush(null)
+      LabWindow.Post.RETRY -> sendBatch(checkNotNull(window.retryBody))
       LabWindow.Post.PING -> sendPing()
       LabWindow.Post.DRAIN -> {
         flush(drainId)
@@ -260,9 +261,26 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
     bestClock = null
     readNs = 0L
     readCount = 0
-    post("/lab/samples", body.toString()) {
+    sendBatch(body.toString())
+  }
+
+  private fun sendBatch(body: String) {
+    post("/lab/samples", body) { reply ->
       q.execute {
-        window.completePost()
+        if (reply == null) {
+          val delay = window.retryDelayMs(body)
+          if (delay == null) {
+            drainId = null
+            AnalyticsLogger.e("Lab batch delivery failed after three attempts. Window invalidated.")
+          } else {
+            q.schedule({
+              window.retryReady()
+              sendNext()
+            }, delay, TimeUnit.MILLISECONDS)
+          }
+          return@execute
+        }
+        if (window.completePost()) window.takeHold()?.let(::hold)
         sendNext()
       }
     }
@@ -275,8 +293,13 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
       q.execute {
         if (window.completePost() && reply != null) {
           guarded {
-            val th = JSONObject(reply).getDouble("th")
-            if (th.isFinite()) recordPing(t0, t1, th)
+            val ping = JSONObject(reply)
+            val th = ping.getDouble("th")
+            if (th.isFinite()) {
+              recordPing(t0, t1, th)
+              window.requestHold(ping.optDouble("hold", 0.0))
+              window.takeHold()?.let(::hold)
+            }
           }
         }
         sendNext()
@@ -303,7 +326,8 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
           c.setRequestProperty("Content-Type", "application/json")
           c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
           if (c.responseCode in 200..299) {
-            if (c.responseCode != 204) out = c.inputStream.bufferedReader().use { it.readText() }
+            // A 204 acknowledges the batch. Only ping responses need a body.
+            out = if (c.responseCode == 204) "" else c.inputStream.bufferedReader().use { it.readText() }
           } else {
             AnalyticsLogger.w("Lab POST failed. path=$path status=${c.responseCode}")
           }

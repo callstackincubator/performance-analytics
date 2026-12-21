@@ -75,15 +75,87 @@ class LabWindowTest {
   }
 
   @Test
-  fun disabledCollectorsAreNeverCalled() {
-    fun config(names: List<String>?) = checkNotNull(LabMode.resolve(true, LabOverrides(null, names)))
-    val cpu = config(listOf("cpu")).sample(1, 0.0, { 12.0 }, { error("memory read") })
-    assertEquals(12.0, cpu.getDouble("cpuMs"), 0.0)
-    assertFalse(cpu.has("memBytes"))
-    val memory = config(listOf("memory")).sample(2, 0.0, { error("cpu read") }, { 42L })
-    assertEquals(42L, memory.getLong("memBytes"))
-    assertFalse(memory.has("cpuMs"))
-    assertTrue(config(emptyList()).metrics.isEmpty())
-    assertEquals(setOf(LabMetric.CPU, LabMetric.MEMORY), config(null).metrics)
+  fun retriesWaitForTheNextCloseAndPreserveTheOriginalBatch() {
+    val window = LabWindow()
+    window.close()
+    assertEquals(Post.SAMPLES, window.takePost())
+    assertEquals(100L, window.retryDelayMs("first"))
+    assertNull(window.takePost())
+    window.open(0.0, 1000.0)
+    window.retryReady()
+    assertNull(window.takePost())
+    assertTrue(window.deferControl(null))
+    assertFalse(window.deferControl(7))
+    window.close()
+    assertEquals(Post.RETRY, window.takePost())
+    assertEquals("first", window.retryBody)
+    window.completePost()
+    assertNull(window.retryBody)
+    assertEquals(Post.SAMPLES, window.takePost())
+    window.completePost()
+    assertEquals(Post.PING, window.takePost())
+  }
+
+  @Test
+  fun retryExhaustionSuppressesDrainUntilANewWindow() {
+    val window = LabWindow()
+    window.open(0.0, 100.0)
+    window.close()
+    assertEquals(Post.SAMPLES, window.takePost())
+    for (delay in listOf(100L, 200L)) {
+      assertEquals(delay, window.retryDelayMs("batch"))
+      window.retryReady()
+      assertEquals(Post.RETRY, window.takePost())
+    }
+    assertNull(window.retryDelayMs("batch"))
+    window.close()
+    window.periodicFlush()
+    assertNull(window.takePost())
+    window.open(200.0, 100.0)
+    window.close()
+    assertEquals(Post.SAMPLES, window.takePost())
+    assertEquals(100L, window.retryDelayMs("new"))
+  }
+
+  @Test
+  fun stickyHoldWaitsForTheDrainAndIsConsumedOnce() {
+    val window = LabWindow()
+    window.periodicFlush()
+    assertEquals(Post.SAMPLES, window.takePost())
+    window.completePost()
+    assertEquals(Post.PING, window.takePost())
+    window.completePost()
+    window.requestHold(6000.0)
+    assertEquals(6000.0, window.takeHold())
+    window.open(0.0, 6000.0)
+    window.close()
+    assertEquals(Post.SAMPLES, window.takePost())
+    window.completePost()
+    repeat(5) {
+      assertEquals(Post.PING, window.takePost())
+      window.completePost()
+      window.requestHold(3000.0)
+      assertNull(window.takeHold())
+    }
+    assertEquals(Post.DRAIN, window.takePost())
+    assertNull(window.takeHold())
+    window.completePost()
+    assertEquals(3000.0, window.takeHold())
+    assertNull(window.takeHold())
+    window.requestHold(100.0)
+    window.open(0.0, 200.0)
+    window.close()
+    window.completePost()
+    assertNull(window.takeHold())
+  }
+
+  @Test
+  fun protocolV2AlwaysSendsPairedCounters() {
+    for (names in listOf(null, listOf("cpu"), listOf("memory"), emptyList(), listOf("cpu", "memory"))) {
+      val config = checkNotNull(LabMode.resolve(true, LabOverrides(null, names)))
+      val sample = config.sample(1, 0.0, { 12.0 }, { 42L })
+      assertEquals(12.0, sample.getDouble("cpuMs"), 0.0)
+      assertEquals(42L, sample.getLong("memBytes"))
+    }
   }
 }
