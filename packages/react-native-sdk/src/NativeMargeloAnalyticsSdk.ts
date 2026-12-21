@@ -1,4 +1,8 @@
-import { TurboModuleRegistry, type TurboModule } from 'react-native';
+import {
+  TurboModuleRegistry,
+  type CodegenTypes,
+  type TurboModule,
+} from 'react-native';
 
 export type ThreadBenchmarkResult = {
   name: string;
@@ -21,6 +25,12 @@ export interface Spec extends TurboModule {
     enableBackgroundSampling: boolean,
     autoInjectFCP: boolean,
     enableTouchTracking: boolean
+  ): void;
+  recordMetric(
+    name: string,
+    timestampMs: number,
+    metrics: CodegenTypes.UnsafeObject,
+    dimensions: CodegenTypes.UnsafeObject
   ): void;
   beginThreadBenchmark(name: string): number;
   endThreadBenchmark(handle: number): ThreadBenchmarkResult;

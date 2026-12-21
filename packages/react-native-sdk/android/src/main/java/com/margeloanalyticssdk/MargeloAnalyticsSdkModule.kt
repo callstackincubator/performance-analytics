@@ -9,6 +9,7 @@ import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactMarker
 import com.facebook.react.bridge.ReactMarkerConstants
+import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.bridge.WritableArray
 import com.facebook.react.common.annotations.FrameworkAPI
@@ -20,6 +21,7 @@ import com.callstack.performanceanalytics.AnalyticsNativeConfig
 import com.callstack.performanceanalytics.AnalyticsLogger
 import com.callstack.performanceanalytics.AnalyticsNativeSdk
 import com.callstack.performanceanalytics.DebugPayloadFile
+import com.callstack.performanceanalytics.PerformanceEntry
 
 @DoNotStrip
 @Keep
@@ -88,6 +90,15 @@ class MargeloAnalyticsSdkModule(reactContext: ReactApplicationContext) :
     } else {
       ReactMarker.removeListener(contentAppearedListener)
     }
+  }
+
+  override fun recordMetric(name: String, timestampMs: Double, metrics: ReadableMap, dimensions: ReadableMap) {
+    val values = mutableMapOf<String, Double>()
+    for ((key, value) in metrics.entryIterator) values[key] = value as Double
+    val labels = mutableMapOf<String, String>()
+    for ((key, value) in dimensions.entryIterator) labels[key] = value as String
+    val entry = PerformanceEntry(name, "metric", timestampMs, 0.0, values, labels)
+    AnalyticsNativeSdk.recordEntry(entry)
   }
 
   private val benchmarkWindows = mutableMapOf<Double, ThreadBenchmark>()

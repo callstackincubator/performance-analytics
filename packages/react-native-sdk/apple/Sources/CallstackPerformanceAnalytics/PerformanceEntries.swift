@@ -1,5 +1,19 @@
 import Foundation
 
+public struct MetricValue {
+  public let value: Double
+  public let unit: String
+
+  public init(_ value: Double, unit: String) {
+    self.value = value
+    self.unit = unit
+  }
+}
+
+public enum MetricOutcome: String {
+  case success, failure
+}
+
 @objcMembers
 public final class MargeloAnalyticsPerformanceEntry: NSObject {
   public let name: String
@@ -23,6 +37,20 @@ public final class MargeloAnalyticsPerformanceEntry: NSObject {
     self.durationMs = durationMs
     self.metrics = metrics
     self.dimensions = dimensions
+  }
+
+  /// The lab wire format has a single string map. A metric and a dimension can share a key.
+  @nonobjc func labMetricDetail() -> [String: String] {
+    var detail = [String: String](minimumCapacity: metrics.count + dimensions.count)
+    for (key, value) in metrics { detail["metric.\(key)"] = value.stringValue }
+    for (key, label) in dimensions { detail["dimension.\(key)"] = label }
+    return detail
+  }
+
+  func sampleTimestamp(drainedAt: Int64) -> Int64? {
+    guard entryType == "metric" else { return drainedAt }
+    let timestampMs = startTimeMs.rounded(.towardZero)
+    return Int64(exactly: timestampMs)
   }
 }
 

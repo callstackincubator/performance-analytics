@@ -311,6 +311,22 @@ enableTouchTracking:(BOOL)enableTouchTracking
 #endif
 }
 
+- (void)recordMetric:(NSString *)name
+         timestampMs:(double)timestampMs
+             metrics:(NSDictionary *)metrics
+          dimensions:(NSDictionary *)dimensions
+{
+#if HAS_ANALYTICS_NATIVE
+  CallstackPerformanceAnalyticsObjC *sdk = [CallstackPerformanceAnalyticsObjC shared];
+  [sdk recordEntryWithName:name
+                 entryType:@"metric"
+               startTimeMs:timestampMs
+                durationMs:0
+                   metrics:metrics
+                dimensions:dimensions];
+#endif
+}
+
 - (NSNumber *)beginThreadBenchmark:(NSString *)name
 {
   @synchronized (self) {

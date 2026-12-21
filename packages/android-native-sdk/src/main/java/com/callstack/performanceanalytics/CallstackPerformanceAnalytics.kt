@@ -39,6 +39,36 @@ object CallstackPerformanceAnalytics {
     return AnalyticsNativeSdk.measure(name, startMark, endMark)
   }
 
+  /** Returns false without queuing an event if any field is invalid. */
+  @JvmStatic
+  fun record(
+    name: String,
+    metrics: Map<String, MetricValue>,
+    dimensions: Map<String, String> = emptyMap(),
+    outcome: MetricOutcome? = null
+  ): Boolean {
+    if (name.isBlank() || metrics.isEmpty()) return false
+    for (key in dimensions.keys) {
+      if (key.isBlank() || key == "entryName" || key == "entryType" ||
+          key == "outcome" || key.startsWith("unit.")) return false
+    }
+
+    val values = mutableMapOf<String, Double>()
+    val labels = dimensions.toMutableMap()
+    for ((key, metric) in metrics) {
+      if (key.isBlank() || key == "performanceStartTimeMs" || key == "performanceDurationMs") return false
+      if (!metric.value.isFinite() || metric.unit.isBlank()) return false
+      values[key] = metric.value
+      labels["unit.$key"] = metric.unit
+    }
+    if (outcome != null) labels["outcome"] = outcome.name.lowercase()
+
+    val timestampMs = System.currentTimeMillis().toDouble()
+    val entry = PerformanceEntry(name, "metric", timestampMs, 0.0, values, labels)
+    AnalyticsNativeSdk.recordEntry(entry)
+    return true
+  }
+
   @JvmStatic
   fun recordEntry(entry: PerformanceEntry) {
     AnalyticsNativeSdk.recordEntry(entry)

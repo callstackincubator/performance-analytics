@@ -1,5 +1,9 @@
 package com.callstack.performanceanalytics
 
+data class MetricValue(val value: Double, val unit: String)
+
+enum class MetricOutcome { SUCCESS, FAILURE }
+
 data class PerformanceEntry(
   val name: String,
   val entryType: String,
@@ -9,6 +13,12 @@ data class PerformanceEntry(
   val dimensions: Map<String, String> = emptyMap(),
   val attributes: Map<String, Any?> = emptyMap()
 )
+
+/** The lab wire format has a single string map. A metric and a dimension can share a key. */
+internal fun PerformanceEntry.labMetricDetail(): Map<String, String> = buildMap(metrics.size + dimensions.size) {
+  for ((key, value) in metrics) put("metric.$key", value.toString())
+  for ((key, label) in dimensions) put("dimension.$key", label)
+}
 
 object ManualPerformanceEntries {
   private val lock = Any()
@@ -67,9 +77,10 @@ object ManualPerformanceEntries {
         putIfAbsent("entryName", entry.name)
       }
 
+      val sampleTime = if (entry.entryType == "metric") entry.startTimeMs.toLong() else timestamp
       MetricSample(
         type = "performance",
-        timestamp = timestamp,
+        timestamp = sampleTime,
         metrics = metrics,
         dimensions = dimensions,
         attributes = entry.attributes

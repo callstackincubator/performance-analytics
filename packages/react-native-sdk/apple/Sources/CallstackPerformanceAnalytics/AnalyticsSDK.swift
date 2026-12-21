@@ -42,12 +42,12 @@ final class AnalyticsSDK: NSObject {
   private var enableTouchTracking: Bool = true
   private var labOverrides: LabOverrides?
   private(set) var labConfig: LabModeConfig?
-  private var isForeground: Bool = false
   private var appStartEpochMs: Int64 = 0
   private var sessionId: String?
   private var deviceInfo: [String: Any]?
   private var sessionMetadata: [String: Any]?
   private var timer: DispatchSourceTimer?
+  private var uploadTimer: DispatchSourceTimer?
   private let dataStore = DataStore()
   private var metricKitHitches: MetricKitHitchCollector?
   private var didRecordStartupTiming = false
@@ -126,7 +126,6 @@ final class AnalyticsSDK: NSObject {
       self.observeFCPAfterActivation = nil
     }
     queue.async {
-      self.isForeground = true
       AnalyticsLogger.d("App entered foreground.")
       guard self.apiKey != nil else {
         AnalyticsLogger.d("Foreground ignored: setup() not called yet.")
@@ -143,12 +142,11 @@ final class AnalyticsSDK: NSObject {
   @objc(handleDidEnterBackground)
   func handleDidEnterBackground() {
     queue.async {
-      self.isForeground = false
       AnalyticsLogger.d("App entered background.")
       if !self.enableBackgroundSampling {
         self.stopSampling()
       }
-      self.flushToDisk()
+      self.sealAndUpload()
       BackgroundTransport.shared.scheduleBackgroundUpload()
     }
   }
@@ -177,6 +175,13 @@ final class AnalyticsSDK: NSObject {
     LabMode.compiledIn && LabMode.resolve(warn: { _ in }) != nil
   }
 
+  func recordLabMetric(_ entry: MargeloAnalyticsPerformanceEntry) {
+    let tm = LabSink.nowMs()
+    queue.async {
+      LabSink.shared.recordEvent(name: entry.name, kind: "native", tm: tm, detail: entry.labMetricDetail())
+    }
+  }
+
   func setup(host: URL, apiKey: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool, autoInjectFCP: Bool = true, enableTouchTracking: Bool = true) {
     queue.async {
       self.handleEarlyInitializationLocked()
@@ -194,9 +199,9 @@ final class AnalyticsSDK: NSObject {
       self.enableTouchTracking = enableTouchTracking
       if let lab { LabSink.shared.start(config: lab) }
       self.ensureSession()
-      let movedSessions = self.dataStore.promoteStaleCurrentSessions(activeSessionId: self.sessionId)
+      self.requestUpload()
       AnalyticsLogger.i(
-        "Setup received. sampleIntervalMs=\(Int(self.sampleIntervalMs)) backgroundSampling=\(enableBackgroundSampling) tokenPresent=\(!apiKey.isEmpty) promoted=\(movedSessions)"
+        "Setup received. sampleIntervalMs=\(Int(self.sampleIntervalMs)) backgroundSampling=\(enableBackgroundSampling) tokenPresent=\(!apiKey.isEmpty)"
       )
       if self.metricKitHitches == nil && lab == nil {
         self.metricKitHitches = MetricKitHitchCollector { [weak self] timestamp, metrics, dimensions in
@@ -229,17 +234,25 @@ final class AnalyticsSDK: NSObject {
       }
       AnalyticsLogger.i("flushNow() requested.")
       self.ensureSession()
-      self.collectAndBufferSample {
-        self.flushToDisk()
-        let uploadResult = BackgroundTransport.shared.flushPending(dataStore: self.dataStore, host: self.host, apiKey: self.apiKey)
-        AnalyticsLogger.i("flushNow() uploadPending result=\(uploadResult)")
-      }
+      self.sealAndUpload()
     }
+  }
+
+  private func sealAndUpload() {
+    flushToDisk(seal: true)
+    requestUpload()
+  }
+
+  private func requestUpload() {
+    guard let host, let apiKey else { return }
+    BackgroundTransport.shared.requestUpload(dataStore: dataStore, host: host, apiKey: apiKey)
   }
 
   func readStoredPayloadFilesForDebug(completion: @escaping ([String: [[String: String]]]) -> Void) {
     queue.async {
-      completion(self.dataStore.readStoredPayloadFilesForDebug())
+      self.flushToDisk()
+      let files = self.dataStore.readStoredPayloadFilesForDebug()
+      completion(files)
     }
   }
 
@@ -261,7 +274,7 @@ final class AnalyticsSDK: NSObject {
       self.resetEnvironmentalMetricsState()
       AnalyticsLogger.i("Created sessionId=\(self.sessionId ?? "nil")")
     }
-    let movedSessions = self.dataStore.promoteStaleCurrentSessions(activeSessionId: self.sessionId)
+    let movedSessions = self.dataStore.promoteStaleCurrentSessions()
     if movedSessions > 0 {
       AnalyticsLogger.i("Promoted stale session files during early init: \(movedSessions)")
     }
@@ -379,22 +392,29 @@ final class AnalyticsSDK: NSObject {
     }
     self.timer = timer
     timer.resume()
+
+    let uploadTimer = DispatchSource.makeTimerSource(queue: queue)
+    let interval = DispatchTimeInterval.seconds(60)
+    uploadTimer.schedule(deadline: .now() + interval, repeating: interval)
+    uploadTimer.setEventHandler { [weak self] in
+      self?.sealAndUpload()
+    }
+    self.uploadTimer = uploadTimer
+    uploadTimer.resume()
     AnalyticsLogger.i("Sampling started with intervalMs=\(Int(sampleIntervalMs))")
   }
 
   private func stopSampling() {
     timer?.cancel()
     timer = nil
+    uploadTimer?.cancel()
+    uploadTimer = nil
     AnalyticsLogger.i("Sampling stopped.")
   }
 
-  private func collectAndBufferSample(onComplete: (() -> Void)? = nil) {
-    bufferFrames()
+  private func collectAndBufferSample() {
     getJSHeapInfoAsync { [weak self] jsHeapInfo in
-      guard let self else {
-        onComplete?()
-        return
-      }
+      guard let self else { return }
 
       let timestamp = Int64(Date().timeIntervalSince1970 * 1000)
       var memoryMetrics = MetricsCollector.collectMemory()
@@ -404,15 +424,13 @@ final class AnalyticsSDK: NSObject {
       dataStore.addSample(type: "memory", timestamp: timestamp, metrics: memoryMetrics)
       dataStore.addSample(type: "cpu", timestamp: timestamp, metrics: MetricsCollector.collectCPU())
       bufferEnvironmentalSamples(timestamp: timestamp)
-      bufferRuntimePerformanceEntrySamples(timestamp: timestamp)
-      bufferManualPerformanceEntrySamples(timestamp: timestamp)
       AnalyticsLogger.d("Collected memory/cpu/env samples at ts=\(timestamp) sessionId=\(self.sessionId ?? "nil")")
 
-      if !isForeground && !enableBackgroundSampling {
+      if timer != nil {
         flushToDisk()
+      } else {
+        sealAndUpload()
       }
-
-      onComplete?()
     }
   }
 
@@ -485,7 +503,7 @@ final class AnalyticsSDK: NSObject {
     }
   }
 
-  private func flushToDisk() {
+  private func flushToDisk(seal: Bool = false) {
     bufferFrames()
     let timestamp = Int64(Date().timeIntervalSince1970 * 1000)
     bufferRuntimePerformanceEntrySamples(timestamp: timestamp)
@@ -500,7 +518,8 @@ final class AnalyticsSDK: NSObject {
     dataStore.flushCurrentSessionToDisk(
       sessionId: sessionId,
       device: deviceInfo,
-      sessionMetadata: metadata
+      sessionMetadata: metadata,
+      seal: seal
     )
     AnalyticsLogger.d("flushToDisk() completed for sessionId=\(sessionId)")
   }
@@ -650,9 +669,10 @@ final class AnalyticsSDK: NSObject {
       dimensions["entryType"] = dimensions["entryType"] ?? entry.entryType
       dimensions["entryName"] = dimensions["entryName"] ?? entry.name
 
+      guard let sampleTime = entry.sampleTimestamp(drainedAt: timestamp) else { continue }
       dataStore.addSample(
         type: "performance",
-        timestamp: timestamp,
+        timestamp: sampleTime,
         metrics: metrics,
         dimensions: dimensions
       )
