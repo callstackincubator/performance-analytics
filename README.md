@@ -25,8 +25,8 @@ bun run start
 ```
 
 Press `i` or `a` in the dev server to open the example on iOS or Android.
-Enter an instance URL and project ingest key, then tap **Start recording**.
-**Flush samples** persists the active session and asks the SDK to upload completed sessions.
+Enter an instance URL and public project ID, then tap **Start recording**.
+**Flush samples** queues the samples recorded so far for upload.
 See the [Nitro UI package guide](packages/nitro-sdk/README.md) to integrate another app.
 
 ## React Native Usage
@@ -40,7 +40,7 @@ import { PerformanceAnalytics } from '@callstack/react-native-performance-analyt
 
 PerformanceAnalytics.init({
   host: 'https://perf.example.com',
-  apiKey: 'ps_your_project_ingest_key',
+  apiKey: 'your_project_id',
   sampleIntervalMs: 10_000,
   enableBackgroundSampling: false,
 });
@@ -49,11 +49,9 @@ PerformanceAnalytics.flushNow();
 const files = await PerformanceAnalytics.readStoredPayloadFilesForDebug();
 ```
 
-Create a project and an API key in your instance's **Settings** screen.
-`host` is the instance's base URL, including any deployment path. It is required
-for both hosted and self-hosted installations; there is no implicit destination.
-The key determines the project that owns the uploaded data. Use a different key
-for each app, and revoke a key in the instance to stop accepting its uploads.
+Copy the public project ID from **Settings → General** into `apiKey`.
+Keep CLI keys out of the app. Set `host` to the base URL of your hosted or
+self-hosted instance, including any deployment path.
 
 The `apiToken` configuration field has been replaced by `apiKey`. Both native
 SDKs also require the instance host. Invalid host URLs and empty keys throw
@@ -246,18 +244,105 @@ The Android and iOS SDKs expose `CallstackPerformanceAnalytics` with these metho
 - `readStoredPayloadFilesForDebug()` (debug helper: returns `current` and `pending` JSON files)
 - `mark(...)`
 - `measure(...)`
+- `record(...)`
 - `recordEntry(...)`
 
-Upload request bodies are sent to `POST <host>/api/v1/sessions` as gzip-compressed
-JSON (`Content-Encoding: gzip`), authenticated with `x-api-key`. Device details,
-session metadata, and samples retain their native schema and units.
+### Incremental uploads
 
-A session lasts for one app process. `flushNow()` persists the active session,
-but uploads only completed sessions from previous app processes. Restart the
-app and flush to send a completed session. The server commits sessions before
-acknowledging them and deduplicates retries by project and session ID.
+One process creates one session. The SDK checkpoints samples locally, then seals
+a chunk every 60 seconds while sampling, when the app enters the background,
+and on `flushNow()`. The next chunk contains only new samples. Background execution
+and network availability determine when the server receives each upload.
+`flushNow()` requests delivery and returns without waiting for the network.
 
-### Thread benchmarks
+Upgrade your server before updating the SDK. It must handle
+`POST <host>/api/v1/sessions/chunks` with gzip-compressed JSON and the
+`x-api-key` header. Each chunk carries the same `sessionId`, its own `chunkId`,
+device information, session metadata and samples. The server deduplicates
+retries by project, session and chunk. It echoes the `chunkId` once the upload
+has been committed or queued for hosted import.
+The SDK keeps each sealed file until it receives that acknowledgment.
+On the next launch, it also sends the last checkpoint from an interrupted
+session. Completed files saved by earlier SDKs use `POST <host>/api/v1/sessions`.
+
+## Custom measurements
+
+Use `record` once per event to keep related measurements together. For example,
+when a chat sync ends, record its ready time and the number of events fetched.
+
+```ts
+import { PerformanceAnalytics } from '@callstack/react-native-performance-analytics';
+
+PerformanceAnalytics.record('chat.sync', {
+  metrics: {
+    readyMs: { value: 420, unit: 'ms' },
+    fetchedCount: { value: 120, unit: 'count' },
+  },
+  dimensions: { source: 'push' },
+  outcome: 'success',
+});
+```
+
+```swift
+import CallstackPerformanceAnalytics
+
+let ready = MetricValue(420, unit: "ms")
+let fetched = MetricValue(120, unit: "count")
+let metrics = ["readyMs": ready, "fetchedCount": fetched]
+CallstackPerformanceAnalytics.shared.record(
+  "chat.sync", metrics: metrics, dimensions: ["source": "push"], outcome: .success
+)
+```
+
+```kotlin
+import com.callstack.performanceanalytics.CallstackPerformanceAnalytics
+import com.callstack.performanceanalytics.MetricOutcome
+import com.callstack.performanceanalytics.MetricValue
+
+val ready = MetricValue(420.0, "ms")
+val fetched = MetricValue(120.0, "count")
+val metrics = mapOf("readyMs" to ready, "fetchedCount" to fetched)
+val dimensions = mapOf("source" to "push")
+CallstackPerformanceAnalytics.record("chat.sync", metrics, dimensions, MetricOutcome.SUCCESS)
+```
+
+Use stable names, include the unit in each field name, and choose dimensions
+with a small set of possible values. Avoid user identifiers and personal data.
+Dimensions and outcome (`success` or `failure`) are optional. Supply the outcome
+on both successful and failed attempts to measure failure rates.
+In Platform, open **Performance → Custom measurements** and select
+`chat.sync / readyMs (ms)`. Group by `source` to compare sync triggers.
+
+`record` returns `true` when queued. It returns `false` and skips the whole event
+for an empty metric set, non-finite value, blank name or unit, or reserved key.
+The SDK reserves `performanceStartTimeMs` and `performanceDurationMs` in metrics,
+and `entryName`, `entryType`, `outcome` and the `unit.` prefix in dimensions.
+
+### React render profiling
+
+Wrap the subtree you want to measure in `RenderProfiler` and use the same
+component ID across visits.
+
+```tsx
+import { RenderProfiler } from '@callstack/react-native-performance-analytics';
+
+function ChatScreen() {
+  return (
+    <RenderProfiler id="Chat">
+      <ChatMessages />
+    </RenderProfiler>
+  );
+}
+```
+
+Each committed render records a `react.render` event with `component` and
+`phase` dimensions. `actualDurationMs` measures React's render work for that
+commit. `baseDurationMs` estimates the cost of rendering the whole subtree
+without memoization. These timings exclude native drawing. React enables
+profiler callbacks in development and in profiling-enabled production builds.
+Standard release builds omit the callbacks.
+
+## Thread benchmarks
 
 React Native and Nitro UI export `ThreadBenchmark` on Android and iOS.
 Import it from the adapter your app uses. Swift apps can construct
@@ -354,6 +439,8 @@ yarn typecheck
 yarn lint
 yarn workspace @callstack/performance-analytics-example-expo exec tsc --noEmit
 yarn build:ios-native:spm
+cd apps/example-react-native/android
+./gradlew :performance-analytics-android:testDebugUnitTest -PmargeloAnalyticsSdkEnableLogging=false
 ```
 
 ## License

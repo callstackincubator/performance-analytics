@@ -1,0 +1,73 @@
+import XCTest
+@testable import CallstackPerformanceAnalytics
+
+final class SessionChunksTests: XCTestCase {
+  func testCheckpointSurvivesRestartWithoutReplayingSealedSamples() throws {
+    let temporary = FileManager.default.temporaryDirectory
+    let name = UUID().uuidString
+    let directory = temporary.appendingPathComponent(name)
+    defer { try? FileManager.default.removeItem(at: directory) }
+
+    let store = DataStore(directory: directory)
+    func persist(seal: Bool) {
+      store.flushCurrentSessionToDisk(
+        sessionId: "session",
+        device: ["appStartEpochMs": 100],
+        sessionMetadata: ["appStartType": "cold"],
+        seal: seal
+      )
+    }
+
+    store.addSample(type: "cpu", timestamp: 101, metrics: ["cpuUsagePercent": 3.5])
+    persist(seal: false)
+    let movedWhileActive = store.promoteStaleCurrentSessions()
+    XCTAssertEqual(movedWhileActive, 0)
+    let active = store.readStoredPayloadFilesForDebug()
+    persist(seal: true)
+    persist(seal: true)
+    let sealed = store.readStoredPayloadFilesForDebug()
+    XCTAssertEqual(sealed["current"]?.count, 0)
+    XCTAssertEqual(sealed["pending"]?.count, 1)
+    XCTAssertEqual(active["current"]?.first?["fileName"], sealed["pending"]?.first?["fileName"])
+
+    store.addSample(type: "cpu", timestamp: 102, metrics: ["cpuUsagePercent": 4.5])
+    persist(seal: false)
+    let restarted = DataStore(directory: directory)
+    let moved = restarted.promoteStaleCurrentSessions()
+    XCTAssertEqual(moved, 1)
+    let pending = restarted.pendingPayloadFiles()
+    XCTAssertEqual(pending.count, 2)
+    var timestamps: [Int] = []
+    for file in pending {
+      let data = try Data(contentsOf: file)
+      let json = try JSONSerialization.jsonObject(with: data)
+      let chunk = try XCTUnwrap(json as? [String: Any])
+      let chunkId = try XCTUnwrap(chunk["chunkId"] as? String)
+      let device = try XCTUnwrap(chunk["device"] as? [String: Int])
+      let metadata = try XCTUnwrap(chunk["sessionMetadata"] as? [String: String])
+      XCTAssertEqual(file.lastPathComponent, "chunk-\(chunkId).json")
+      XCTAssertEqual(chunk["sessionId"] as? String, "session")
+      XCTAssertEqual(device["appStartEpochMs"], 100)
+      XCTAssertEqual(metadata["appStartType"], "cold")
+      let samples = try XCTUnwrap(chunk["samples"] as? [[String: Any]])
+      for sample in samples {
+        let timestamp = try XCTUnwrap(sample["timestamp"] as? Int)
+        timestamps.append(timestamp)
+      }
+    }
+    timestamps.sort()
+    XCTAssertEqual(timestamps, [101, 102])
+  }
+
+  func testOnlyMatchingSuccessfulAcknowledgmentAllowsDeletion() {
+    let body = Data(#"{"chunkId":"abc","duplicate":true}"#.utf8)
+    let retry = BackgroundTransport.acknowledged(status: 200, body: body, chunkId: "abc")
+    let wrong = BackgroundTransport.acknowledged(status: 201, body: body, chunkId: "def")
+    let noBody = BackgroundTransport.acknowledged(status: 200, body: nil, chunkId: "abc")
+    let failed = BackgroundTransport.acknowledged(status: 503, body: body, chunkId: "abc")
+    XCTAssertTrue(retry)
+    XCTAssertFalse(wrong)
+    XCTAssertFalse(noBody)
+    XCTAssertFalse(failed)
+  }
+}

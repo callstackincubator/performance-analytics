@@ -1,10 +1,14 @@
 import MargeloAnalyticsSdk from './NativeMargeloAnalyticsSdk';
 import { installAutoLifecycleKeyboardTracking } from './internals/installAutoLifecycleKeyboardTracking';
 import { getAppStartType } from './internals/startupMarks';
+import { createMeasurements } from './measurements';
 import type { AnalyticsConfig } from './AnalyticsConfig';
 import type { DebugStoredPayloadFiles } from './types';
 
-/** Records performance data and uploads completed sessions to your instance. */
+const { record, onRender } = createMeasurements(MargeloAnalyticsSdk);
+export { onRender };
+
+/** Records performance data and uploads it to your instance in chunks. */
 export const PerformanceAnalytics = {
   /** Configure the instance and begin recording this app process's session. */
   init(config: AnalyticsConfig): void {
@@ -39,10 +43,13 @@ export const PerformanceAnalytics = {
     getAppStartType();
   },
 
+  /** Queue a named event with numeric metrics and units. Returns false on invalid input. */
+  record,
+
   /** The first visible launch type, or undefined while its native anchor is unavailable. */
   getAppStartType,
 
-  /** Persist current samples and upload completed sessions; the active session stays local. */
+  /** Queue the current samples for upload without ending this process’s session. */
   flushNow(): void {
     MargeloAnalyticsSdk.flushNow();
   },

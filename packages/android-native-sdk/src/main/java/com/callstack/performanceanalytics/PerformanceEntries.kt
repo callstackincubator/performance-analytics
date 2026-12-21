@@ -1,5 +1,9 @@
 package com.callstack.performanceanalytics
 
+data class MetricValue(val value: Double, val unit: String)
+
+enum class MetricOutcome { SUCCESS, FAILURE }
+
 data class PerformanceEntry(
   val name: String,
   val entryType: String,
@@ -67,9 +71,10 @@ object ManualPerformanceEntries {
         putIfAbsent("entryName", entry.name)
       }
 
+      val sampleTime = if (entry.entryType == "metric") entry.startTimeMs.toLong() else timestamp
       MetricSample(
         type = "performance",
-        timestamp = timestamp,
+        timestamp = sampleTime,
         metrics = metrics,
         dimensions = dimensions,
         attributes = entry.attributes
