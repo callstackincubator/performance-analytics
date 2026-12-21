@@ -65,54 +65,21 @@ final class DataStore {
   private let lock = NSLock()
   private var inMemorySamples: [[String: Any]] = []
 
-  init() {
-    AnalyticsLogger.d("Initialized DataStore.")
+  private var chunkId = UUID().uuidString
+  private let currentDirectory: URL
+  private let pendingDirectory: URL
+
+  init(directory: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]) {
+    let root = directory.appendingPathComponent("margelo-analytics", isDirectory: true)
+    currentDirectory = root.appendingPathComponent("current", isDirectory: true)
+    pendingDirectory = root.appendingPathComponent("pending", isDirectory: true)
+    do {
+      try FileManager.default.createDirectory(at: currentDirectory, withIntermediateDirectories: true)
+      try FileManager.default.createDirectory(at: pendingDirectory, withIntermediateDirectories: true)
+    } catch {
+      AnalyticsLogger.w("Failed to create analytics directories", error: error)
+    }
   }
-
-  private lazy var analyticsDirectory: URL = {
-    let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-      .appendingPathComponent("margelo-analytics", isDirectory: true)
-    do {
-      try FileManager.default.createDirectory(
-        at: directory,
-        withIntermediateDirectories: true,
-        attributes: nil
-      )
-    } catch {
-      AnalyticsLogger.w("Failed to create analytics directory: \(directory.path)", error: error)
-    }
-    return directory
-  }()
-
-  private lazy var currentDirectory: URL = {
-    let directory = analyticsDirectory
-      .appendingPathComponent("current", isDirectory: true)
-    do {
-      try FileManager.default.createDirectory(
-        at: directory,
-        withIntermediateDirectories: true,
-        attributes: nil
-      )
-    } catch {
-      AnalyticsLogger.w("Failed to create current directory: \(directory.path)", error: error)
-    }
-    return directory
-  }()
-
-  private lazy var pendingDirectory: URL = {
-    let directory = analyticsDirectory
-      .appendingPathComponent("pending", isDirectory: true)
-    do {
-      try FileManager.default.createDirectory(
-        at: directory,
-        withIntermediateDirectories: true,
-        attributes: nil
-      )
-    } catch {
-      AnalyticsLogger.w("Failed to create pending directory: \(directory.path)", error: error)
-    }
-    return directory
-  }()
 
   func addSample(
     type: String,
@@ -137,96 +104,58 @@ final class DataStore {
     lock.unlock()
   }
 
-  func promoteStaleCurrentSessions(activeSessionId: String?) -> Int {
-    let activeFileName = activeSessionId.map { sessionFileName(sessionId: $0) }
-    let currentFiles = (try? FileManager.default.contentsOfDirectory(
-      at: currentDirectory,
-      includingPropertiesForKeys: [.isRegularFileKey],
-      options: [.skipsHiddenFiles]
-    )) ?? []
-    var movedFiles = 0
+  private var activeFileName: String { "chunk-\(chunkId).json" }
 
-    for fileURL in currentFiles {
-      guard fileURL.pathExtension.lowercased() == "json" else {
-        continue
-      }
-      if let activeFileName, fileURL.lastPathComponent == activeFileName {
-        continue
-      }
-
-      let pendingFileURL = pendingDirectory.appendingPathComponent(fileURL.lastPathComponent)
-      if FileManager.default.fileExists(atPath: pendingFileURL.path) {
-        do {
-          try FileManager.default.removeItem(at: pendingFileURL)
-        } catch {
-          AnalyticsLogger.w("Failed to replace pending payload: \(pendingFileURL.lastPathComponent)", error: error)
-        }
-      }
+  func promoteStaleCurrentSessions() -> Int {
+    lock.lock()
+    defer { lock.unlock() }
+    var moved = 0
+    for file in jsonPayloadFiles(in: currentDirectory) where file.lastPathComponent != activeFileName {
+      let pending = pendingDirectory.appendingPathComponent(file.lastPathComponent)
       do {
-        try FileManager.default.moveItem(at: fileURL, to: pendingFileURL)
-        movedFiles += 1
-        AnalyticsLogger.d("Promoted completed session file to pending: \(fileURL.lastPathComponent)")
+        try FileManager.default.moveItem(at: file, to: pending)
+        moved += 1
       } catch {
-        // Ignore promotion errors; a future app start can retry.
-        AnalyticsLogger.w("Failed to promote session file to pending: \(fileURL.lastPathComponent)", error: error)
+        AnalyticsLogger.w("Failed to promote stale checkpoint", error: error)
       }
     }
-
-    return movedFiles
+    return moved
   }
 
+  // Checkpoints replace the active file until a single atomic rename hands it to the uploader.
   func flushCurrentSessionToDisk(
     sessionId: String,
     device: [String: Any],
-    sessionMetadata: [String: Any] = [:]
+    sessionMetadata: [String: Any] = [:],
+    seal: Bool = false
   ) {
     lock.lock()
-    let bufferedSamples = inMemorySamples
-    inMemorySamples.removeAll()
-    lock.unlock()
-
-    guard !bufferedSamples.isEmpty else {
-      AnalyticsLogger.d("Session flush skipped: no buffered samples.")
-      return
-    }
-
-    let sessionFileURL = currentSessionFileURL(sessionId: sessionId)
-    var mergedSamples = readSamplesFromPayload(fileURL: sessionFileURL)
-    mergedSamples.append(contentsOf: bufferedSamples)
-
-    var payload: [String: Any] = [
+    defer { lock.unlock() }
+    guard !inMemorySamples.isEmpty else { return }
+    let file = currentDirectory.appendingPathComponent(activeFileName)
+    let payload: [String: Any] = [
       "sessionId": sessionId,
+      "chunkId": chunkId,
       "device": device,
-      "samples": mergedSamples,
+      "sessionMetadata": sessionMetadata,
+      "samples": inMemorySamples,
     ]
-    if !sessionMetadata.isEmpty {
-      payload["sessionMetadata"] = sessionMetadata
-    }
-
-    guard let data = try? JSONSerialization.data(withJSONObject: payload) else {
-      AnalyticsLogger.w("Failed to serialize session payload for sessionId=\(sessionId)")
-      return
-    }
-
     do {
-      try data.write(to: sessionFileURL, options: .atomic)
-      AnalyticsLogger.d(
-        "Flushed \(bufferedSamples.count) samples to \(sessionFileURL.lastPathComponent) (total \(mergedSamples.count))"
-      )
+      let data = try JSONSerialization.data(withJSONObject: payload)
+      try data.write(to: file, options: .atomic)
+      guard seal else { return }
+
+      let pending = pendingDirectory.appendingPathComponent(activeFileName)
+      try FileManager.default.moveItem(at: file, to: pending)
+      inMemorySamples.removeAll()
+      chunkId = UUID().uuidString
     } catch {
-      AnalyticsLogger.w("Failed to write session payload: \(sessionFileURL.path)", error: error)
+      AnalyticsLogger.w("Failed to persist chunk \(chunkId)", error: error)
     }
   }
 
   func pendingPayloadFiles() -> [URL] {
-    let urls = (try? FileManager.default.contentsOfDirectory(
-      at: pendingDirectory,
-      includingPropertiesForKeys: [.isRegularFileKey],
-      options: [.skipsHiddenFiles]
-    )) ?? []
-    let files = urls.filter { $0.pathExtension.lowercased() == "json" }
-    AnalyticsLogger.d("Pending upload files: \(files.count)")
-    return files
+    jsonPayloadFiles(in: pendingDirectory)
   }
 
   func readPayload(from fileURL: URL) -> Data? {
@@ -252,25 +181,6 @@ final class DataStore {
       "current": readDebugPayloadFiles(in: currentDirectory),
       "pending": readDebugPayloadFiles(in: pendingDirectory),
     ]
-  }
-
-  private func sessionFileName(sessionId: String) -> String {
-    return "session-\(sessionId).json"
-  }
-
-  private func currentSessionFileURL(sessionId: String) -> URL {
-    return currentDirectory.appendingPathComponent(sessionFileName(sessionId: sessionId))
-  }
-
-  private func readSamplesFromPayload(fileURL: URL) -> [[String: Any]] {
-    guard let payloadData = try? Data(contentsOf: fileURL),
-          let jsonObject = try? JSONSerialization.jsonObject(with: payloadData),
-          let payload = jsonObject as? [String: Any],
-          let samples = payload["samples"] as? [[String: Any]]
-    else {
-      return []
-    }
-    return samples
   }
 
   private func readDebugPayloadFiles(in directory: URL) -> [[String: String]] {

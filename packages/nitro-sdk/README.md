@@ -10,7 +10,7 @@ import { PerformanceAnalytics } from '@callstack/nitro-performance-analytics';
 
 PerformanceAnalytics.init({
   host: 'https://perf.example.com',
-  apiKey: 'ps_your_project_ingest_key',
+  apiKey: 'your_project_id',
 });
 
 PerformanceAnalytics.flushNow();
@@ -20,7 +20,9 @@ Call `init` before mounting your root to include startup in the recording.
 The default sampling interval is 10 seconds. Use `sampleIntervalMs`,
 `enableBackgroundSampling` (default false), `autoInjectFCP` (default true)
 and `enableTouchTracking` (default true) to configure native collection.
-`flushNow` persists current samples and requests upload of completed sessions.
+The SDK queues new samples for upload every 60 seconds and on backgrounding.
+Call `flushNow()` to queue them immediately. The server must support
+[incremental uploads](../../README.md#incremental-uploads).
 
 ## iOS
 

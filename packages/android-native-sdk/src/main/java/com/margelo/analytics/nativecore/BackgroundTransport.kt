@@ -13,6 +13,7 @@ import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.TimeUnit
@@ -45,6 +46,7 @@ object BackgroundTransport {
     )
   }
 
+  @Synchronized
   fun uploadPending(dataStore: DataStore, host: String?, apiKey: String?): Boolean {
     if (host.isNullOrBlank() || apiKey.isNullOrBlank()) {
       AnalyticsLogger.w("Upload requires a configured host and API key.")
@@ -59,7 +61,10 @@ object BackgroundTransport {
     payloadFiles.forEach { file ->
       AnalyticsLogger.d("Uploading payload file: ${file.name}")
       val payload = dataStore.readPayload(file) ?: return false
-      if (!sendPayload(payload, host, apiKey)) {
+      val fileName = file.nameWithoutExtension
+      val chunkId = if (fileName.startsWith("chunk-")) fileName.removePrefix("chunk-") else null
+      val sent = sendPayload(payload, host, apiKey, chunkId)
+      if (!sent) {
         AnalyticsLogger.w("Upload failed for payload file: ${file.name}")
         return false
       }
@@ -70,9 +75,10 @@ object BackgroundTransport {
     return true
   }
 
-  private fun sendPayload(payload: String, host: String, apiKey: String): Boolean {
+  private fun sendPayload(payload: String, host: String, apiKey: String, chunkId: String?): Boolean {
     return try {
-      val endpoint = host.trimEnd('/') + "/api/v1/sessions"
+      val route = if (chunkId == null) "/api/v1/sessions" else "/api/v1/sessions/chunks"
+      val endpoint = host.trimEnd('/') + route
       val url = URL(endpoint)
       val connection = (url.openConnection() as HttpURLConnection).apply {
         requestMethod = "POST"
@@ -84,14 +90,20 @@ object BackgroundTransport {
         setRequestProperty("x-api-key", apiKey)
       }
 
-      GZIPOutputStream(connection.outputStream).use { output ->
-        output.write(payload.toByteArray(Charsets.UTF_8))
+      try {
+        GZIPOutputStream(connection.outputStream).use { output ->
+          val content = payload.toByteArray(Charsets.UTF_8)
+          output.write(content)
+        }
+        val code = connection.responseCode
+        if (code !in 200..299) return false
+        if (chunkId == null) return true
+        val body = connection.inputStream.bufferedReader().use { it.readText() }
+        val acknowledgment = JSONObject(body)
+        acknowledgment.optString("chunkId") == chunkId
+      } finally {
+        connection.disconnect()
       }
-
-      val code = connection.responseCode
-      connection.disconnect()
-      AnalyticsLogger.d("Upload HTTP status: $code")
-      code in 200..299
     } catch (error: Throwable) {
       AnalyticsLogger.e("Upload request failed.", error)
       false

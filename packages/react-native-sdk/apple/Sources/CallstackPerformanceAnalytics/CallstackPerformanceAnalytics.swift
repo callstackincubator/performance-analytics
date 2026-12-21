@@ -92,6 +92,37 @@ public final class CallstackPerformanceAnalytics: NSObject {
     return ManualPerformanceEntries.shared.measure(name: name, startMark: startMark, endMark: endMark)
   }
 
+  /// Returns false without queuing an event if any field is invalid.
+  @discardableResult
+  public func record(
+    _ name: String,
+    metrics: [String: MetricValue],
+    dimensions: [String: String] = [:],
+    outcome: MetricOutcome? = nil
+  ) -> Bool {
+    guard !name.allSatisfy(\.isWhitespace), !metrics.isEmpty else { return false }
+    for key in dimensions.keys {
+      guard !key.allSatisfy(\.isWhitespace), key != "entryName", key != "entryType",
+            key != "outcome", !key.hasPrefix("unit.") else { return false }
+    }
+
+    var values: [String: NSNumber] = [:]
+    var labels = dimensions
+    for (key, metric) in metrics {
+      guard !key.allSatisfy(\.isWhitespace), key != "performanceStartTimeMs",
+            key != "performanceDurationMs", metric.value.isFinite,
+            !metric.unit.allSatisfy(\.isWhitespace) else { return false }
+      values[key] = NSNumber(value: metric.value)
+      labels["unit.\(key)"] = metric.unit
+    }
+    labels["outcome"] = outcome?.rawValue
+
+    let timestampMs = Date().timeIntervalSince1970 * 1000
+    recordEntry(name: name, entryType: "metric", startTimeMs: timestampMs,
+                durationMs: 0, metrics: values, dimensions: labels)
+    return true
+  }
+
   @objc(recordEntry:)
   public func recordEntry(_ entry: MargeloAnalyticsPerformanceEntry) {
     ManualPerformanceEntries.shared.record(entry: entry)

@@ -5,6 +5,8 @@ export {
 export { screenNavigation } from './screenNavigation';
 export type { ScreenPhase, ScreenTransition } from './screenNavigation';
 export type { AnalyticsConfig } from './AnalyticsConfig';
+export type { Measurement, MetricValue } from './measurements';
+export { RenderProfiler, type RenderProfilerProps } from './RenderProfiler';
 export type { DebugPayloadFile, DebugStoredPayloadFiles } from './types';
 export { reactNavigationIntegration } from './integrations/reactNavigationIntegration';
 export type {

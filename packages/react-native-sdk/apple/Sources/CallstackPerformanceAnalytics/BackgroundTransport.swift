@@ -9,6 +9,7 @@ final class BackgroundTransport {
 
   private let taskIdentifier = "com.margeloanalyticssdk.upload"
   private let queue = DispatchQueue(label: "com.margeloanalyticssdk.backgroundtransport")
+  private let uploadQueue = DispatchQueue(label: "com.margeloanalyticssdk.upload", qos: .utility)
   private var didRegisterTask = false
   private var registeredDataStore: DataStore?
   private var registeredHost: URL?
@@ -75,11 +76,14 @@ final class BackgroundTransport {
     #endif
   }
 
-  func flushPending(dataStore: DataStore, host: URL?, apiKey: String?) -> Bool {
-    guard let host, let apiKey, !apiKey.isEmpty else {
-      AnalyticsLogger.w("Upload requires a configured host and API key.")
-      return false
+  func requestUpload(dataStore: DataStore, host: URL, apiKey: String) {
+    uploadQueue.async {
+      let success = self.flushPending(dataStore: dataStore, host: host, apiKey: apiKey)
+      if !success { self.scheduleBackgroundUpload() }
     }
+  }
+
+  private func flushPending(dataStore: DataStore, host: URL, apiKey: String) -> Bool {
     let files = dataStore.pendingPayloadFiles()
     if files.isEmpty {
       AnalyticsLogger.d("No pending payload files to upload.")
@@ -92,7 +96,10 @@ final class BackgroundTransport {
         AnalyticsLogger.w("Upload aborted. Failed reading payload file: \(file.lastPathComponent)")
         return false
       }
-      if !sendPayload(payloadData, host: host, apiKey: apiKey) {
+      let name = file.deletingPathExtension().lastPathComponent
+      let chunkId = name.hasPrefix("chunk-") ? String(name.dropFirst("chunk-".count)) : nil
+      let sent = sendPayload(payloadData, host: host, apiKey: apiKey, chunkId: chunkId)
+      if !sent {
         AnalyticsLogger.w("Upload failed for payload file: \(file.lastPathComponent)")
         return false
       }
@@ -122,14 +129,29 @@ final class BackgroundTransport {
       task.setTaskCompleted(success: false)
       return
     }
-    let success = flushPending(dataStore: dataStore, host: host, apiKey: apiKey)
-    AnalyticsLogger.i("BG upload task completed success=\(success)")
-    task.setTaskCompleted(success: success)
+    uploadQueue.async {
+      let success = self.flushPending(dataStore: dataStore, host: host, apiKey: apiKey)
+      task.setTaskCompleted(success: success)
+    }
   }
   #endif
 
-  private func sendPayload(_ payload: Data, host: URL, apiKey: String) -> Bool {
-    let endpoint = host.appendingPathComponent("api/v1/sessions")
+  private struct Acknowledgment: Decodable {
+    let chunkId: String
+  }
+
+  static func acknowledged(status: Int, body: Data?, chunkId: String?) -> Bool {
+    guard (200...299).contains(status) else { return false }
+    guard let chunkId else { return true }
+    guard let body else { return false }
+    let decoder = JSONDecoder()
+    let acknowledgment = try? decoder.decode(Acknowledgment.self, from: body)
+    return acknowledgment?.chunkId == chunkId
+  }
+
+  private func sendPayload(_ payload: Data, host: URL, apiKey: String, chunkId: String?) -> Bool {
+    let route = chunkId == nil ? "api/v1/sessions" : "api/v1/sessions/chunks"
+    let endpoint = host.appendingPathComponent(route)
     guard let compressedPayload = gzipCompress(payload) else {
       AnalyticsLogger.w("Failed to gzip payload before upload.")
       return false
@@ -149,21 +171,22 @@ final class BackgroundTransport {
 
     let semaphore = DispatchSemaphore(value: 0)
     var isSuccess = false
-    URLSession.shared.dataTask(with: request) { _, response, error in
+    let task = URLSession.shared.dataTask(with: request) { body, response, error in
       if let error {
         AnalyticsLogger.w("Upload request failed.", error: error)
-      }
-      if let response = response as? HTTPURLResponse {
-        isSuccess = (200...299).contains(response.statusCode)
+      } else if let response = response as? HTTPURLResponse {
+        isSuccess = Self.acknowledged(status: response.statusCode, body: body, chunkId: chunkId)
         AnalyticsLogger.d("Upload HTTP status: \(response.statusCode)")
       } else if response == nil {
         AnalyticsLogger.w("Upload response missing HTTPURLResponse.")
       }
       semaphore.signal()
-    }.resume()
+    }
+    task.resume()
 
     let waitResult = semaphore.wait(timeout: .now() + 10)
     if waitResult == .timedOut {
+      task.cancel()
       AnalyticsLogger.w("Upload request timed out waiting for completion.")
       return false
     }
