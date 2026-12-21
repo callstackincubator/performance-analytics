@@ -165,3 +165,8 @@ jobs:
 
       - name: Build iOS native SPM package
         run: xcodebuild -scheme CallstackPerformanceAnalytics -destination 'generic/platform=iOS Simulator' build
+
+      - name: Test the iOS SDK with and without lab mode
+        run: |
+          SIMULATOR=$(xcrun simctl list devices available --json | jq -er '[.devices | to_entries[] | select(.key | contains("SimRuntime.iOS")) | .value[] | select(.name | startswith("iPhone"))][-1].udid')
+          CALLSTACK_REGRESSION_TEST_DEST="platform=iOS Simulator,id=$SIMULATOR" npm --prefix packages/ios-native-sdk test

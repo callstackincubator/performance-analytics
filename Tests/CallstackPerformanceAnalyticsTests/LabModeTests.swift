@@ -33,7 +33,7 @@ final class LabModeTests: XCTestCase {
     XCTAssertEqual(LabMode.clampNormalInterval(100), 1_000)
     XCTAssertEqual(LabMode.clampNormalInterval(10_000), 10_000)
     let ignored = resolve(compiledIn: false, env: [LabMode.hostKey: host],
-                          overrides: LabOverrides(sampleIntervalMs: 100, metrics: ["cpu"]))
+                          overrides: LabOverrides(sampleIntervalMs: 100))
     XCTAssertNil(ignored)
   }
 
@@ -84,7 +84,7 @@ final class LabModeTests: XCTestCase {
     XCTAssertTrue(warnings.isEmpty)
     XCTAssertEqual(LabMode.clampLabInterval(10), 100)
     XCTAssertEqual(LabMode.clampLabInterval(500), 500)
-    let low = resolve(compiledIn: true, env: [LabMode.hostKey: host], overrides: LabOverrides(sampleIntervalMs: 5, metrics: nil))
+    let low = resolve(compiledIn: true, env: [LabMode.hostKey: host], overrides: LabOverrides(sampleIntervalMs: 5))
     XCTAssertEqual(low?.sampleIntervalMs, 100)
   }
 
@@ -102,21 +102,10 @@ final class LabModeTests: XCTestCase {
     XCTAssertEqual(resolve(compiledIn: true, env: [LabMode.hostKey: host, LabMode.screenAwakeKey: "1"])?.screenAwake, true)
   }
 
-  func testPartialFilterWarnsWithoutDisablingLabIsolation() {
-    let env = [LabMode.hostKey: host, LabMode.metricsKey: "memory"]
-    XCTAssertNotNil(resolve(compiledIn: true, env: env))
-    XCTAssertEqual(warnings.count, 1)
-    XCTAssertTrue(warnings[0].contains("CPU and memory"))
-  }
-
-  func testMetricArgumentAndOverridesTakePrecedenceOverEnvironment() {
-    let args = ["-CALLSTACK_REGRESSION_LAB_METRICS", "cpu, memory"]
-    let env = [LabMode.hostKey: host, LabMode.metricsKey: "memory"]
-    XCTAssertNotNil(resolve(compiledIn: true, args: args, env: env))
-    XCTAssertTrue(warnings.isEmpty)
-    let empty = LabOverrides(sampleIntervalMs: nil, metrics: [])
-    XCTAssertNotNil(resolve(compiledIn: true, args: args, env: env, overrides: empty))
-    XCTAssertEqual(warnings.count, 1)
+  func testNonFiniteEventTimesAreRejected() {
+    XCTAssertTrue(LabSink.areFinite(1, nil, 0))
+    XCTAssertFalse(LabSink.areFinite(1, nil, .nan))
+    XCTAssertFalse(LabSink.areFinite(1, .infinity, 0))
   }
 
   // MARK: Collectors
@@ -155,6 +144,14 @@ final class LabModeTests: XCTestCase {
     XCTAssertLessThanOrEqual(largestDrop, 0.002)
   }
 
+  func testFootprintFallsBackToResidentSize() {
+    var info = task_vm_info_data_t()
+    info.resident_size = 7
+    XCTAssertEqual(MetricsCollector.footprintBytes(info), 7)
+    info.phys_footprint = 5
+    XCTAssertEqual(MetricsCollector.footprintBytes(info), 5)
+  }
+
   func testCumulativeCPUIsMonotonic() {
     guard let a = MetricsCollector.collectCumulativeCPUTimeMs() else { return XCTFail("no cpu") }
     var x = 0.0
@@ -162,6 +159,6 @@ final class LabModeTests: XCTestCase {
     XCTAssertNotEqual(x, 1)
     guard let b = MetricsCollector.collectCumulativeCPUTimeMs() else { return XCTFail("no cpu") }
     XCTAssertGreaterThan(b, a)
-    XCTAssertGreaterThan(MetricsCollector.collectPhysFootprintBytes() ?? 0, 0)
+    XCTAssertGreaterThan(MetricsCollector.collectFootprintBytes() ?? 0, 0)
   }
 }

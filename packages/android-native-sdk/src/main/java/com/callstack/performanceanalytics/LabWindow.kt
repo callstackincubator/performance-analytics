@@ -5,16 +5,14 @@ internal class LabWindow {
   enum class Post { SAMPLES, PING, DRAIN, RETRY }
 
   private var deadline: Double? = null
-  private var hasOpened = false
   private var pending: Post? = null
   private var remaining = 0
   private var inFlight = false
   private var stale = false
 
+  /** The last window lost a batch: its close must not acknowledge a drain. Cleared by the next `open`. */
   private var failed = false
-  val recovering: Boolean get() = failed && hasOpened
   private var retries = 0
-  private var deferredHold: Double? = null
   var retryBody: String? = null
     private set
 
@@ -22,19 +20,14 @@ internal class LabWindow {
   val held: Boolean get() = deadline != null
 
   fun open(now: Double, maxMs: Double): Double {
-    hasOpened = true
     failed = false
-    deferredHold = null
     val duration = if (maxMs.isNaN()) 0.0 else maxMs.coerceIn(0.0, LabMode.MAX_HOLD_MS.toDouble())
     deadline = now + duration
     pending = null
     remaining = 0
-    stale = inFlight
+    stale = inFlight || retryBody != null
     return duration
   }
-
-  /** An open acknowledgement must leave even while we suppress idle control reconnects. */
-  fun deferControl(ack: Int?): Boolean = held && ack == null
 
   fun expired(now: Double): Boolean = deadline?.let { now >= it } ?: false
 
@@ -44,13 +37,11 @@ internal class LabWindow {
     if (failed || burstActive) return
     remaining = PINGS_PER_GROUP
     pending = Post.SAMPLES
-    stale = inFlight
   }
 
   fun periodicFlush() {
     if (held || inFlight || pending != null) return
-    // A failed window cannot drain, but a ping-only host must still be able to start the next one.
-    pending = if (recovering) Post.PING else Post.SAMPLES
+    pending = Post.SAMPLES
   }
 
   fun takePost(): Post? {
@@ -70,28 +61,17 @@ internal class LabWindow {
     return post
   }
 
-  /** A sticky ping hold starts after the final drain, never in the middle of its ping burst. */
-  fun requestHold(ms: Double) {
-    if (ms.isFinite() && ms > 0) deferredHold = ms
-  }
-
-  fun takeHold(): Double? {
-    if (burstActive || inFlight || held) return null
-    return deferredHold.also { deferredHold = null }
-  }
-
   /** Keep the exact payload and reserve the in-flight slot throughout backoff. */
   fun retryDelayMs(body: String): Long? {
-    if (retries == 2) {
-      completePost()
+    if (retries == RETRY_DELAYS_MS.size) {
+      if (!completePost()) return null
       failed = true
       pending = null
       remaining = 0
-      deferredHold = null
       return null
     }
     retryBody = body
-    val delay = 100L shl retries
+    val delay = RETRY_DELAYS_MS[retries]
     retries += 1
     return delay
   }
@@ -100,7 +80,7 @@ internal class LabWindow {
     inFlight = false
   }
 
-  /** A late reply frees capacity but its clock sample and hold belong to a previous window. */
+  /** A late reply frees capacity but its clock sample belongs to a previous window. */
   fun completePost(): Boolean {
     inFlight = false
     retryBody = null
@@ -112,5 +92,9 @@ internal class LabWindow {
 
   companion object {
     const val PINGS_PER_GROUP = 5
+    private val RETRY_DELAYS_MS = listOf(100L, 200L)
+
+    /** The longest one batch can take to arrive: every attempt times out but the last one succeeds just in time. */
+    fun deliveryMs(postTimeoutMs: Long): Long = (RETRY_DELAYS_MS.size + 1) * postTimeoutMs + RETRY_DELAYS_MS.sum()
   }
 }

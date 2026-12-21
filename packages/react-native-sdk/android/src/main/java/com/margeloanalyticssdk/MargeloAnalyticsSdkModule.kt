@@ -5,7 +5,6 @@ import com.facebook.jni.HybridData
 import com.facebook.proguard.annotations.DoNotStrip
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
-import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactMarker
 import com.facebook.react.bridge.ReactMarkerConstants
@@ -161,13 +160,8 @@ class MargeloAnalyticsSdkModule(reactContext: ReactApplicationContext) :
     AnalyticsNativeSdk.finishFrameTransition(transition, outcome)
   }
 
-  override fun configureLab(sampleIntervalMs: Double?, metrics: ReadableArray?) {
-    val names = metrics?.let { values -> List(values.size()) { index -> requireNotNull(values.getString(index)) } }
-    AnalyticsNativeSdk.configureLab(sampleIntervalMs, names)
-  }
-
-  override fun labWindow(open: Boolean, maxMs: Double) {
-    if (open) AnalyticsNativeSdk.labHoldFlush(maxMs) else AnalyticsNativeSdk.labReleaseFlush()
+  override fun configureLab(sampleIntervalMs: Double?) {
+    AnalyticsNativeSdk.configureLab(sampleIntervalMs)
   }
 
   override fun labEvent(name: String, kind: String, startMs: Double, durationMs: Double) {

@@ -28,6 +28,4 @@ export type AnalyticsConfig = {
 export type LabConfig = {
   /** Lab sampling interval in ms; floor 100. @default 100 */
   sampleIntervalMs?: number;
-  /** @deprecated Lab protocol v2 always streams CPU and memory together. Omit this filter. */
-  metrics?: Array<'cpu' | 'memory'>;
 };

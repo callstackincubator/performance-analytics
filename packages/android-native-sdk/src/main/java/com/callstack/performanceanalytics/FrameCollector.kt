@@ -117,6 +117,7 @@ internal object FrameCollector {
   @Synchronized
   private fun record(stream: Stream, start: Long, duration: Long, deadline: Long, firstDraw: Boolean, dropped: Int) {
     if (labEnabled) {
+      labStats.recordLost(dropped)
       if (!firstDraw) labStats.record(duration, deadline)
       return
     }

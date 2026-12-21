@@ -1,6 +1,7 @@
 package com.callstack.performanceanalytics
 
 import android.content.Context
+import android.content.pm.PackageManager
 import org.json.JSONObject
 
 /** Resolved lab-mode configuration. Exists only when the build opted in (see [LabMode.compiledIn]). */
@@ -20,20 +21,21 @@ internal data class LabModeConfig(
 }
 
 /** JS-side overrides (`AnalyticsConfig.lab`). Only honored when lab mode is enabled. */
-internal data class LabOverrides(val sampleIntervalMs: Double?, val metrics: List<String>?)
+internal data class LabOverrides(val sampleIntervalMs: Double?)
 
 /**
  * Local-only "lab mode" gate (mirrors the iOS `LabMode`).
  *
- * Lab mode is on only if the app was built with the `CALLSTACK_REGRESSION_LAB` BuildConfig flag, which `callstack regression`'s
- * `perf.init.gradle` injects into the app's release build (`buildConfigField boolean CALLSTACK_REGRESSION_LAB = true`).
+ * Lab mode is on only if the app's manifest carries the [FLAG] meta-data with the value `true`, which `callstack regression`'s
+ * `perf.init.gradle` adds to the app's merged release manifest.
  * Anything else leaves the SDK exactly as in a normal build (10 s default, 1 s floor, no lab sink).
  *
  * The host is fixed: `callstack regression` runs `adb reverse tcp:[LAB_DEVICE_PORT] tcp:<sink port>`, so the app always dials
  * `127.0.0.1:[LAB_DEVICE_PORT]` and no launch argument is needed (a deep-link launch carries none).
  */
 internal object LabMode {
-  const val FLAG_FIELD = "CALLSTACK_REGRESSION_LAB"
+  /** Application meta-data name; must match `perf.init.gradle` in callstack regression. */
+  const val FLAG = "com.callstack.performanceanalytics.CALLSTACK_REGRESSION_LAB"
 
   /** Device-side port of `adb reverse`; must match `ANDROID_LAB_PORT` in callstack regression. */
   const val LAB_DEVICE_PORT = 38917
@@ -46,33 +48,20 @@ internal object LabMode {
   const val MAX_HOLD_MS = 60_000L
 
   /**
-   * True when the host app's `BuildConfig` carries `CALLSTACK_REGRESSION_LAB = true`. Read reflectively: the SDK ships as a prebuilt
-   * AAR, so only the app's own BuildConfig can be switched per build. Absent class or field means off.
+   * True when the app's manifest carries [FLAG] = true. Read from the manifest because the SDK ships as a prebuilt AAR, so only
+   * something the app's own build adds can switch it, and meta-data is found whatever the app's id and namespace are.
    */
-  fun compiledIn(context: Context): Boolean = compiledIn(context.packageName, context.applicationInfo.className)
-
-  /** The same check with its inputs injected, so it is unit-testable. `applicationClassName` covers apps whose id differs from their namespace. */
-  fun compiledIn(packageName: String, applicationClassName: String?): Boolean {
-    val names = listOf("$packageName.BuildConfig", "${applicationClassName?.substringBeforeLast('.', "")}.BuildConfig")
-    for (name in names.distinct()) {
-      val value = try {
-        Class.forName(name).getField(FLAG_FIELD).get(null) as? Boolean
-      } catch (_: Throwable) {
-        null
-      }
-      if (value != null) return value
-    }
-    return false
+  fun compiledIn(context: Context): Boolean = try {
+    context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA).metaData?.getBoolean(FLAG) == true
+  } catch (error: Exception) {
+    AnalyticsLogger.w("Could not read the lab flag from the app's manifest; lab mode off.", error)
+    false
   }
 
   /** Pure resolver (inputs injected so the gate is unit-testable). Returns null when lab mode must stay off. */
   fun resolve(compiledIn: Boolean, overrides: LabOverrides? = null, host: String = DEFAULT_HOST): LabModeConfig? {
     if (!compiledIn) return null
     val requested = overrides?.sampleIntervalMs?.takeIf { it.isFinite() }?.toLong() ?: DEFAULT_LAB_INTERVAL_MS
-    val names = overrides?.metrics?.map { it.trim() }
-    if (names != null && ("cpu" !in names || "memory" !in names)) {
-      AnalyticsLogger.w("Lab protocol v2 requires CPU and memory together. Remove the metrics filter.")
-    }
     return LabModeConfig(host, clampLabInterval(requested))
   }
 

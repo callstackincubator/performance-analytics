@@ -14,8 +14,8 @@ import UIKit
 ///                             "clock":{"t0","t1","th","rtt","n"}?, "sendTm", "held"}
 ///   (v1, before `events`, is the same body without them.)
 ///   POST <host>/lab/retry    same payload and ID. Older hosts reject retries instead of double-counting.
-///   POST <host>/lab/ping     {} -> {"th": <host epoch ms>, "hold"?: <ms>}
-///   GET  <host>/lab/control[?ack=<id>]  long poll, kept open and re-armed after every reply ->
+///   POST <host>/lab/ping     {} -> {"th": <host epoch ms>}
+///   GET  <host>/lab/control?reconnectMs&deliveryMs[&ack=<id>]  long poll, kept open and re-armed after every reply ->
 ///        {"id","cmd":"open","maxMs"} | {"id","cmd":"close"} | {"id","cmd":"snapshot","tag"} | {"id":0,"cmd":"noop"}
 ///
 /// `snapshot` (outside windows only) collects the device state (`LabDeviceState`) on the main thread and buffers it as a `states` entry
@@ -24,13 +24,15 @@ import UIKit
 ///
 /// Control channel: `open` buffers (no network I/O but the idle control socket) for at most `maxMs`, and the re-arm that follows
 /// carries `ack=<id>` so the host knows the window is really open. `close` flushes, pings (a short burst) and posts a batch with
-/// `"drain": <id>`. A host without `/lab/control` (404) leaves the old paths (`hold` in a ping reply, `open`/`close` from JS).
+/// `"drain": <id>`. Windows come only from these commands. The poll is re-armed whenever it ends, even inside a window, so a
+/// dropped poll never strands the host's `close`; a host without `/lab/control` (404) is not polled again. Each poll tells the host this SDK's own
+/// limits, so it knows how long to wait: `reconnectMs` until the next poll after a failure, `deliveryMs` for one batch.
 ///
 /// Events (paint marks, app marks and measures) are buffered exactly like samples and ride the same batches, so they add no
 /// network I/O inside a window. `tm` is when the event happened (a measure's end), on the same clock as the samples.
 ///
 /// `tm`/`t0`/`t1`/`sendTm` are monotonic uptime ms (`CLOCK_UPTIME_RAW`). The device wall clock is never used.
-/// Network I/O happens only while no measurement window is open (see `holdFlush` / `releaseFlush`).
+/// Network I/O happens only while no measurement window is open.
 final class LabSink {
   static let shared = LabSink()
 
@@ -50,12 +52,13 @@ final class LabSink {
   private var lastFramesMs = 0.0
   private var sampleTimer: DispatchSourceTimer?
   private var window = LabWindow()
-  private var pendingHostHoldMs: Double?
   private var expiry: DispatchWorkItem?
   private var drainId: Int?
   private var controlDisabled = false
-  private var controlBackoffMs = 500.0
-  private var controlNeedsRearm = false
+  private var controlBackoffMs = LabSink.controlBackoffMinMs
+  private static let controlBackoffMinMs = 500
+  private static let controlBackoffMaxMs = 5000
+  private static let requestTimeoutMs = 5000
   private let maxBufferedSamples = 20_000
   private let maxBufferedEvents = 2_000
   private let maxBufferedStates = 50
@@ -63,7 +66,7 @@ final class LabSink {
     let c = URLSessionConfiguration.ephemeral
     c.httpShouldUsePipelining = true
     c.httpMaximumConnectionsPerHost = 1
-    c.timeoutIntervalForRequest = 5
+    c.timeoutIntervalForRequest = Double(LabSink.requestTimeoutMs) / 1000
     c.waitsForConnectivity = false
     return URLSession(configuration: c)
   }()
@@ -85,6 +88,8 @@ final class LabSink {
   static let framesEvent = "app.frames"
 
   static func nowMs() -> Double { Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) / 1e6 }
+
+  static func areFinite(_ times: Double?...) -> Bool { times.allSatisfy { $0?.isFinite ?? true } }
 
   var isActive: Bool { q.sync { config != nil } }
 
@@ -108,7 +113,9 @@ final class LabSink {
 
   /// Buffers an event for the next batch; no I/O. `tm` is the event time (a measure's end) in uptime ms. Ignored when lab mode is off.
   /// `kind` is `native` (SDK-owned), `mark` or `measure` (the app's `performance.mark` / `performance.measure`).
+  /// An event with a NaN or infinite time is dropped: `JSONSerialization` raises an Objective-C exception on one, which Swift cannot catch.
   func recordEvent(name: String, kind: String, tm: Double, startMs: Double? = nil, durationMs: Double? = nil, detail: [String: String]? = nil) {
+    guard LabSink.areFinite(tm, startMs, durationMs) else { return }
     q.async {
       guard self.config != nil else { return }
       var e: [String: Any] = ["name": name, "kind": kind, "tm": tm]
@@ -160,9 +167,6 @@ final class LabSink {
     }
   }
 
-  /// Open a measurement window: keep sampling but do no network I/O until `releaseFlush()` or `maxMs` elapse.
-  func holdFlush(maxMs: Double) { q.async { self.hold(maxMs) } }
-
   private func hold(_ maxMs: Double) {
     guard config != nil else { return }
     let duration = window.open(now: LabSink.nowMs(), maxMs: maxMs)
@@ -171,13 +175,7 @@ final class LabSink {
     expiry = work
     q.asyncAfter(deadline: .now() + duration / 1000, execute: work)
     drainId = nil
-    pendingHostHoldMs = nil
     group.removeAll(keepingCapacity: true)
-  }
-
-  /// Close the window: flush everything buffered, then run a ping burst.
-  func releaseFlush() {
-    q.async { self.release() }
   }
 
   // MARK: - Sampling (q)
@@ -187,7 +185,7 @@ final class LabSink {
     let now = LabSink.nowMs()
     seq += 1
     let sample = config.sample(seq: seq, now: now, cpu: MetricsCollector.collectCumulativeCPUTimeMs,
-                               memory: MetricsCollector.collectPhysFootprintBytes)
+                               memory: MetricsCollector.collectFootprintBytes)
     if samples.count >= maxBufferedSamples { samples.removeFirst(samples.count - maxBufferedSamples + 1) }
     samples.append(sample)
     recordFrames(now)
@@ -212,34 +210,41 @@ final class LabSink {
   private func release() {
     guard window.held else { return }
     closeWindow()
-    if controlNeedsRearm { armControl(ack: nil) }
   }
 
   // MARK: - Control channel (q)
 
+  static func controlQuery(ack: Int?) -> [URLQueryItem] {
+    var items = [
+      URLQueryItem(name: "reconnectMs", value: String(controlBackoffMaxMs + requestTimeoutMs)),
+      URLQueryItem(name: "deliveryMs", value: String(LabWindow.deliveryMs(postTimeoutMs: requestTimeoutMs))),
+    ]
+    if let ack { items.append(URLQueryItem(name: "ack", value: String(ack))) }
+    return items
+  }
+
   private func armControl(ack: Int?) {
     guard let config, !controlDisabled else { return }
-    if window.deferControl(ack: ack) { controlNeedsRearm = true; return } // no reconnects inside a window
-    controlNeedsRearm = false
     var comps = URLComponents(url: config.host.appendingPathComponent("lab/control"), resolvingAgainstBaseURL: false)
-    if let ack { comps?.queryItems = [URLQueryItem(name: "ack", value: String(ack))] }
+    comps?.queryItems = LabSink.controlQuery(ack: ack)
     guard let url = comps?.url else { return }
     controlSession.dataTask(with: url) { [weak self] data, resp, err in
       guard let self else { return }
-      self.q.async { self.controlReply(data: data, status: (resp as? HTTPURLResponse)?.statusCode, failed: err != nil) }
+      self.q.async { self.controlReply(data: data, status: (resp as? HTTPURLResponse)?.statusCode, failed: err != nil, ack: ack) }
     }.resume()
   }
 
-  private func controlReply(data: Data?, status: Int?, failed: Bool) {
-    if status == 404 || status == 405 { controlDisabled = true; return } // host predates the control channel: stay on holds
+  /// `ack` is what the finished poll carried: a failed poll may not have delivered it, so the next one carries it again.
+  private func controlReply(data: Data?, status: Int?, failed: Bool, ack: Int?) {
+    if status == 404 || status == 405 { controlDisabled = true; return } // host has no control channel: nothing to poll
     guard !failed, status == 200, let data, let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
           let cmd = j["cmd"] as? String else {
       let delay = controlBackoffMs
-      controlBackoffMs = min(controlBackoffMs * 2, 5000)
-      q.asyncAfter(deadline: .now() + .milliseconds(Int(delay))) { self.armControl(ack: nil) }
+      controlBackoffMs = min(controlBackoffMs * 2, LabSink.controlBackoffMaxMs)
+      q.asyncAfter(deadline: .now() + .milliseconds(delay)) { self.armControl(ack: ack) }
       return
     }
-    controlBackoffMs = 500
+    controlBackoffMs = LabSink.controlBackoffMinMs
     let id = (j["id"] as? Int) ?? 0
     switch cmd {
     case "open":
@@ -295,7 +300,6 @@ final class LabSink {
       data = try JSONSerialization.data(withJSONObject: body)
     } catch {
       window.abortBatch()
-      pendingHostHoldMs = nil
       AnalyticsLogger.e("Lab batch encoding failed. Window invalidated.", error: error)
       return
     }
@@ -313,9 +317,8 @@ final class LabSink {
       self.q.async {
         guard reply != nil else {
           guard let delay = self.window.retryDelayMs(body: data) else {
-            self.drainId = nil
-            self.pendingHostHoldMs = nil
-            AnalyticsLogger.e("Lab batch delivery failed after three attempts. Window invalidated.")
+            AnalyticsLogger.e("Lab batch delivery failed after three attempts.")
+            self.sendNext()
             return
           }
           self.q.asyncAfter(deadline: .now() + .milliseconds(delay)) {
@@ -324,8 +327,7 @@ final class LabSink {
           }
           return
         }
-        let valid = self.window.completePost()
-        if valid, let hold = self.pendingHostHoldMs { self.hold(hold) }
+        _ = self.window.completePost()
         self.sendNext()
       }
     }
@@ -333,17 +335,13 @@ final class LabSink {
 
   private func sendPing(host: URL) {
     let t0 = LabSink.nowMs()
-    if window.recovering { lastFlushMs = t0 }
     post("lab/ping", data: Data("{}".utf8), host: host) { [weak self] data in
       let t1 = LabSink.nowMs()
       guard let self else { return }
       self.q.async {
         if self.window.completePost(), let data, let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let th = j["th"] as? Double {
-          if !self.window.recovering { self.recordPing(t0: t0, t1: t1, th: th) }
-          if let hold = j["hold"] as? Double, hold > 0 {
-            if self.window.burstActive { self.pendingHostHoldMs = hold } else { self.hold(hold) }
-          }
+          self.recordPing(t0: t0, t1: t1, th: th)
         }
         self.sendNext()
       }

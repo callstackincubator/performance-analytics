@@ -34,11 +34,7 @@ export interface Spec extends TurboModule {
   ): void;
   beginThreadBenchmark(name: string): number;
   endThreadBenchmark(handle: number): ThreadBenchmarkResult;
-  configureLab(
-    sampleIntervalMs: number | null,
-    metrics: Array<string> | null
-  ): void;
-  labWindow(open: boolean, maxMs: number): void;
+  configureLab(sampleIntervalMs: number | null): void;
   labEvent(
     name: string,
     kind: string,

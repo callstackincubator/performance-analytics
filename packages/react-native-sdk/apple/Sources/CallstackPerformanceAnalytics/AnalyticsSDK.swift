@@ -157,24 +157,14 @@ final class AnalyticsSDK: NSObject {
 
   /// Lab-mode options from JS (`AnalyticsConfig.lab`). Must be called before `setup`. Ignored (with a warning)
   /// unless the build has the CALLSTACK_REGRESSION_LAB flag and a lab host is supplied.
-  func configureLab(sampleIntervalMs: Double?, metrics: [String]?) {
+  func configureLab(sampleIntervalMs: Double?) {
     queue.async {
-      self.labOverrides = LabOverrides(sampleIntervalMs: sampleIntervalMs, metrics: metrics)
+      self.labOverrides = LabOverrides(sampleIntervalMs: sampleIntervalMs)
     }
   }
 
-  // Keep commands ordered with setup, including buffered marks delivered immediately after init.
-  func labHoldFlush(maxMs: Double) {
-    guard labEnabled else { return }
-    queue.async { LabSink.shared.holdFlush(maxMs: maxMs) }
-  }
-
-  func labReleaseFlush() {
-    guard labEnabled else { return }
-    queue.async { LabSink.shared.releaseFlush() }
-  }
-
   /// Lab mode only: the app's `performance.mark` / `performance.measure`, forwarded by the JS layer (see `labEvent` in the RN module).
+  /// Queued behind setup, so marks the JS layer delivers right after init still reach the sink.
   func labEvent(name: String, kind: String, startMs: Double, durationMs: Double) {
     guard labEnabled else { return }
     queue.async {

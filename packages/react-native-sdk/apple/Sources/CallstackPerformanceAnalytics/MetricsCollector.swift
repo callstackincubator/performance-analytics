@@ -21,14 +21,18 @@ enum MetricsCollector {
     return result == KERN_SUCCESS ? vmInfo : nil
   }
 
+  /// `phys_footprint` (the number Xcode/Instruments report), or `resident_size` where the kernel reports none.
+  static func footprintBytes(_ info: task_vm_info_data_t) -> Double {
+    Double(info.phys_footprint > 0 ? UInt64(info.phys_footprint) : UInt64(info.resident_size))
+  }
+
   static func collectMemory() -> [String: Double] {
     guard let vmInfo = taskVMInfo() else {
       return [:]
     }
 
     let residentSize = Double(vmInfo.resident_size)
-    let physicalFootprint = Double(vmInfo.phys_footprint)
-    let memoryFootprint = physicalFootprint > 0 ? physicalFootprint : residentSize
+    let memoryFootprint = footprintBytes(vmInfo)
     let totalMemoryBytes = Double(ProcessInfo.processInfo.physicalMemory)
     return [
       "processMemoryFootprintBytes": memoryFootprint,
@@ -115,9 +119,9 @@ enum MetricsCollector {
     return Double(seconds) * 1_000 + Double(micros) / microsecondsPerMillisecond
   }
 
-  /// `phys_footprint` in bytes (the number Xcode/Instruments report), or nil on failure.
-  static func collectPhysFootprintBytes() -> Double? {
-    taskVMInfo().map { Double($0.phys_footprint) }
+  /// The process's memory footprint in bytes, or nil on failure.
+  static func collectFootprintBytes() -> Double? {
+    taskVMInfo().map(footprintBytes)
   }
 
   /// `ProcessInfo.ThermalState` as a level: 0 nominal, 1 fair, 2 serious, 3 critical, -1 for a state this SDK does not know.

@@ -22,13 +22,15 @@ import java.util.concurrent.TimeUnit
  *                             "states":[{"id","tag","tm","thermal",...}]?, "thermal": <0-6, now>?,
  *                             "readUs", "clock":{...}?, "sendTm", "held", "drain"?}
  *   POST <host>/lab/retry    same payload and ID. Older hosts reject retries instead of double-counting.
- *   POST <host>/lab/ping     {} -> {"th": <host epoch ms>, "hold"?: <ms>}
- *   GET  <host>/lab/control[?ack=<id>]  long poll, re-armed after every reply ->
+ *   POST <host>/lab/ping     {} -> {"th": <host epoch ms>}
+ *   GET  <host>/lab/control?reconnectMs&deliveryMs[&ack=<id>]  long poll, re-armed after every reply ->
  *        {"id","cmd":"open","maxMs"} | {"id","cmd":"close"} | {"id","cmd":"snapshot","tag"} | {"id":0,"cmd":"noop"}
  *
  * `tm`/`t0`/`t1`/`sendTm` are monotonic ms (`System.nanoTime`, CLOCK_MONOTONIC), the clock `appStartNanos` uses. The wall clock is
- * never used. Network I/O happens only while no measurement window is open: `open` buffers for at most `maxMs`, `close`
- * flushes, runs a ping burst and posts a batch tagged `drain`.
+ * never used. Windows come only from the host's `/lab/control` commands. Network I/O happens only while no window is open:
+ * `open` buffers for at most `maxMs`, `close` flushes, runs a ping burst and posts a batch tagged `drain`. The control poll is
+ * re-armed whenever it ends, even inside a window, so a dropped poll never strands the host's `close`. Each poll tells the host this
+ * SDK's own limits, so it knows how long to wait: `reconnectMs` until the next poll after a failure, `deliveryMs` for one batch.
  *
  * Per sample: `cpuMs` is the cumulative process CPU time (`Process.getElapsedCpuTime`, ms, no file read), `memBytes` is
  * RssAnon + VmSwap from `/proc/self/status` (a kept-open descriptor, not PSS). `readUs` is the mean cost of one sample's two reads
@@ -58,8 +60,7 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
   private var expiry: ScheduledFuture<*>? = null
   private var drainId: Int? = null
   private var controlDisabled = false
-  private var controlBackoffMs = 500L
-  private var controlNeedsRearm = false
+  private var controlBackoffMs = CONTROL_BACKOFF_MIN_MS
   private var readNs = 0L
   private var readCount = 0
   private val statusReader = LabProc.Reader("/proc/self/status")
@@ -106,11 +107,6 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
     if (states.size >= MAX_BUFFERED_STATES) states.removeAt(0)
     states.add(snap.wire(nowMs(), id, tag))
   }
-
-  /** Open a measurement window from the JS API: keep sampling, no network I/O until [release] or `maxMs` elapse. */
-  fun holdFlush(maxMs: Double) = q.execute { hold(maxMs) }
-
-  fun release() = q.execute { releaseWindow() }
 
   /**
    * Buffers an event for the next batch; no I/O. `tm` is when it happened (a measure's end) in monotonic ms (`System.nanoTime() / 1e6`).
@@ -164,16 +160,13 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
   private fun releaseWindow() {
     if (!window.held) return
     closeWindow()
-    if (controlNeedsRearm) armControl(null)
   }
 
   // MARK: - Control channel
 
   private fun armControl(ack: Int?) {
     if (controlDisabled) return
-    if (window.deferControl(ack)) { controlNeedsRearm = true; return } // no reconnects inside a window
-    controlNeedsRearm = false
-    val url = config.host + "/lab/control" + (ack?.let { "?ack=$it" } ?: "")
+    val url = config.host + controlPath(ack)
     control.execute {
       var status: Int? = null
       var body: String? = null
@@ -185,21 +178,22 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
       } catch (_: Throwable) {
         // handled as a failed poll below
       }
-      q.execute { guarded { controlReply(status, body) } }
+      q.execute { guarded { controlReply(status, body, ack) } }
     }
   }
 
-  private fun controlReply(status: Int?, body: String?) {
-    if (status == 404 || status == 405) { controlDisabled = true; return } // host predates the control channel
+  /** `ack` is what the finished poll carried: a failed poll may not have delivered it, so the next one carries it again. */
+  private fun controlReply(status: Int?, body: String?, ack: Int?) {
+    if (status == 404 || status == 405) { controlDisabled = true; return } // host has no control channel: nothing to poll
     val json = if (status == 200 && body != null) try { JSONObject(body) } catch (_: Throwable) { null } else null
     val cmd = json?.optString("cmd")
     if (json == null || cmd.isNullOrEmpty()) {
       val delay = controlBackoffMs
-      controlBackoffMs = (controlBackoffMs * 2).coerceAtMost(5_000L)
-      q.schedule({ guarded { armControl(null) } }, delay, TimeUnit.MILLISECONDS)
+      controlBackoffMs = (controlBackoffMs * 2).coerceAtMost(CONTROL_BACKOFF_MAX_MS)
+      q.schedule({ guarded { armControl(ack) } }, delay, TimeUnit.MILLISECONDS)
       return
     }
-    controlBackoffMs = 500L
+    controlBackoffMs = CONTROL_BACKOFF_MIN_MS
     val id = json.optInt("id", 0)
     when (cmd) {
       "open" -> {
@@ -269,45 +263,39 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
 
   private fun sendBatch(path: String, body: String) {
     post(path, body) { reply ->
-      q.execute {
+      q.execute { guarded {
         if (reply == null) {
           val delay = window.retryDelayMs(body)
           if (delay == null) {
-            drainId = null
-            AnalyticsLogger.e("Lab batch delivery failed after three attempts. Window invalidated.")
+            AnalyticsLogger.e("Lab batch delivery failed after three attempts.")
+            sendNext()
           } else {
             q.schedule({
-              window.retryReady()
-              sendNext()
+              guarded {
+                window.retryReady()
+                sendNext()
+              }
             }, delay, TimeUnit.MILLISECONDS)
           }
-          return@execute
+          return@guarded
         }
-        if (window.completePost()) window.takeHold()?.let(::hold)
+        window.completePost()
         sendNext()
-      }
+      } }
     }
   }
 
   private fun sendPing() {
     val t0 = nowMs()
-    if (window.recovering) lastFlushMs = t0
     post("/lab/ping", "{}") { reply ->
       val t1 = nowMs()
-      q.execute {
+      q.execute { guarded {
         if (window.completePost() && reply != null) {
-          guarded {
-            val ping = JSONObject(reply)
-            val th = ping.getDouble("th")
-            if (th.isFinite()) {
-              if (!window.recovering) recordPing(t0, t1, th)
-              window.requestHold(ping.optDouble("hold", 0.0))
-              window.takeHold()?.let(::hold)
-            }
-          }
+          val th = JSONObject(reply).getDouble("th")
+          if (th.isFinite()) recordPing(t0, t1, th)
         }
         sendNext()
-      }
+      } }
     }
   }
 
@@ -324,7 +312,7 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
     net.execute {
       var out: String? = null
       try {
-        val c = open(config.host + path, "POST", readTimeoutMs = 5_000)
+        val c = open(config.host + path, "POST", readTimeoutMs = POST_READ_TIMEOUT_MS)
         try {
           c.doOutput = true
           c.setRequestProperty("Content-Type", "application/json")
@@ -341,7 +329,8 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
         } finally {
           c.disconnect()
         }
-      } catch (error: java.io.IOException) {
+      } catch (error: Throwable) {
+        // Any failure is a failed post: an exception escaping this executor would kill the app.
         AnalyticsLogger.w("Lab POST failed. path=$path", error)
       } finally {
         reply(out)
@@ -352,7 +341,7 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
   private fun open(url: String, method: String, readTimeoutMs: Int): HttpURLConnection =
     (URL(url).openConnection() as HttpURLConnection).apply {
       requestMethod = method
-      connectTimeout = 3_000
+      connectTimeout = CONNECT_TIMEOUT_MS
       readTimeout = readTimeoutMs
       useCaches = false
     }
@@ -369,6 +358,16 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
     private const val MAX_BUFFERED_SAMPLES = 20_000
     private const val MAX_BUFFERED_EVENTS = 2_000
     private const val MAX_BUFFERED_STATES = 50
+    private const val CONNECT_TIMEOUT_MS = 3_000
+    private const val POST_READ_TIMEOUT_MS = 5_000
+    private const val CONTROL_BACKOFF_MIN_MS = 500L
+    private const val CONTROL_BACKOFF_MAX_MS = 5_000L
+
+    internal fun controlPath(ack: Int?): String {
+      val reconnectMs = CONTROL_BACKOFF_MAX_MS + CONNECT_TIMEOUT_MS
+      val deliveryMs = LabWindow.deliveryMs(postTimeoutMs = (CONNECT_TIMEOUT_MS + POST_READ_TIMEOUT_MS).toLong())
+      return "/lab/control?reconnectMs=$reconnectMs&deliveryMs=$deliveryMs" + (ack?.let { "&ack=$it" } ?: "")
+    }
 
     /** Event of the frames committed in one sample interval (`detail`: frames, late, hitchMs, overrunMs, worstOverrunMs). */
     const val FRAMES_EVENT = "app.frames"

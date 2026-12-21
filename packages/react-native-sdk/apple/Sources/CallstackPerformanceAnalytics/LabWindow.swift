@@ -5,15 +5,19 @@ struct LabWindow {
   enum Post: Equatable { case samples, ping, drain, retry(Data) }
 
   static let pingsPerGroup = 5
+  private static let retryDelaysMs = [100, 200]
+
+  /// The longest one batch can take to arrive: every attempt times out but the last one succeeds just in time.
+  static func deliveryMs(postTimeoutMs: Int) -> Int { (retryDelaysMs.count + 1) * postTimeoutMs + retryDelaysMs.reduce(0, +) }
+
   private var deadline: Double?
-  private var hasOpened = false
   private var pending: Post?
   private var remaining = 0
   private var inFlight = false
   private var stale = false
 
+  /// The last window lost a batch: its close must not acknowledge a drain. Cleared by the next `open`.
   private var failed = false
-  var recovering: Bool { failed && hasOpened }
   private var retries = 0
   private var retryBody: Data?
 
@@ -22,18 +26,14 @@ struct LabWindow {
 
   @discardableResult
   mutating func open(now: Double, maxMs: Double) -> Double {
-    hasOpened = true
     failed = false
     let duration = min(max(0, maxMs), LabMode.maxHoldMs)
     deadline = now + duration
     pending = nil
     remaining = 0
-    stale = inFlight
+    stale = inFlight || retryBody != nil
     return duration
   }
-
-  /// An open acknowledgement must leave even while we suppress idle control reconnects.
-  func deferControl(ack: Int?) -> Bool { held && ack == nil }
 
   func expired(now: Double) -> Bool { deadline.map { now >= $0 } ?? false }
 
@@ -43,13 +43,11 @@ struct LabWindow {
     guard !failed, !burstActive else { return }
     remaining = Self.pingsPerGroup
     pending = .samples
-    stale = inFlight
   }
 
   mutating func periodicFlush() {
     guard !held, !inFlight, pending == nil else { return }
-    // A failed window cannot drain, but a ping-only host must still be able to start the next one.
-    pending = recovering ? .ping : .samples
+    pending = .samples
   }
 
   mutating func takePost() -> Post? {
@@ -74,13 +72,13 @@ struct LabWindow {
 
   /// Reserve the in-flight slot throughout backoff. A failed window must never acknowledge its drain.
   mutating func retryDelayMs(body: Data) -> Int? {
-    guard retries < 2 else {
+    guard retries < Self.retryDelaysMs.count else {
       abortBatch()
       return nil
     }
     retryBody = body
     defer { retries += 1 }
-    return 100 << retries
+    return Self.retryDelaysMs[retries]
   }
 
   mutating func retryReady() {
@@ -88,13 +86,13 @@ struct LabWindow {
   }
 
   mutating func abortBatch() {
-    _ = completePost()
+    guard completePost() else { return }
     failed = true
     pending = nil
     remaining = 0
   }
 
-  /// A late reply frees capacity but its clock sample and hold belong to a previous window.
+  /// A late reply frees capacity but its clock sample belongs to a previous window.
   mutating func completePost() -> Bool {
     inFlight = false
     retryBody = nil

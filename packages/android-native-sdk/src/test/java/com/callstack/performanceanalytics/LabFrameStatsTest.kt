@@ -37,6 +37,19 @@ class LabFrameStatsTest {
   }
 
   @Test
+  fun lostReportsAreSentEvenWithoutAFrameAndReset() {
+    val s = LabFrameStats()
+    s.recordLost(0)
+    assertNull(s.takeDetail())
+    s.recordLost(3)
+    s.recordLost(7)
+    val d = s.takeDetail()!!
+    assertEquals("10", d["lost"])
+    assertEquals("0", d["frames"])
+    assertNull(s.takeDetail())
+  }
+
+  @Test
   fun framesWithoutADeadlineOrWithANegativeDurationAreIgnored() {
     val s = LabFrameStats()
     s.record(10 * ms, 0)

@@ -20,7 +20,7 @@ final class LabDeviceStateTests: XCTestCase {
   }
 
   func testLabAndSessionSamplesShareTheFootprintReading() throws {
-    let lab = try XCTUnwrap(MetricsCollector.collectPhysFootprintBytes())
+    let lab = try XCTUnwrap(MetricsCollector.collectFootprintBytes())
     let session = try XCTUnwrap(MetricsCollector.collectMemory()["processMemoryFootprintBytes"])
     XCTAssertGreaterThan(lab, 0)
     // two reads a moment apart: the same number up to what the process allocated in between

@@ -80,31 +80,25 @@ object AnalyticsNativeSdk {
 
   private var labOverrides: LabOverrides? = null
 
-  /** Written in [setup] under [lock]; read without it from the JS thread (`labEvent`, `labHoldFlush`). */
+  /** Written in [setup] under [lock]; read without it from the JS thread (`labEvent`). */
   @Volatile
   private var labSink: LabSink? = null
 
-  /** The app's BuildConfig flag, looked up once: it cannot change while the process runs. */
+  /** The app's manifest flag, looked up once: it cannot change while the process runs. */
   @Volatile
   private var labCompiledIn: Boolean? = null
 
   /**
-   * True when this is a lab build (flag in the app's BuildConfig). Safe to ask before [setup] has run: JS asks right after
+   * True when this is a lab build (flag in the app's manifest). Safe to ask before [setup] has run: JS asks right after
    * calling `setup`, which React Native runs on another thread.
    */
   fun labEnabled(context: Context?): Boolean =
     labCompiledIn ?: (context != null && LabMode.compiledIn(context).also { labCompiledIn = it })
 
   /** Lab-mode options from JS (`AnalyticsConfig.lab`). Must be called before `setup`; ignored unless the build has the lab flag. */
-  fun configureLab(sampleIntervalMs: Double?) = configureLab(sampleIntervalMs, null)
-
-  fun configureLab(sampleIntervalMs: Double?, metrics: List<String>?) {
-    synchronized(lock) { labOverrides = LabOverrides(sampleIntervalMs, metrics) }
+  fun configureLab(sampleIntervalMs: Double?) {
+    synchronized(lock) { labOverrides = LabOverrides(sampleIntervalMs) }
   }
-
-  fun labHoldFlush(maxMs: Double) { labSink?.holdFlush(maxMs) }
-
-  fun labReleaseFlush() { labSink?.release() }
 
   /** Lab mode only: the app's `performance.mark` / `performance.measure`, forwarded by the JS layer. `startMs` is on the `System.nanoTime()` clock. */
   fun labEvent(name: String, kind: String, startMs: Double, durationMs: Double) {

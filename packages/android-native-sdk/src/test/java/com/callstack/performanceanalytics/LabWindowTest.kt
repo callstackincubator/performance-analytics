@@ -84,8 +84,6 @@ class LabWindowTest {
     window.open(0.0, 1000.0)
     window.retryReady()
     assertNull(window.takePost())
-    assertTrue(window.deferControl(null))
-    assertFalse(window.deferControl(7))
     window.close()
     assertEquals(Post.RETRY, window.takePost())
     assertEquals("first", window.retryBody)
@@ -94,6 +92,31 @@ class LabWindowTest {
     assertEquals(Post.SAMPLES, window.takePost())
     window.completePost()
     assertEquals(Post.PING, window.takePost())
+  }
+
+  @Test
+  fun exhaustedRetryFromPreviousWindowPreservesNewDrain() {
+    val window = LabWindow()
+    window.close()
+    assertEquals(Post.SAMPLES, window.takePost())
+    assertEquals(100L, window.retryDelayMs("old"))
+    window.open(0.0, 1000.0)
+    window.retryReady()
+    window.close()
+    assertEquals(Post.RETRY, window.takePost())
+    assertEquals(200L, window.retryDelayMs("old"))
+    window.retryReady()
+    assertEquals(Post.RETRY, window.takePost())
+    assertNull(window.retryDelayMs("old"))
+    assertEquals(Post.SAMPLES, window.takePost())
+    window.completePost()
+    repeat(LabWindow.PINGS_PER_GROUP) {
+      assertEquals(Post.PING, window.takePost())
+      window.completePost()
+    }
+    assertEquals(Post.DRAIN, window.takePost())
+    window.close() // A late close still belongs to the same window.
+    assertTrue(window.completePost())
   }
 
   @Test
@@ -110,14 +133,18 @@ class LabWindowTest {
     assertNull(window.retryDelayMs("batch"))
     window.close()
     assertNull(window.takePost())
+    // samples keep flowing between windows, but the failed window never acknowledges a drain
     repeat(2) {
       window.periodicFlush()
+      assertEquals(Post.SAMPLES, window.takePost())
+      assertTrue(window.completePost())
       assertEquals(Post.PING, window.takePost())
       assertTrue(window.completePost())
       assertNull(window.takePost())
+      window.close()
+      assertNull(window.takePost())
     }
-    window.requestHold(100.0)
-    window.open(200.0, checkNotNull(window.takeHold()))
+    window.open(200.0, 100.0)
     window.periodicFlush()
     assertNull(window.takePost())
     window.close()
@@ -126,7 +153,20 @@ class LabWindowTest {
   }
 
   @Test
-  fun idleFlushCanLearnAnotherHoldAfterDrain() {
+  fun controlPollReportsTheLimitsTheRetriesReallyHave() {
+    val window = LabWindow()
+    window.close()
+    window.takePost()
+    // what a batch goes through when every attempt takes the full 8 s (3 s connect + 5 s read)
+    var total = 8_000L
+    while (true) total += 8_000L + (window.retryDelayMs("batch") ?: break)
+    assertEquals(total, LabWindow.deliveryMs(postTimeoutMs = 8_000L))
+    assertEquals("/lab/control?reconnectMs=8000&deliveryMs=$total", LabSink.controlPath(null))
+    assertEquals("/lab/control?reconnectMs=8000&deliveryMs=$total&ack=3", LabSink.controlPath(3))
+  }
+
+  @Test
+  fun idleFlushResumesAfterDrain() {
     val window = LabWindow()
     window.open(0.0, 100.0)
     window.close()
@@ -142,44 +182,9 @@ class LabWindowTest {
   }
 
   @Test
-  fun stickyHoldWaitsForTheDrainAndIsConsumedOnce() {
-    val window = LabWindow()
-    window.periodicFlush()
-    assertEquals(Post.SAMPLES, window.takePost())
-    window.completePost()
-    assertEquals(Post.PING, window.takePost())
-    window.completePost()
-    window.requestHold(6000.0)
-    assertEquals(6000.0, window.takeHold())
-    window.open(0.0, 6000.0)
-    window.close()
-    assertEquals(Post.SAMPLES, window.takePost())
-    window.completePost()
-    repeat(5) {
-      assertEquals(Post.PING, window.takePost())
-      window.completePost()
-      window.requestHold(3000.0)
-      assertNull(window.takeHold())
-    }
-    assertEquals(Post.DRAIN, window.takePost())
-    assertNull(window.takeHold())
-    window.completePost()
-    assertEquals(3000.0, window.takeHold())
-    assertNull(window.takeHold())
-    window.requestHold(100.0)
-    window.open(0.0, 200.0)
-    window.close()
-    window.completePost()
-    assertNull(window.takeHold())
-  }
-
-  @Test
   fun protocolV2AlwaysSendsPairedCounters() {
-    for (names in listOf(null, listOf("cpu"), listOf("memory"), emptyList(), listOf("cpu", "memory"))) {
-      val config = checkNotNull(LabMode.resolve(true, LabOverrides(null, names)))
-      val sample = config.sample(1, 0.0, { 12.0 }, { 42L })
-      assertEquals(12.0, sample.getDouble("cpuMs"), 0.0)
-      assertEquals(42L, sample.getLong("memBytes"))
-    }
+    val sample = checkNotNull(LabMode.resolve(true)).sample(1, 0.0, { 12.0 }, { 42L })
+    assertEquals(12.0, sample.getDouble("cpuMs"), 0.0)
+    assertEquals(42L, sample.getLong("memBytes"))
   }
 }

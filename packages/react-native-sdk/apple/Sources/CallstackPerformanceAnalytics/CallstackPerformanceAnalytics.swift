@@ -34,19 +34,9 @@ public final class CallstackPerformanceAnalytics: NSObject {
     setup(host: host, apiKey: apiKey, sampleIntervalMs: sampleIntervalMs, enableBackgroundSampling: enableBackgroundSampling, autoInjectFCP: true, enableTouchTracking: true)
   }
 
-  @objc(configureLabWithSampleIntervalMs:metrics:)
-  public func configureLab(sampleIntervalMs: NSNumber?, metrics: [String]?) {
-    AnalyticsSDK.shared.configureLab(sampleIntervalMs: sampleIntervalMs?.doubleValue, metrics: metrics)
-  }
-
-  @objc(labHoldFlushWithMaxMs:)
-  public func labHoldFlush(maxMs: Double) {
-    AnalyticsSDK.shared.labHoldFlush(maxMs: maxMs)
-  }
-
-  @objc(labReleaseFlush)
-  public func labReleaseFlush() {
-    AnalyticsSDK.shared.labReleaseFlush()
+  @objc(configureLabWithSampleIntervalMs:)
+  public func configureLab(sampleIntervalMs: NSNumber?) {
+    AnalyticsSDK.shared.configureLab(sampleIntervalMs: sampleIntervalMs?.doubleValue)
   }
 
   @objc(labEventWithName:kind:startMs:durationMs:)

@@ -1,39 +1,22 @@
 package com.callstack.performanceanalytics
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LabModeTest {
   @Test
   fun offWithoutTheBuildFlag() {
     assertNull(LabMode.resolve(compiledIn = false))
-    assertNull(LabMode.resolve(compiledIn = false, overrides = LabOverrides(250.0, null)))
-  }
-
-  private val labApp = "com.callstack.performanceanalytics.labapp"
-
-  @Test
-  fun buildFlagIsReadableWithoutSetup() {
-    assertTrue(LabMode.compiledIn(labApp, applicationClassName = null))
-    assertTrue(LabMode.compiledIn("com.other.id", applicationClassName = "$labApp.MainApplication"))
-  }
-
-  @Test
-  fun appsWithoutTheFlagOrABuildConfigAreNotLabBuilds() {
-    assertFalse(LabMode.compiledIn("com.callstack.performanceanalytics", applicationClassName = null)) // a BuildConfig without the field
-    assertFalse(LabMode.compiledIn("com.no.such.app", applicationClassName = null))
-    assertFalse(LabMode.compiledIn("com.no.such.app", applicationClassName = "MainApplication"))
+    assertNull(LabMode.resolve(compiledIn = false, overrides = LabOverrides(250.0)))
   }
 
   @Test
   fun labDefaultsTo100msAndClampsOverrides() {
     assertEquals(100L, LabMode.resolve(compiledIn = true)!!.sampleIntervalMs)
-    assertEquals(100L, LabMode.resolve(compiledIn = true, overrides = LabOverrides(10.0, null))!!.sampleIntervalMs)
-    assertEquals(250L, LabMode.resolve(compiledIn = true, overrides = LabOverrides(250.0, null))!!.sampleIntervalMs)
-    assertEquals(100L, LabMode.resolve(compiledIn = true, overrides = LabOverrides(Double.NaN, null))!!.sampleIntervalMs)
+    assertEquals(100L, LabMode.resolve(compiledIn = true, overrides = LabOverrides(10.0))!!.sampleIntervalMs)
+    assertEquals(250L, LabMode.resolve(compiledIn = true, overrides = LabOverrides(250.0))!!.sampleIntervalMs)
+    assertEquals(100L, LabMode.resolve(compiledIn = true, overrides = LabOverrides(Double.NaN))!!.sampleIntervalMs)
     assertEquals("http://127.0.0.1:38917", LabMode.resolve(compiledIn = true)!!.host)
   }
 

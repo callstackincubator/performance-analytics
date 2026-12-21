@@ -21,7 +21,6 @@ struct LabModeConfig: Equatable {
 /// JS-side overrides (`AnalyticsConfig.lab`). Only honored when lab mode is enabled.
 struct LabOverrides: Equatable {
   var sampleIntervalMs: Double?
-  var metrics: [String]?
 }
 
 /// Local-only "lab mode" gate.
@@ -35,7 +34,6 @@ enum LabMode {
   static let hostKey = "CALLSTACK_REGRESSION_LAB_HOST"
   static let plistHostKey = "CallstackRegressionLabHost"
   static let intervalKey = "CALLSTACK_REGRESSION_LAB_INTERVAL_MS"
-  static let metricsKey = "CALLSTACK_REGRESSION_LAB_METRICS"
   static let screenAwakeKey = "CALLSTACK_REGRESSION_LAB_SCREEN_AWAKE"
 
   static let defaultLabIntervalMs = 100.0
@@ -83,14 +81,6 @@ enum LabMode {
     if let requested = overrides?.sampleIntervalMs { interval = requested }
     interval = clampLabInterval(interval)
 
-    let selection = argumentValue(metricsKey, in: arguments) ?? environment[metricsKey]
-    let names = overrides?.metrics ?? selection?.components(separatedBy: ",")
-    if let names {
-      let requested = names.map { $0.trimmingCharacters(in: .whitespaces) }
-      if !requested.contains("cpu") || !requested.contains("memory") {
-        warn("Lab protocol v2 requires CPU and memory together. Remove the metrics filter.")
-      }
-    }
     let awake = argumentValue(screenAwakeKey, in: arguments) ?? environment[screenAwakeKey]
     return LabModeConfig(host: host, sampleIntervalMs: interval, flushIntervalMs: defaultFlushIntervalMs, screenAwake: awake == "1" || awake == "true")
   }

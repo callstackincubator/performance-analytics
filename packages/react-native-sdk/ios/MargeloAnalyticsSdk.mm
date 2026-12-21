@@ -377,21 +377,10 @@ enableTouchTracking:(BOOL)enableTouchTracking
 #endif
 }
 
-- (void)configureLab:(NSNumber *)sampleIntervalMs metrics:(NSArray<NSString *> *)metrics
+- (void)configureLab:(NSNumber *)sampleIntervalMs
 {
 #if HAS_ANALYTICS_NATIVE
-  [[CallstackPerformanceAnalyticsObjC shared] configureLabWithSampleIntervalMs:sampleIntervalMs metrics:metrics];
-#endif
-}
-
-- (void)labWindow:(BOOL)open maxMs:(double)maxMs
-{
-#if HAS_ANALYTICS_NATIVE
-  if (open) {
-    [[CallstackPerformanceAnalyticsObjC shared] labHoldFlushWithMaxMs:maxMs];
-  } else {
-    [[CallstackPerformanceAnalyticsObjC shared] labReleaseFlush];
-  }
+  [[CallstackPerformanceAnalyticsObjC shared] configureLabWithSampleIntervalMs:sampleIntervalMs];
 #endif
 }
 
