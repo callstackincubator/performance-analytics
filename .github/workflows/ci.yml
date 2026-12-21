@@ -31,6 +31,9 @@ jobs:
       - name: Typecheck files
         run: yarn typecheck
 
+      - name: Test release notes
+        run: node --test scripts/release-notes.test.mjs
+
 
   build-library:
     runs-on: ubuntu-latest

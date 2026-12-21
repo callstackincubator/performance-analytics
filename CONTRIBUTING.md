@@ -78,18 +78,19 @@ To fix formatting errors, run the following:
 yarn lint --fix
 ```
 
+### GitHub releases
 
-
-### Publishing to npm
-
-We use [release-it](https://github.com/release-it/release-it) to make it easier to publish new versions. It handles common tasks like bumping version based on semver, creating tags and releases etc.
-
-To publish new versions, run the following:
+From an up-to-date checkout of `main`, preview the release notes without bumping the version or creating a tag.
 
 ```sh
-yarn release
+yarn release:notes
 ```
 
+The notes group Conventional Commits since the previous release tag by change type and scope. For example, `fix(sdk/ios): measure startup (#42)` appears under **Fixes → SDK → iOS** with a link to PR #42. A `!` before the colon or a `BREAKING CHANGE:` footer puts an entry under **Breaking changes**. The notes skip non-conventional commits and changes with `chore`, `ci`, `docs`, `release`, `test`, or `triage` as the type or top-level scope.
+
+To include upgrade instructions above the changelog, commit a Markdown file named for the version, such as `.github/release-notes/0.3.0.md`. You can preview a specific version with `yarn release:notes 0.3.0`.
+
+Run `yarn release` from a clean checkout to bump the root version, push the release commit and tag, and use the generated notes for the GitHub release. Set `GITHUB_TOKEN` to publish the release automatically. Package publishing is separate.
 
 ### Scripts
 
