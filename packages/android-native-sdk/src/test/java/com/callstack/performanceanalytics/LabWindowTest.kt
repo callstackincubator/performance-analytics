@@ -109,12 +109,36 @@ class LabWindowTest {
     }
     assertNull(window.retryDelayMs("batch"))
     window.close()
+    assertNull(window.takePost())
+    repeat(2) {
+      window.periodicFlush()
+      assertEquals(Post.PING, window.takePost())
+      assertTrue(window.completePost())
+      assertNull(window.takePost())
+    }
+    window.requestHold(100.0)
+    window.open(200.0, checkNotNull(window.takeHold()))
     window.periodicFlush()
     assertNull(window.takePost())
-    window.open(200.0, 100.0)
     window.close()
     assertEquals(Post.SAMPLES, window.takePost())
     assertEquals(100L, window.retryDelayMs("new"))
+  }
+
+  @Test
+  fun idleFlushCanLearnAnotherHoldAfterDrain() {
+    val window = LabWindow()
+    window.open(0.0, 100.0)
+    window.close()
+    repeat(LabWindow.PINGS_PER_GROUP + 2) {
+      checkNotNull(window.takePost())
+      assertTrue(window.completePost())
+    }
+    assertNull(window.takePost())
+    window.periodicFlush()
+    assertEquals(Post.SAMPLES, window.takePost())
+    assertTrue(window.completePost())
+    assertEquals(Post.PING, window.takePost())
   }
 
   @Test

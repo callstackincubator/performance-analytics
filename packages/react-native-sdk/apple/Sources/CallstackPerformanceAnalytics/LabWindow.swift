@@ -6,13 +6,14 @@ struct LabWindow {
 
   static let pingsPerGroup = 5
   private var deadline: Double?
-  private var continuous = true
+  private var hasOpened = false
   private var pending: Post?
   private var remaining = 0
   private var inFlight = false
   private var stale = false
 
   private var failed = false
+  var recovering: Bool { failed && hasOpened }
   private var retries = 0
   private var retryBody: Data?
 
@@ -21,7 +22,7 @@ struct LabWindow {
 
   @discardableResult
   mutating func open(now: Double, maxMs: Double) -> Double {
-    continuous = false
+    hasOpened = true
     failed = false
     let duration = min(max(0, maxMs), LabMode.maxHoldMs)
     deadline = now + duration
@@ -46,7 +47,9 @@ struct LabWindow {
   }
 
   mutating func periodicFlush() {
-    if !held && !inFlight && pending == nil && (!failed || continuous) { pending = .samples }
+    guard !held, !inFlight, pending == nil else { return }
+    // A failed window cannot drain, but a ping-only host must still be able to start the next one.
+    pending = recovering ? .ping : .samples
   }
 
   mutating func takePost() -> Post? {
@@ -59,7 +62,7 @@ struct LabWindow {
     inFlight = true
     switch post {
     case .samples:
-      pending = remaining > 0 || continuous ? .ping : nil
+      pending = .ping
     case .ping where remaining > 0:
       remaining -= 1
       pending = remaining > 0 ? .ping : .drain

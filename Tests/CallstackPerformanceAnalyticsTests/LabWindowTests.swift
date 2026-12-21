@@ -97,12 +97,34 @@ final class LabWindowTests: XCTestCase {
     }
     XCTAssertNil(window.retryDelayMs(body: data))
     window.close()
+    XCTAssertNil(window.takePost())
+    for _ in 0..<2 {
+      window.periodicFlush()
+      XCTAssertEqual(window.takePost(), .ping)
+      XCTAssertTrue(window.completePost())
+      XCTAssertNil(window.takePost())
+    }
+    window.open(now: 200, maxMs: 100)
     window.periodicFlush()
     XCTAssertNil(window.takePost())
-    window.open(now: 200, maxMs: 100)
     window.close()
     XCTAssertEqual(window.takePost(), .samples)
     XCTAssertEqual(window.retryDelayMs(body: data), 100)
+  }
+
+  func testIdleFlushCanLearnAnotherHoldAfterDrain() {
+    var window = LabWindow()
+    window.open(now: 0, maxMs: 100)
+    window.close()
+    for _ in 0..<(LabWindow.pingsPerGroup + 2) {
+      XCTAssertNotNil(window.takePost())
+      XCTAssertTrue(window.completePost())
+    }
+    XCTAssertNil(window.takePost())
+    window.periodicFlush()
+    XCTAssertEqual(window.takePost(), .samples)
+    XCTAssertTrue(window.completePost())
+    XCTAssertEqual(window.takePost(), .ping)
   }
 
   func testProtocolV2AlwaysSendsPairedCounters() throws {

@@ -7,6 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
@@ -16,10 +17,11 @@ import java.util.concurrent.TimeUnit
  * Lab-mode streamer (mirrors the iOS `LabSink`). Only started by `AnalyticsNativeSdk.setup` when `LabMode.resolve` returned a
  * config. Samples on its own timer, buffers in memory, and speaks the shared `/lab` protocol to the host:
  *
- *   POST <host>/lab/samples  {"v":2,"samples":[{"seq","tm","cpuMs","memBytes"}],"pings":[{"t0","t1","th"}],
+ *   POST <host>/lab/samples  {"v":2,"batchId":<uuid>,"samples":[{"seq","tm","cpuMs","memBytes"}],"pings":[{"t0","t1","th"}],
  *                             "events":[{"name","kind","tm","start"?,"dur"?,"detail"?}]?,
  *                             "states":[{"id","tag","tm","thermal",...}]?, "thermal": <0-6, now>?,
  *                             "readUs", "clock":{...}?, "sendTm", "held", "drain"?}
+ *   POST <host>/lab/retry    same payload and ID. Older hosts reject retries instead of double-counting.
  *   POST <host>/lab/ping     {} -> {"th": <host epoch ms>, "hold"?: <ms>}
  *   GET  <host>/lab/control[?ack=<id>]  long poll, re-armed after every reply ->
  *        {"id","cmd":"open","maxMs"} | {"id","cmd":"close"} | {"id","cmd":"snapshot","tag"} | {"id":0,"cmd":"noop"}
@@ -230,7 +232,7 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
   private fun sendNext() {
     when (window.takePost()) {
       LabWindow.Post.SAMPLES -> flush(null)
-      LabWindow.Post.RETRY -> sendBatch(checkNotNull(window.retryBody))
+      LabWindow.Post.RETRY -> sendBatch("/lab/retry", checkNotNull(window.retryBody))
       LabWindow.Post.PING -> sendPing()
       LabWindow.Post.DRAIN -> {
         flush(drainId)
@@ -244,6 +246,7 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
     lastFlushMs = nowMs()
     val body = JSONObject()
       .put("v", 2)
+      .put("batchId", UUID.randomUUID().toString())
       .put("samples", JSONArray(samples))
       .put("pings", JSONArray(pings))
       .put("sendTm", lastFlushMs)
@@ -261,11 +264,11 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
     bestClock = null
     readNs = 0L
     readCount = 0
-    sendBatch(body.toString())
+    sendBatch("/lab/samples", body.toString())
   }
 
-  private fun sendBatch(body: String) {
-    post("/lab/samples", body) { reply ->
+  private fun sendBatch(path: String, body: String) {
+    post(path, body) { reply ->
       q.execute {
         if (reply == null) {
           val delay = window.retryDelayMs(body)
@@ -288,6 +291,7 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
 
   private fun sendPing() {
     val t0 = nowMs()
+    if (window.recovering) lastFlushMs = t0
     post("/lab/ping", "{}") { reply ->
       val t1 = nowMs()
       q.execute {
@@ -296,7 +300,7 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
             val ping = JSONObject(reply)
             val th = ping.getDouble("th")
             if (th.isFinite()) {
-              recordPing(t0, t1, th)
+              if (!window.recovering) recordPing(t0, t1, th)
               window.requestHold(ping.optDouble("hold", 0.0))
               window.takeHold()?.let(::hold)
             }
@@ -324,7 +328,10 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
         try {
           c.doOutput = true
           c.setRequestProperty("Content-Type", "application/json")
-          c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+          val bytes = body.toByteArray(Charsets.UTF_8)
+          // Keep replay under LabWindow's control even if the connection drops after the write.
+          c.setFixedLengthStreamingMode(bytes.size)
+          c.outputStream.use { it.write(bytes) }
           if (c.responseCode in 200..299) {
             // A 204 acknowledges the batch. Only ping responses need a body.
             out = if (c.responseCode == 204) "" else c.inputStream.bufferedReader().use { it.readText() }

@@ -8,11 +8,12 @@ import UIKit
 /// (build flag + lab host). Samples continuously on its own timer, buffers in memory, and talks to the
 /// host over a dedicated protocol:
 ///
-///   POST <host>/lab/samples  {"v":2,"samples":[{"seq","tm","cpuMs","memBytes"}],"pings":[{"t0","t1","th"}],
+///   POST <host>/lab/samples  {"v":2,"batchId":<uuid>,"samples":[{"seq","tm","cpuMs","memBytes"}],"pings":[{"t0","t1","th"}],
 ///                             "events":[{"name","kind","tm","start"?,"dur"?,"detail"?}]?,
 ///                             "states":[{"id","tag","tm","thermal",...}]?, "thermal": <0-3, now>,
 ///                             "clock":{"t0","t1","th","rtt","n"}?, "sendTm", "held"}
 ///   (v1, before `events`, is the same body without them.)
+///   POST <host>/lab/retry    same payload and ID. Older hosts reject retries instead of double-counting.
 ///   POST <host>/lab/ping     {} -> {"th": <host epoch ms>, "hold"?: <ms>}
 ///   GET  <host>/lab/control[?ack=<id>]  long poll, kept open and re-armed after every reply ->
 ///        {"id","cmd":"open","maxMs"} | {"id","cmd":"close"} | {"id","cmd":"snapshot","tag"} | {"id":0,"cmd":"noop"}
@@ -272,7 +273,7 @@ final class LabSink {
     guard let config else { return }
     switch window.takePost() {
     case .samples: flush(host: config.host, drain: nil)
-    case .retry(let data): sendBatch(data, host: config.host)
+    case .retry(let data): sendBatch(data, path: "lab/retry", host: config.host)
     case .ping: sendPing(host: config.host)
     case .drain:
       flush(host: config.host, drain: drainId)
@@ -283,7 +284,7 @@ final class LabSink {
 
   private func flush(host: URL, drain: Int?) {
     lastFlushMs = LabSink.nowMs()
-    var body: [String: Any] = ["v": 2, "samples": samples, "pings": pings, "sendTm": lastFlushMs, "held": window.held,
+    var body: [String: Any] = ["v": 2, "batchId": UUID().uuidString, "samples": samples, "pings": pings, "sendTm": lastFlushMs, "held": window.held,
                                "thermal": MetricsCollector.thermalLevel(ProcessInfo.processInfo.thermalState)]
     if !events.isEmpty { body["events"] = events }
     if !states.isEmpty { body["states"] = states }
@@ -303,11 +304,11 @@ final class LabSink {
     states.removeAll(keepingCapacity: true)
     pings.removeAll(keepingCapacity: true)
     bestClock = nil
-    sendBatch(data, host: host)
+    sendBatch(data, path: "lab/samples", host: host)
   }
 
-  private func sendBatch(_ data: Data, host: URL) {
-    post("lab/samples", data: data, host: host) { [weak self] reply in
+  private func sendBatch(_ data: Data, path: String, host: URL) {
+    post(path, data: data, host: host) { [weak self] reply in
       guard let self else { return }
       self.q.async {
         guard reply != nil else {
@@ -332,13 +333,14 @@ final class LabSink {
 
   private func sendPing(host: URL) {
     let t0 = LabSink.nowMs()
+    if window.recovering { lastFlushMs = t0 }
     post("lab/ping", data: Data("{}".utf8), host: host) { [weak self] data in
       let t1 = LabSink.nowMs()
       guard let self else { return }
       self.q.async {
         if self.window.completePost(), let data, let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let th = j["th"] as? Double {
-          self.recordPing(t0: t0, t1: t1, th: th)
+          if !self.window.recovering { self.recordPing(t0: t0, t1: t1, th: th) }
           if let hold = j["hold"] as? Double, hold > 0 {
             if self.window.burstActive { self.pendingHostHoldMs = hold } else { self.hold(hold) }
           }

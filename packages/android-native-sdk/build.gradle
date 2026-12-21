@@ -42,7 +42,7 @@ def nativeArchitectures() {
 }
 
 group = "com.callstack"
-version = (project.findProperty("MARGELO_ANALYTICS_VERSION") ?: "0.2.1").toString()
+version = (project.findProperty("MARGELO_ANALYTICS_VERSION") ?: new groovy.json.JsonSlurper().parse(file("package.json")).version).toString()
 
 android {
   namespace "com.callstack.performanceanalytics"

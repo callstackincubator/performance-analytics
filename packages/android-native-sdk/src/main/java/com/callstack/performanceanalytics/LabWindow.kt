@@ -5,13 +5,14 @@ internal class LabWindow {
   enum class Post { SAMPLES, PING, DRAIN, RETRY }
 
   private var deadline: Double? = null
-  private var continuous = true
+  private var hasOpened = false
   private var pending: Post? = null
   private var remaining = 0
   private var inFlight = false
   private var stale = false
 
   private var failed = false
+  val recovering: Boolean get() = failed && hasOpened
   private var retries = 0
   private var deferredHold: Double? = null
   var retryBody: String? = null
@@ -21,7 +22,7 @@ internal class LabWindow {
   val held: Boolean get() = deadline != null
 
   fun open(now: Double, maxMs: Double): Double {
-    continuous = false
+    hasOpened = true
     failed = false
     deferredHold = null
     val duration = if (maxMs.isNaN()) 0.0 else maxMs.coerceIn(0.0, LabMode.MAX_HOLD_MS.toDouble())
@@ -47,7 +48,9 @@ internal class LabWindow {
   }
 
   fun periodicFlush() {
-    if (!held && !inFlight && pending == null && (!failed || continuous)) pending = Post.SAMPLES
+    if (held || inFlight || pending != null) return
+    // A failed window cannot drain, but a ping-only host must still be able to start the next one.
+    pending = if (recovering) Post.PING else Post.SAMPLES
   }
 
   fun takePost(): Post? {
@@ -55,7 +58,7 @@ internal class LabWindow {
     val post = if (retryBody != null) Post.RETRY else pending ?: return null
     inFlight = true
     pending = when (post) {
-      Post.SAMPLES -> if (remaining > 0 || continuous) Post.PING else null
+      Post.SAMPLES -> Post.PING
       Post.PING -> when {
         remaining == 0 -> null
         --remaining > 0 -> Post.PING
