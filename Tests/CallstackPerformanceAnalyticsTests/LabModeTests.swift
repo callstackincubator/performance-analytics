@@ -30,12 +30,11 @@ final class LabModeTests: XCTestCase {
   }
 
   func testNoFlagKeepsDefaultFloorAndNoSink() {
-    XCTAssertEqual(LabMode.clampSampleInterval(100, lab: nil), 1_000)
-    XCTAssertEqual(LabMode.clampSampleInterval(10_000, lab: nil), 10_000)
+    XCTAssertEqual(LabMode.clampNormalInterval(100), 1_000)
+    XCTAssertEqual(LabMode.clampNormalInterval(10_000), 10_000)
     let ignored = resolve(compiledIn: false, env: [LabMode.hostKey: host],
                           overrides: LabOverrides(sampleIntervalMs: 100, metrics: ["cpu"]))
     XCTAssertNil(ignored)
-    XCTAssertEqual(LabMode.clampSampleInterval(100, lab: ignored), 1_000)
   }
 
   func testNoFlagNoHostIsSilent() {
@@ -83,8 +82,8 @@ final class LabModeTests: XCTestCase {
     XCTAssertEqual(cfg?.sampleIntervalMs, 100)
     XCTAssertEqual(cfg?.flushIntervalMs, 250)
     XCTAssertEqual(cfg?.metrics, [.cpu, .memory])
-    XCTAssertEqual(LabMode.clampSampleInterval(10, lab: cfg), 100)
-    XCTAssertEqual(LabMode.clampSampleInterval(500, lab: cfg), 500)
+    XCTAssertEqual(LabMode.clampLabInterval(10), 100)
+    XCTAssertEqual(LabMode.clampLabInterval(500), 500)
     let low = resolve(compiledIn: true, env: [LabMode.hostKey: host], overrides: LabOverrides(sampleIntervalMs: 5, metrics: nil))
     XCTAssertEqual(low?.sampleIntervalMs, 100)
   }
@@ -110,7 +109,29 @@ final class LabModeTests: XCTestCase {
     XCTAssertEqual(fromEnv?.metrics, [.cpu])
   }
 
+  func testMetricArgumentOverridesEnvironmentAndRespectsExplicitSelection() {
+    let args = ["-CALLSTACK_REGRESSION_LAB_METRICS", "cpu"]
+    let env = [LabMode.hostKey: host, LabMode.metricsKey: "memory"]
+    XCTAssertEqual(resolve(compiledIn: true, args: args, env: env)?.metrics, [.cpu])
+    let empty = LabOverrides(sampleIntervalMs: nil, metrics: [])
+    XCTAssertEqual(resolve(compiledIn: true, args: args, env: env, overrides: empty)?.metrics, [])
+  }
+
   // MARK: Collectors
+
+  func testCumulativeCPUIncludesThreadsThatExitedBetweenReads() throws {
+    let before = try XCTUnwrap(MetricsCollector.collectCumulativeCPUTimeMs())
+    var thread: pthread_t?
+    let result = pthread_create(&thread, nil, { _ in
+      let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+      while clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start < 30_000_000 {}
+      return nil
+    }, nil)
+    XCTAssertEqual(result, 0)
+    XCTAssertEqual(pthread_join(try XCTUnwrap(thread), nil), 0)
+    let after = try XCTUnwrap(MetricsCollector.collectCumulativeCPUTimeMs())
+    XCTAssertGreaterThanOrEqual(after - before, 29)
+  }
 
   func testCumulativeCPUIsMonotonic() {
     guard let a = MetricsCollector.collectCumulativeCPUTimeMs() else { return XCTFail("no cpu") }

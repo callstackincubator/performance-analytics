@@ -32,9 +32,16 @@ class LabDeviceStateTest {
     assertEquals("unplugged", LabDeviceState.batteryStateName(4))
     assertEquals("full", LabDeviceState.batteryStateName(5))
     assertEquals("unknown", LabDeviceState.batteryStateName(1))
-    assertEquals(0.5, LabDeviceState.batteryFraction(50, 100)!!, 1e-9)
-    assertNull(LabDeviceState.batteryFraction(-1, 100))
-    assertNull(LabDeviceState.batteryFraction(50, 0))
+  }
+
+  @Test
+  fun batteryFractionIsSharedWithSessionSamples() {
+    assertEquals(0.5, MetricsCollector.batteryFraction(50, 100)!!, 1e-9)
+    assertEquals(1.0, MetricsCollector.batteryFraction(100, 100)!!, 1e-9)
+    assertEquals(1.0, MetricsCollector.batteryFraction(120, 100)!!, 1e-9)
+    assertEquals(0.0, MetricsCollector.batteryFraction(0, 100)!!, 1e-9)
+    assertNull(MetricsCollector.batteryFraction(-1, 100))
+    assertNull(MetricsCollector.batteryFraction(50, 0))
   }
 
   @Test

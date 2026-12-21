@@ -9,6 +9,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
 /**
@@ -51,16 +52,15 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
   private var seq = 0
   private var lastFlushMs = 0.0
   private var lastFramesMs = 0.0
-  private var holdDeadlineMs: Double? = null
-  private var burstRemaining = 0
+  private val window = LabWindow()
+  private var expiry: ScheduledFuture<*>? = null
   private var drainId: Int? = null
   private var controlDisabled = false
   private var controlBackoffMs = 500L
   private var controlNeedsRearm = false
-  private var windowApiUsed = false
   private var readNs = 0L
   private var readCount = 0
-  private val statusReader = LabProc.Reader("/proc/self/status")
+  private val statusReader = if (LabMetric.MEMORY in config.metrics) LabProc.Reader("/proc/self/status") else null
   private val thermal = LabDeviceState.ThermalTracker(null)
   private var thermalListener: Any? = null
 
@@ -81,7 +81,7 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
   /** Seeds the thermal status and listens for changes (API 29+); each change is an `app.thermal` event. Older devices report none. */
   private fun startThermal() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
-    val initial = LabDeviceState.currentThermal(appContext) ?: return
+    val initial = MetricsCollector.currentThermalStatus(appContext) ?: return
     thermal.change(initial) // first reading: seeds, no event
     try {
       val pm = appContext.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -135,40 +135,33 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
   private fun tick() {
     val now = nowMs()
     val t = System.nanoTime()
-    val cpuMs = LabProc.cpuMs()
-    val mem = statusReader.read()?.let { LabProc.memoryBytes(it) }
+    seq += 1
+    val sample = config.sample(seq, now, { LabProc.cpuMs() }, { statusReader?.read()?.let(LabProc::memoryBytes) })
     readNs += System.nanoTime() - t
     readCount += 1
-    seq += 1
-    val sample = JSONObject().put("seq", seq).put("tm", now)
-    sample.put("cpuMs", cpuMs)
-    if (mem != null) sample.put("memBytes", mem)
     if (samples.size >= MAX_BUFFERED_SAMPLES) samples.subList(0, samples.size - MAX_BUFFERED_SAMPLES + 1).clear()
     samples.add(sample)
     recordFrames(now)
 
-    val deadline = holdDeadlineMs
-    if (deadline != null) {
-      if (now >= deadline) releaseWindow()
-      return
-    }
-    if (burstRemaining == 0 && now - lastFlushMs >= config.flushIntervalMs - 1) {
-      flush(now)
-      if (!windowApiUsed) sendPing() // continuous mode: one ping per flush
+    if (window.expired(now)) {
+      releaseWindow()
+    } else if (now - lastFlushMs >= config.flushIntervalMs - 1) {
+      window.periodicFlush()
+      sendNext()
     }
   }
 
   private fun hold(maxMs: Double) {
-    windowApiUsed = true
-    holdDeadlineMs = nowMs() + maxMs.coerceIn(0.0, LabMode.MAX_HOLD_MS.toDouble())
+    val duration = window.open(nowMs(), maxMs)
+    expiry?.cancel(false)
+    expiry = q.schedule({ guarded { releaseWindow() } }, (duration * 1_000_000).toLong(), TimeUnit.NANOSECONDS)
+    drainId = null
+    group.clear()
   }
 
   private fun releaseWindow() {
-    if (holdDeadlineMs == null) return
-    holdDeadlineMs = null
-    flush(nowMs())
-    burstRemaining = PINGS_PER_GROUP
-    sendPing()
+    if (!window.held) return
+    closeWindow()
     if (controlNeedsRearm) armControl(null)
   }
 
@@ -176,7 +169,7 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
 
   private fun armControl(ack: Int?) {
     if (controlDisabled) return
-    if (holdDeadlineMs != null && ack == null) { controlNeedsRearm = true; return } // no reconnects inside a window
+    if (window.held && ack == null) { controlNeedsRearm = true; return } // no reconnects inside a window
     controlNeedsRearm = false
     val url = config.host + "/lab/control" + (ack?.let { "?ack=$it" } ?: "")
     control.execute {
@@ -226,31 +219,40 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
 
   /** Host-initiated close: flush, ping burst, and a final batch tagged `drain`. Works whether or not the hold still runs. */
   private fun closeWindow() {
-    holdDeadlineMs = null
-    if (burstRemaining > 0) return // a release is already pinging: its final batch carries `drain`
-    burstRemaining = PINGS_PER_GROUP // set first so the buffer flush below is not tagged as the drain
-    flush(nowMs())
-    sendPing()
+    expiry?.cancel(false)
+    expiry = null
+    window.close()
+    sendNext()
   }
 
   // MARK: - Transport
 
-  private fun flush(now: Double) {
-    lastFlushMs = now
-    if (samples.isEmpty() && pings.isEmpty() && events.isEmpty() && states.isEmpty() && bestClock == null) return
+  private fun sendNext() {
+    when (window.takePost()) {
+      LabWindow.Post.SAMPLES -> flush(null)
+      LabWindow.Post.PING -> sendPing()
+      LabWindow.Post.DRAIN -> {
+        flush(drainId)
+        drainId = null
+      }
+      null -> return
+    }
+  }
+
+  private fun flush(drain: Int?) {
+    lastFlushMs = nowMs()
     val body = JSONObject()
       .put("v", 2)
       .put("samples", JSONArray(samples))
       .put("pings", JSONArray(pings))
-      .put("sendTm", now)
-      .put("held", holdDeadlineMs != null)
+      .put("sendTm", lastFlushMs)
+      .put("held", window.held)
     thermal.current?.let { body.put("thermal", it) }
     if (events.isNotEmpty()) body.put("events", JSONArray(events))
     if (states.isNotEmpty()) body.put("states", JSONArray(states))
     if (readCount > 0) body.put("readUs", readNs / 1000.0 / readCount)
     bestClock?.let { body.put("clock", it) }
-    val drain = drainId
-    if (burstRemaining == 0 && drain != null) body.put("drain", drain)
+    if (drain != null) body.put("drain", drain)
     samples.clear()
     events.clear()
     states.clear()
@@ -258,7 +260,12 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
     bestClock = null
     readNs = 0L
     readCount = 0
-    post("/lab/samples", body.toString(), null)
+    post("/lab/samples", body.toString()) {
+      q.execute {
+        window.completePost()
+        sendNext()
+      }
+    }
   }
 
   private fun sendPing() {
@@ -266,11 +273,13 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
     post("/lab/ping", "{}") { reply ->
       val t1 = nowMs()
       q.execute {
-        guarded {
-          val th = reply?.let { try { JSONObject(it).optDouble("th", Double.NaN) } catch (_: Throwable) { Double.NaN } }
-          if (th != null && !th.isNaN()) recordPing(t0, t1, th)
-          advanceBurst()
+        if (window.completePost() && reply != null) {
+          guarded {
+            val th = JSONObject(reply).getDouble("th")
+            if (th.isFinite()) recordPing(t0, t1, th)
+          }
         }
+        sendNext()
       }
     }
   }
@@ -278,35 +287,34 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
   private fun recordPing(t0: Double, t1: Double, th: Double) {
     pings.add(JSONObject().put("t0", t0).put("t1", t1).put("th", th))
     group.add(doubleArrayOf(t0, t1, th))
-    if (group.size < PINGS_PER_GROUP) return
+    if (group.size < LabWindow.PINGS_PER_GROUP) return
     val best = group.minByOrNull { it[1] - it[0] } ?: return
     bestClock = JSONObject().put("t0", best[0]).put("t1", best[1]).put("th", best[2]).put("rtt", best[1] - best[0]).put("n", group.size)
     group.clear()
   }
 
-  private fun advanceBurst() {
-    if (burstRemaining <= 0) return
-    burstRemaining -= 1
-    if (burstRemaining > 0) { sendPing(); return }
-    flush(nowMs()) // deliver the pings / best clock
-    drainId = null
-  }
-
-  /** Blocking POST on the net thread. `reply` gets the body on 2xx with a body (ping), null on failure or empty. */
-  private fun post(path: String, body: String, reply: ((String?) -> Unit)?) {
+  private fun post(path: String, body: String, reply: (String?) -> Unit) {
     net.execute {
       var out: String? = null
       try {
         val c = open(config.host + path, "POST", readTimeoutMs = 5_000)
-        c.doOutput = true
-        c.setRequestProperty("Content-Type", "application/json")
-        c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-        if (c.responseCode in 200..299) out = try { c.inputStream.bufferedReader().use { it.readText() } } catch (_: Throwable) { null }
-        c.disconnect()
-      } catch (_: Throwable) {
-        // host unreachable: the batch is dropped, sampling goes on
+        try {
+          c.doOutput = true
+          c.setRequestProperty("Content-Type", "application/json")
+          c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+          if (c.responseCode in 200..299) {
+            if (c.responseCode != 204) out = c.inputStream.bufferedReader().use { it.readText() }
+          } else {
+            AnalyticsLogger.w("Lab POST failed. path=$path status=${c.responseCode}")
+          }
+        } finally {
+          c.disconnect()
+        }
+      } catch (error: java.io.IOException) {
+        AnalyticsLogger.w("Lab POST failed. path=$path", error)
+      } finally {
+        reply(out)
       }
-      reply?.invoke(out)
     }
   }
 
@@ -327,7 +335,6 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
   }
 
   companion object {
-    private const val PINGS_PER_GROUP = 5
     private const val MAX_BUFFERED_SAMPLES = 20_000
     private const val MAX_BUFFERED_EVENTS = 2_000
     private const val MAX_BUFFERED_STATES = 50

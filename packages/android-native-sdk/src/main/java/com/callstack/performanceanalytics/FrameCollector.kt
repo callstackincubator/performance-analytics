@@ -100,6 +100,7 @@ internal object FrameCollector {
 
   @Synchronized
   fun mark(screen: String, phase: String, from: String, transition: String) {
+    if (labEnabled) return
     val previous = scopes.last()
     if (previous.screen == screen && previous.phase == phase &&
         previous.from == from && previous.transition == transition) return
@@ -108,19 +109,23 @@ internal object FrameCollector {
 
   @Synchronized
   fun finish(transition: String, outcome: String) {
+    if (labEnabled) return
     val dimensions = mapOf("transitionId" to transition, "outcome" to outcome)
     outcomes.add(MetricSample("navigationTransition", System.currentTimeMillis(), emptyMap(), dimensions))
   }
 
   @Synchronized
   private fun record(stream: Stream, start: Long, duration: Long, deadline: Long, firstDraw: Boolean, dropped: Int) {
+    if (labEnabled) {
+      if (!firstDraw) labStats.record(duration, deadline)
+      return
+    }
     stream.lastFrameStart = maxOf(stream.lastFrameStart, start)
     var index = scopes.lastIndex
     while (index > 0 && scopes[index].since > start) index--
     val scope = scopes[index]
     scope.lostReports += dropped
     if (firstDraw || duration < 0 || deadline <= 0) return
-    if (labEnabled) labStats.record(duration, deadline)
     scope.total++
     scope.duration += duration
     if (duration > deadline) {

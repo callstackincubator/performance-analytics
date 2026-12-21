@@ -48,16 +48,13 @@ final class LabSink {
   private var lastFlushMs = 0.0
   private var lastFramesMs = 0.0
   private var sampleTimer: DispatchSourceTimer?
-  private var holdDeadlineMs: Double?
-  private var windowApiUsed = false
-  private var burstRemaining = 0
+  private var window = LabWindow()
   private var pendingHostHoldMs: Double?
-  private let pingsPerGroup = 5
+  private var expiry: DispatchWorkItem?
   private var drainId: Int?
   private var controlDisabled = false
   private var controlBackoffMs = 500.0
   private var controlNeedsRearm = false
-  private var controlStarted = false
   private let maxBufferedSamples = 20_000
   private let maxBufferedEvents = 2_000
   private let maxBufferedStates = 50
@@ -141,9 +138,9 @@ final class LabSink {
   private func thermalChanged() {
     let now = ProcessInfo.processInfo.thermalState
     guard now != lastThermal, config != nil else { return }
-    let from = LabDeviceState.thermalName(LabDeviceState.thermalRaw(lastThermal))
+    let from = LabDeviceState.thermalName(MetricsCollector.thermalLevel(lastThermal))
     lastThermal = now
-    let to = LabDeviceState.thermalName(LabDeviceState.thermalRaw(now))
+    let to = LabDeviceState.thermalName(MetricsCollector.thermalLevel(now))
     let tm = LabSink.nowMs()
     if events.count >= maxBufferedEvents { events.removeFirst(events.count - maxBufferedEvents + 1) }
     events.append(["name": LabSink.thermalEvent, "kind": "native", "tm": tm, "detail": ["from": from, "to": to]])
@@ -163,13 +160,18 @@ final class LabSink {
   }
 
   /// Open a measurement window: keep sampling but do no network I/O until `releaseFlush()` or `maxMs` elapse.
-  func holdFlush(maxMs: Double) { q.async { self.holdFlush(maxMs: maxMs, inQueue: true) } }
+  func holdFlush(maxMs: Double) { q.async { self.hold(maxMs) } }
 
-  private func holdFlush(maxMs: Double, inQueue: Bool) {
+  private func hold(_ maxMs: Double) {
     guard config != nil else { return }
-    windowApiUsed = true
-    let capped = min(max(maxMs, 0), LabMode.maxHoldMs)
-    holdDeadlineMs = LabSink.nowMs() + capped
+    let duration = window.open(now: LabSink.nowMs(), maxMs: maxMs)
+    expiry?.cancel()
+    let work = DispatchWorkItem { [weak self] in self?.release() }
+    expiry = work
+    q.asyncAfter(deadline: .now() + duration / 1000, execute: work)
+    drainId = nil
+    pendingHostHoldMs = nil
+    group.removeAll(keepingCapacity: true)
   }
 
   /// Close the window: flush everything buffered, then run a ping burst.
@@ -182,21 +184,18 @@ final class LabSink {
   private func tick() {
     guard let config else { return }
     let now = LabSink.nowMs()
-    var sample: [String: Any] = ["seq": seq + 1, "tm": now]
-    if config.metrics.contains(.cpu), let cpu = MetricsCollector.collectCumulativeCPUTimeMs() { sample["cpuMs"] = cpu }
-    if config.metrics.contains(.memory), let mem = MetricsCollector.collectPhysFootprintBytes() { sample["memBytes"] = mem }
     seq += 1
+    let sample = config.sample(seq: seq, now: now, cpu: MetricsCollector.collectCumulativeCPUTimeMs,
+                               memory: MetricsCollector.collectPhysFootprintBytes)
     if samples.count >= maxBufferedSamples { samples.removeFirst(samples.count - maxBufferedSamples + 1) }
     samples.append(sample)
     recordFrames(now)
 
-    if let deadline = holdDeadlineMs {
-      if now >= deadline { release() }
-      return
-    }
-    if burstRemaining == 0, now - lastFlushMs >= config.flushIntervalMs - 1 {
-      flush(now)
-      if !windowApiUsed { sendPing() } // continuous mode: one ping per flush
+    if window.expired(now: now) {
+      release()
+    } else if now - lastFlushMs >= config.flushIntervalMs - 1 {
+      window.periodicFlush()
+      sendNext()
     }
   }
 
@@ -210,11 +209,8 @@ final class LabSink {
   }
 
   private func release() {
-    guard config != nil, holdDeadlineMs != nil else { return }
-    holdDeadlineMs = nil
-    flush(LabSink.nowMs())
-    burstRemaining = pingsPerGroup
-    sendPing()
+    guard window.held else { return }
+    closeWindow()
     if controlNeedsRearm { armControl(ack: nil) }
   }
 
@@ -222,9 +218,8 @@ final class LabSink {
 
   private func armControl(ack: Int?) {
     guard let config, !controlDisabled else { return }
-    if holdDeadlineMs != nil && ack == nil { controlNeedsRearm = true; return } // no reconnects inside a window
+    if window.held && ack == nil { controlNeedsRearm = true; return } // no reconnects inside a window
     controlNeedsRearm = false
-    controlStarted = true
     var comps = URLComponents(url: config.host.appendingPathComponent("lab/control"), resolvingAgainstBaseURL: false)
     if let ack { comps?.queryItems = [URLQueryItem(name: "ack", value: String(ack))] }
     guard let url = comps?.url else { return }
@@ -248,7 +243,7 @@ final class LabSink {
     switch cmd {
     case "open":
       let maxMs = (j["maxMs"] as? Double) ?? LabMode.maxHoldMs
-      holdFlush(maxMs: maxMs, inQueue: true)
+      hold(maxMs)
       armControl(ack: id) // confirms the window is open; the next request after this is the idle poll
     case "snapshot":
       let tag = (j["tag"] as? String) ?? "snapshot"
@@ -265,45 +260,63 @@ final class LabSink {
   /// Host-initiated close: flush, ping burst, and a final batch tagged with `drain`. Works whether or not the hold still runs.
   private func closeWindow() {
     guard config != nil else { return }
-    holdDeadlineMs = nil
-    if burstRemaining > 0 { return } // a release is already pinging: its final batch carries `drain`
-    burstRemaining = pingsPerGroup // set first so the buffer flush below is not tagged as the drain
-    flush(LabSink.nowMs())
-    sendPing()
+    expiry?.cancel()
+    expiry = nil
+    window.close()
+    sendNext()
   }
 
   // MARK: - Transport (q)
 
-  private func flush(_ now: Double) {
+  private func sendNext() {
     guard let config else { return }
-    lastFlushMs = now
-    if samples.isEmpty && pings.isEmpty && events.isEmpty && states.isEmpty && bestClock == nil { return }
-    var body: [String: Any] = ["v": 2, "samples": samples, "pings": pings, "sendTm": now, "held": holdDeadlineMs != nil,
-                               "thermal": LabDeviceState.thermalRaw(ProcessInfo.processInfo.thermalState)]
+    switch window.takePost() {
+    case .samples: flush(host: config.host, drain: nil)
+    case .ping: sendPing(host: config.host)
+    case .drain:
+      flush(host: config.host, drain: drainId)
+      drainId = nil
+    case nil: break
+    }
+  }
+
+  private func flush(host: URL, drain: Int?) {
+    lastFlushMs = LabSink.nowMs()
+    var body: [String: Any] = ["v": 2, "samples": samples, "pings": pings, "sendTm": lastFlushMs, "held": window.held,
+                               "thermal": MetricsCollector.thermalLevel(ProcessInfo.processInfo.thermalState)]
     if !events.isEmpty { body["events"] = events }
     if !states.isEmpty { body["states"] = states }
     if let bestClock { body["clock"] = bestClock }
-    if burstRemaining == 0, let drainId { body["drain"] = drainId }
+    if let drain { body["drain"] = drain }
     samples.removeAll(keepingCapacity: true)
     events.removeAll(keepingCapacity: true)
     states.removeAll(keepingCapacity: true)
     pings.removeAll(keepingCapacity: true)
     bestClock = nil
-    post("lab/samples", body: body, host: config.host) { _ in }
+    post("lab/samples", body: body, host: host) { [weak self] _ in
+      guard let self else { return }
+      self.q.async {
+        let valid = self.window.completePost()
+        if valid, let hold = self.pendingHostHoldMs { self.hold(hold) }
+        self.sendNext()
+      }
+    }
   }
 
-  private func sendPing() {
-    guard let config else { return }
+  private func sendPing(host: URL) {
     let t0 = LabSink.nowMs()
-    post("lab/ping", body: [:], host: config.host) { [weak self] data in
+    post("lab/ping", body: [:], host: host) { [weak self] data in
       let t1 = LabSink.nowMs()
       guard let self else { return }
       self.q.async {
-        if let data, let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let th = j["th"] as? Double {
+        if self.window.completePost(), let data, let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let th = j["th"] as? Double {
           self.recordPing(t0: t0, t1: t1, th: th)
-          if let hold = j["hold"] as? Double, hold > 0 { self.pendingHostHoldMs = hold }
+          if let hold = j["hold"] as? Double, hold > 0 {
+            if self.window.burstActive { self.pendingHostHoldMs = hold } else { self.hold(hold) }
+          }
         }
-        self.advanceBurst()
+        self.sendNext()
       }
     }
   }
@@ -311,32 +324,32 @@ final class LabSink {
   private func recordPing(t0: Double, t1: Double, th: Double) {
     pings.append(["t0": t0, "t1": t1, "th": th])
     group.append((t0, t1, th))
-    guard group.count >= pingsPerGroup, let best = group.min(by: { ($0.t1 - $0.t0) < ($1.t1 - $1.t0) }) else { return }
+    guard group.count >= LabWindow.pingsPerGroup, let best = group.min(by: { ($0.t1 - $0.t0) < ($1.t1 - $1.t0) }) else { return }
     bestClock = ["t0": best.t0, "t1": best.t1, "th": best.th, "rtt": best.t1 - best.t0, "n": Double(group.count)]
     group.removeAll(keepingCapacity: true)
   }
 
-  private func advanceBurst() {
-    if burstRemaining > 0 {
-      burstRemaining -= 1
-      if burstRemaining > 0 { sendPing(); return }
-      flush(LabSink.nowMs()) // deliver the pings / best clock
-      if drainId != nil { drainId = nil }
-    }
-    if let hold = pendingHostHoldMs {
-      pendingHostHoldMs = nil
-      holdFlush(maxMs: hold, inQueue: true)
-    }
-  }
-
   private func post(_ path: String, body: [String: Any], host: URL, completion: @escaping (Data?) -> Void) {
-    guard let data = try? JSONSerialization.data(withJSONObject: body) else { completion(nil); return }
+    let data: Data
+    do {
+      data = try JSONSerialization.data(withJSONObject: body)
+    } catch {
+      AnalyticsLogger.w("Lab POST encoding failed. path=\(path)", error: error)
+      completion(nil)
+      return
+    }
     var r = URLRequest(url: host.appendingPathComponent(path))
     r.httpMethod = "POST"
     r.setValue("application/json", forHTTPHeaderField: "Content-Type")
     r.httpBody = data
-    session.dataTask(with: r) { data, _, err in
-      if err != nil { completion(nil) } else { completion(data) }
+    session.dataTask(with: r) { data, response, error in
+      let status = (response as? HTTPURLResponse)?.statusCode
+      guard error == nil, let status, (200...299).contains(status) else {
+        AnalyticsLogger.w("Lab POST failed. path=\(path) status=\(String(describing: status))", error: error)
+        completion(nil)
+        return
+      }
+      completion(data)
     }.resume()
   }
 }

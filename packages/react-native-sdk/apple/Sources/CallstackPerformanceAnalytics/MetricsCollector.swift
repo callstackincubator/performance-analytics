@@ -9,17 +9,20 @@ enum MetricsCollector {
   private static let thermalStatusUnknown = -1.0
   private static let batteryLevelUnknownPercent = -1.0
 
-  static func collectMemory() -> [String: Double] {
+  /// The process's `TASK_VM_INFO`, or nil when `task_info` fails.
+  private static func taskVMInfo() -> task_vm_info_data_t? {
     var vmInfo = task_vm_info_data_t()
     var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.stride / MemoryLayout<natural_t>.stride)
-
     let result = withUnsafeMutablePointer(to: &vmInfo) { ptr in
       ptr.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { intPtr in
         task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), intPtr, &count)
       }
     }
+    return result == KERN_SUCCESS ? vmInfo : nil
+  }
 
-    guard result == KERN_SUCCESS else {
+  static func collectMemory() -> [String: Double] {
+    guard let vmInfo = taskVMInfo() else {
       return [:]
     }
 
@@ -134,32 +137,22 @@ enum MetricsCollector {
 
   /// `phys_footprint` in bytes (the number Xcode/Instruments report), or nil on failure.
   static func collectPhysFootprintBytes() -> Double? {
-    var vmInfo = task_vm_info_data_t()
-    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.stride / MemoryLayout<natural_t>.stride)
-    let result = withUnsafeMutablePointer(to: &vmInfo) { ptr in
-      ptr.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { intPtr in
-        task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), intPtr, &count)
-      }
+    taskVMInfo().map { Double($0.phys_footprint) }
+  }
+
+  /// `ProcessInfo.ThermalState` as a level: 0 nominal, 1 fair, 2 serious, 3 critical, -1 for a state this SDK does not know.
+  static func thermalLevel(_ state: ProcessInfo.ThermalState) -> Int {
+    switch state {
+    case .nominal: return 0
+    case .fair: return 1
+    case .serious: return 2
+    case .critical: return 3
+    @unknown default: return Int(thermalStatusUnknown)
     }
-    guard result == KERN_SUCCESS else { return nil }
-    return Double(vmInfo.phys_footprint)
   }
 
   static func collectThermal() -> [String: Double] {
-    let thermalLevelCount: Double
-
-    switch ProcessInfo.processInfo.thermalState {
-    case .nominal:
-      thermalLevelCount = 0.0
-    case .fair:
-      thermalLevelCount = 1.0
-    case .serious:
-      thermalLevelCount = 2.0
-    case .critical:
-      thermalLevelCount = 3.0
-    @unknown default:
-      thermalLevelCount = thermalStatusUnknown
-    }
+    let thermalLevelCount = Double(thermalLevel(ProcessInfo.processInfo.thermalState))
 
     return [
       "thermalStatusLevelCount": thermalLevelCount,

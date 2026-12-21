@@ -11,8 +11,20 @@ final class LabDeviceStateTests: XCTestCase {
   func testThermalNamesMatchTheCliScale() {
     XCTAssertEqual((0...3).map(LabDeviceState.thermalName), ["nominal", "fair", "serious", "critical"])
     XCTAssertEqual(LabDeviceState.thermalName(-1), "unknown")
-    XCTAssertEqual(LabDeviceState.thermalRaw(.nominal), 0)
-    XCTAssertEqual(LabDeviceState.thermalRaw(.critical), 3)
+    XCTAssertEqual([.nominal, .fair, .serious, .critical].map(MetricsCollector.thermalLevel), [0, 1, 2, 3])
+  }
+
+  func testLabAndSessionSamplesShareTheThermalLevel() {
+    let level = MetricsCollector.thermalLevel(ProcessInfo.processInfo.thermalState)
+    XCTAssertEqual(MetricsCollector.collectThermal()["thermalStatusLevelCount"], Double(level))
+  }
+
+  func testLabAndSessionSamplesShareTheFootprintReading() throws {
+    let lab = try XCTUnwrap(MetricsCollector.collectPhysFootprintBytes())
+    let session = try XCTUnwrap(MetricsCollector.collectMemory()["processMemoryFootprintBytes"])
+    XCTAssertGreaterThan(lab, 0)
+    // two reads a moment apart: the same number up to what the process allocated in between
+    XCTAssertEqual(lab, session, accuracy: 16 * 1024 * 1024)
   }
 
   func testWireCarriesEveryReadingAndTheCommandIdentity() {
@@ -42,7 +54,7 @@ final class LabDeviceStateTests: XCTestCase {
 
   func testCollectReadsTheLiveDevice() {
     let s = LabDeviceState.collect(network: "wifi")
-    XCTAssertEqual(s.thermal, LabDeviceState.thermalRaw(ProcessInfo.processInfo.thermalState))
+    XCTAssertEqual(s.thermal, MetricsCollector.thermalLevel(ProcessInfo.processInfo.thermalState))
     XCTAssertEqual(s.lowPower, ProcessInfo.processInfo.isLowPowerModeEnabled)
     XCTAssertEqual(s.physicalMemoryBytes, Double(ProcessInfo.processInfo.physicalMemory))
     XCTAssertEqual(s.network, "wifi")

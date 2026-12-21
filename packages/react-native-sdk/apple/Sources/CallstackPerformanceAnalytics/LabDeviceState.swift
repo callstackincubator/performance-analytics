@@ -8,7 +8,7 @@ import UIKit
 /// Device-environment snapshot of lab mode (ticket 3.6). Collected only on request (`snapshot` control command) and never
 /// inside a measurement window; the wire form rides the sample batches as `states`.
 struct LabDeviceState: Equatable {
-  /// `ProcessInfo.ThermalState` raw value: 0 nominal, 1 fair, 2 serious, 3 critical.
+  /// `MetricsCollector.thermalLevel`: 0 nominal, 1 fair, 2 serious, 3 critical.
   var thermal: Int
   var lowPower: Bool
   /// 0...1, nil when the OS reports none (simulator, monitoring off).
@@ -26,16 +26,6 @@ struct LabDeviceState: Equatable {
 
   static func thermalName(_ raw: Int) -> String {
     thermalNames.indices.contains(raw) ? thermalNames[raw] : "unknown"
-  }
-
-  static func thermalRaw(_ s: ProcessInfo.ThermalState) -> Int {
-    switch s {
-    case .nominal: return 0
-    case .fair: return 1
-    case .serious: return 2
-    case .critical: return 3
-    @unknown default: return -1
-    }
   }
 
   /// Wire object. Unknown readings are left out, never sent as sentinels.
@@ -83,7 +73,7 @@ struct LabDeviceState: Equatable {
     #endif
     let avail = Double(os_proc_available_memory())
     return LabDeviceState(
-      thermal: thermalRaw(info.thermalState),
+      thermal: MetricsCollector.thermalLevel(info.thermalState),
       lowPower: info.isLowPowerModeEnabled,
       batteryLevel: battery,
       batteryState: batteryState,

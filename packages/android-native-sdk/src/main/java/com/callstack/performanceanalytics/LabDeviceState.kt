@@ -1,9 +1,6 @@
 package com.callstack.performanceanalytics
 
-import android.app.ActivityManager
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.net.ConnectivityManager
@@ -70,9 +67,6 @@ internal object LabDeviceState {
     else -> "unknown"
   }
 
-  /** Level as 0..1, null when the battery reports none (level < 0 or scale <= 0). */
-  fun batteryFraction(level: Int, scale: Int): Double? = if (level < 0 || scale <= 0) null else level.toDouble() / scale
-
   /** `Settings.System.SCREEN_BRIGHTNESS` (0..255) as 0..1. */
   fun brightnessFraction(raw: Int): Double = (raw.coerceIn(0, 255)) / 255.0
 
@@ -104,12 +98,12 @@ internal object LabDeviceState {
   /** Reads the device. Every reading is independent: one that throws or is unsupported is simply absent. */
   fun collect(context: Context): LabDeviceStateSnapshot {
     val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-    val battery = try { context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) } catch (_: Throwable) { null }
-    val mem = memory(context)
+    val battery = MetricsCollector.batteryIntent(context)
+    val mem = guard { MetricsCollector.systemMemoryInfo(context) }
     return LabDeviceStateSnapshot(
-      thermal = currentThermal(context),
+      thermal = MetricsCollector.currentThermalStatus(context),
       lowPower = guard { power?.isPowerSaveMode },
-      batteryLevel = battery?.let { batteryFraction(it.getIntExtra(BatteryManager.EXTRA_LEVEL, -1), it.getIntExtra(BatteryManager.EXTRA_SCALE, -1)) },
+      batteryLevel = battery?.let { MetricsCollector.batteryFraction(it.getIntExtra(BatteryManager.EXTRA_LEVEL, -1), it.getIntExtra(BatteryManager.EXTRA_SCALE, -1)) },
       batteryState = batteryStateName(battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1),
       brightness = guard { brightnessFraction(Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS)) },
       availMemBytes = mem?.availMem,
@@ -118,18 +112,6 @@ internal object LabDeviceState {
       network = guard { network(context) },
       reduceMotion = guard { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
     )
-  }
-
-  /** `PowerManager.getCurrentThermalStatus()`; null below API 29 or when unreadable. */
-  fun currentThermal(context: Context): Int? {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
-    return guard { (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.currentThermalStatus }
-  }
-
-  private fun memory(context: Context): ActivityManager.MemoryInfo? = guard {
-    val info = ActivityManager.MemoryInfo()
-    (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
-    info
   }
 
   private fun maxRefreshRate(context: Context): Int? {

@@ -28,6 +28,6 @@ export type AnalyticsConfig = {
 export type LabConfig = {
   /** Lab sampling interval in ms; floor 100. @default 100 */
   sampleIntervalMs?: number;
-  /** Metrics to stream. @default ['cpu', 'memory'] */
+  /** Metrics to stream. An empty list keeps only frames and events. @default ['cpu', 'memory'] */
   metrics?: Array<'cpu' | 'memory'>;
 };

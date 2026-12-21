@@ -16,6 +16,13 @@ struct LabModeConfig: Equatable {
   var flushIntervalMs: Double
   /// Disable the idle timer for the lab session (`-CALLSTACK_REGRESSION_LAB_SCREEN_AWAKE 1`). Off unless asked: the app's own setting is left alone.
   var screenAwake: Bool = false
+
+  func sample(seq: Int, now: Double, cpu: () -> Double?, memory: () -> Double?) -> [String: Any] {
+    var sample: [String: Any] = ["seq": seq, "tm": now]
+    if metrics.contains(.cpu) { sample["cpuMs"] = cpu() }
+    if metrics.contains(.memory) { sample["memBytes"] = memory() }
+    return sample
+  }
 }
 
 /// JS-side overrides (`AnalyticsConfig.lab`). Only honored when lab mode is enabled.
@@ -53,6 +60,8 @@ enum LabMode {
     #endif
   }()
 
+  static let enabled = compiledIn && resolve(warn: { _ in }) != nil
+
   /// Pure resolver (all inputs injected so both gates are unit-testable).
   /// Returns nil when lab mode must stay off.
   static func resolve(
@@ -81,19 +90,17 @@ enum LabMode {
     if let requested = overrides?.sampleIntervalMs { interval = requested }
     interval = clampLabInterval(interval)
 
-    var metrics = Set(LabMetric.allCases)
-    let metricNames = overrides?.metrics ?? environment[metricsKey]?.split(separator: ",").map { String($0) }
-    if let metricNames {
-      let parsed = Set(metricNames.compactMap { LabMetric(rawValue: $0.trimmingCharacters(in: .whitespaces)) })
-      if !parsed.isEmpty { metrics = parsed }
-    }
+    let selection = argumentValue(metricsKey, in: arguments) ?? environment[metricsKey]
+    let names = overrides?.metrics ?? selection?.components(separatedBy: ",")
+    let metrics = names.map { values in
+      Set(values.compactMap { LabMetric(rawValue: $0.trimmingCharacters(in: .whitespaces)) })
+    } ?? Set(LabMetric.allCases)
     let awake = argumentValue(screenAwakeKey, in: arguments) ?? environment[screenAwakeKey]
     return LabModeConfig(host: host, sampleIntervalMs: interval, metrics: metrics, flushIntervalMs: defaultFlushIntervalMs, screenAwake: awake == "1" || awake == "true")
   }
 
-  /// The interval clamp used by `AnalyticsSDK.setup`: 1 s floor normally, 100 ms floor in lab mode.
-  static func clampSampleInterval(_ requestedMs: Double, lab: LabModeConfig?) -> Double {
-    lab == nil ? max(normalIntervalFloorMs, requestedMs) : clampLabInterval(requestedMs)
+  static func clampNormalInterval(_ requestedMs: Double) -> Double {
+    max(normalIntervalFloorMs, requestedMs)
   }
 
   static func clampLabInterval(_ ms: Double) -> Double {

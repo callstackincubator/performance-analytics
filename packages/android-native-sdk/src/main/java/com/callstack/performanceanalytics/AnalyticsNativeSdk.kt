@@ -92,12 +92,14 @@ object AnalyticsNativeSdk {
    * True when this is a lab build (flag in the app's BuildConfig). Safe to ask before [setup] has run: JS asks right after
    * calling `setup`, which React Native runs on another thread.
    */
-  fun labEnabled(context: Context): Boolean =
-    labCompiledIn ?: LabMode.compiledIn(context).also { labCompiledIn = it }
+  fun labEnabled(context: Context?): Boolean =
+    labCompiledIn ?: (context != null && LabMode.compiledIn(context).also { labCompiledIn = it })
 
   /** Lab-mode options from JS (`AnalyticsConfig.lab`). Must be called before `setup`; ignored unless the build has the lab flag. */
-  fun configureLab(sampleIntervalMs: Double?) {
-    synchronized(lock) { labOverrides = LabOverrides(sampleIntervalMs) }
+  fun configureLab(sampleIntervalMs: Double?) = configureLab(sampleIntervalMs, null)
+
+  fun configureLab(sampleIntervalMs: Double?, metrics: List<String>?) {
+    synchronized(lock) { labOverrides = LabOverrides(sampleIntervalMs, metrics) }
   }
 
   fun labHoldFlush(maxMs: Double) { labSink?.holdFlush(maxMs) }
@@ -156,16 +158,17 @@ object AnalyticsNativeSdk {
     synchronized(lock) {
       val appContext = context.applicationContext
       appContextRef = WeakReference(appContext)
+      autoInjectNativeFCP = autoInjectFCP
+      val lab = LabMode.resolve(labEnabled(appContext), labOverrides)
+      if (lab != null) {
+        // Keep production credentials, the session store and its sampler out of a lab process.
+        if (labSink == null) labSink = LabSink(lab, appContext).also { it.start() }
+        return@synchronized
+      }
       this.host = host
       this.apiKey = apiKey
-      val lab = LabMode.resolve(labEnabled(appContext), labOverrides)
-      // 1 s floor normally; 100 ms floor only in lab mode (the lab sampler has its own interval).
-      this.sampleIntervalMs = LabMode.clampSampleInterval(sampleIntervalMs, lab)
-      if (lab != null && labSink == null) {
-        labSink = LabSink(lab, appContext).also { it.start() }
-      }
+      this.sampleIntervalMs = LabMode.clampNormalInterval(sampleIntervalMs)
       this.enableBackgroundSampling = enableBackgroundSampling
-      autoInjectNativeFCP = autoInjectFCP
       if (dataStore == null) {
         dataStore = DataStore(appContext.filesDir)
       }
@@ -201,6 +204,7 @@ object AnalyticsNativeSdk {
   }
 
   fun flushNow(context: Context? = null) {
+    if (labEnabled(context)) return
     AnalyticsLogger.i("flushNow() requested.")
     synchronized(lock) {
       context?.applicationContext?.let { appContextRef = WeakReference(it) }
@@ -217,6 +221,9 @@ object AnalyticsNativeSdk {
   }
 
   fun readStoredPayloadFilesForDebug(context: Context? = null): DebugStoredPayloadFiles {
+    if (labEnabled(context)) {
+      return DebugStoredPayloadFiles(current = emptyList(), pending = emptyList())
+    }
     synchronized(lock) {
       context?.applicationContext?.let { appContextRef = WeakReference(it) }
       if (dataStore == null) {
@@ -239,10 +246,12 @@ object AnalyticsNativeSdk {
   }
 
   fun mark(name: String, atMs: Double? = null) {
+    if (labCompiledIn == true) return
     ManualPerformanceEntries.mark(name, atMs ?: System.currentTimeMillis().toDouble())
   }
 
   fun measure(name: String, startMark: String, endMark: String? = null): Boolean {
+    if (labCompiledIn == true) return false
     return ManualPerformanceEntries.measure(name, startMark, endMark)
   }
 
@@ -250,7 +259,7 @@ object AnalyticsNativeSdk {
     val sink = labSink
     if (sink != null && entry.entryType == "metric") {
       sink.recordEvent(entry.name, "native", LabSink.nowMs(), detail = entry.labMetricDetail())
-    } else {
+    } else if (labCompiledIn != true) {
       ManualPerformanceEntries.record(entry)
     }
   }
@@ -263,6 +272,7 @@ object AnalyticsNativeSdk {
         this.appStartNanos = appStartNanos
         appStartEpochMs = System.currentTimeMillis()
       }
+      if (labEnabled(appContext)) return
       if (dataStore == null) {
         dataStore = DataStore(appContext.filesDir)
       }
@@ -306,6 +316,7 @@ object AnalyticsNativeSdk {
   fun onAppBackground() {
     synchronized(lock) {
       inForeground = false
+      if (labCompiledIn == true) return
       AnalyticsLogger.d("App entered background.")
       if (!enableBackgroundSampling) {
         stopSamplingLocked()
@@ -331,6 +342,7 @@ object AnalyticsNativeSdk {
   }
 
   fun uploadPending(context: Context?): Boolean {
+    if (labEnabled(context)) return false
     val store = synchronized(lock) {
       if (dataStore == null && context != null) {
         dataStore = DataStore(context.applicationContext.filesDir)
@@ -448,7 +460,7 @@ object AnalyticsNativeSdk {
 
   internal fun onFrameListenerDrained() {
     synchronized(lock) {
-      if (!inForeground) sealAndUploadLocked()
+      if (!inForeground && labCompiledIn != true) sealAndUploadLocked()
     }
   }
 
@@ -606,7 +618,7 @@ object AnalyticsNativeSdk {
     timestamp: Long,
     context: Context
   ) {
-    if (labSink != null || !shouldSampleBatteryLocked(timestamp)) {
+    if (!shouldSampleBatteryLocked(timestamp)) {
       return
     }
 
@@ -676,7 +688,7 @@ object AnalyticsNativeSdk {
       val startMs = start.startNanos / 1_000_000.0
       labSink?.recordEvent("app.launchStart", "native", tm = startMs, detail = mapOf("startType" to startType))
       labSink?.recordEvent("app.fcp", "native", tm = endNanos / 1_000_000.0, startMs = startMs, durationMs = durationMs, detail = mapOf("startType" to startType, "source" to source))
-      ManualPerformanceEntries.record(entry)
+      if (labSink == null) ManualPerformanceEntries.record(entry)
     }
   }
 

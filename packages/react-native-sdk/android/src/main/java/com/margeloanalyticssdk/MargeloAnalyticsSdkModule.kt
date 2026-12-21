@@ -161,10 +161,9 @@ class MargeloAnalyticsSdkModule(reactContext: ReactApplicationContext) :
     AnalyticsNativeSdk.finishFrameTransition(transition, outcome)
   }
 
-  // Lab mode: samples and windows only (`metrics` is iOS-only: Android always streams cpu + memory).
-  // Lab mode: the app's marks/measures are forwarded as events (JS `performance.now()` is the `System.nanoTime()` clock the lab samples use).
   override fun configureLab(sampleIntervalMs: Double?, metrics: ReadableArray?) {
-    AnalyticsNativeSdk.configureLab(sampleIntervalMs)
+    val names = metrics?.let { values -> List(values.size()) { index -> requireNotNull(values.getString(index)) } }
+    AnalyticsNativeSdk.configureLab(sampleIntervalMs, names)
   }
 
   override fun labWindow(open: Boolean, maxMs: Double) {

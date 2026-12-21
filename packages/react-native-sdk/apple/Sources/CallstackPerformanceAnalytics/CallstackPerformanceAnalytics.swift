@@ -9,7 +9,7 @@ public final class CallstackPerformanceAnalytics: NSObject {
   @objc(preRegisterBackgroundTaskIfNeeded)
   public static func preRegisterBackgroundTaskIfNeeded() {
     StartupTiming.capture()
-    BackgroundTransport.shared.preRegisterTaskIfNeeded()
+    if !LabMode.enabled { BackgroundTransport.shared.preRegisterTaskIfNeeded() }
   }
 
   @objc(setupWithHost:apiKey:sampleIntervalMs:enableBackgroundSampling:autoInjectFCP:enableTouchTracking:)
@@ -102,6 +102,7 @@ public final class CallstackPerformanceAnalytics: NSObject {
 
   @objc(mark:atMs:)
   public func mark(_ name: String, atMs: NSNumber? = nil) {
+    guard !LabMode.enabled else { return }
     if let atMs {
       ManualPerformanceEntries.shared.mark(name: name, atMs: atMs.doubleValue)
     } else {
@@ -111,6 +112,7 @@ public final class CallstackPerformanceAnalytics: NSObject {
 
   @objc(measure:startMark:endMark:)
   public func measure(_ name: String, startMark: String, endMark: String?) -> Bool {
+    guard !LabMode.enabled else { return false }
     return ManualPerformanceEntries.shared.measure(name: name, startMark: startMark, endMark: endMark)
   }
 
@@ -147,8 +149,8 @@ public final class CallstackPerformanceAnalytics: NSObject {
 
   @objc(recordEntry:)
   public func recordEntry(_ entry: MargeloAnalyticsPerformanceEntry) {
-    if entry.entryType == "metric", AnalyticsSDK.shared.labEnabled {
-      AnalyticsSDK.shared.recordLabMetric(entry)
+    if LabMode.enabled {
+      if entry.entryType == "metric" { AnalyticsSDK.shared.recordLabMetric(entry) }
       return
     }
     ManualPerformanceEntries.shared.record(entry: entry)

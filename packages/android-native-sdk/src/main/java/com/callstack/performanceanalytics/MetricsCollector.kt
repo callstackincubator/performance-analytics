@@ -34,9 +34,7 @@ object MetricsCollector {
     val procMemoryInfo = Debug.MemoryInfo()
     Debug.getMemoryInfo(procMemoryInfo)
 
-    val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-    val systemMemInfo = ActivityManager.MemoryInfo()
-    activityManager.getMemoryInfo(systemMemInfo)
+    val systemMemInfo = systemMemoryInfo(context)
 
     val usedHeapMemory = runtime.totalMemory() - runtime.freeMemory()
     val usedNativeMemory = Debug.getNativeHeapSize() - Debug.getNativeHeapFreeSize()
@@ -102,7 +100,7 @@ object MetricsCollector {
   }
 
   fun collectThermal(context: Context): Map<String, Double> {
-    val thermalStatus = readThermalStatus(context)
+    val thermalStatus = currentThermalStatus(context) ?: THERMAL_STATUS_UNKNOWN
     return mapOf(
       "thermalStatusLevelCount" to thermalStatus.toDouble(),
       "thermalStatusAvailableFlag" to if (thermalStatus == THERMAL_STATUS_UNKNOWN) 0.0 else 1.0,
@@ -114,41 +112,50 @@ object MetricsCollector {
     return readBatteryMetrics(context)
   }
 
-  private fun readThermalStatus(context: Context): Int {
+  /** `PowerManager.THERMAL_STATUS_*` (0 none … 6 shutdown); null below API 29 or when unreadable. */
+  internal fun currentThermalStatus(context: Context): Int? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-      return THERMAL_STATUS_UNKNOWN
+      return null
     }
 
     return try {
       val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-      powerManager?.currentThermalStatus ?: THERMAL_STATUS_UNKNOWN
+      powerManager?.currentThermalStatus
     } catch (error: Throwable) {
       AnalyticsLogger.w("Failed to read current thermal status.", error)
-      THERMAL_STATUS_UNKNOWN
+      null
     }
   }
 
+  /** The sticky `ACTION_BATTERY_CHANGED` broadcast (level, scale, status), or null when it cannot be read. */
+  internal fun batteryIntent(context: Context): Intent? = try {
+    context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+  } catch (error: Throwable) {
+    AnalyticsLogger.w("Failed to read battery state.", error)
+    null
+  }
+
+  /** Battery level as 0..1 from the broadcast's `EXTRA_LEVEL` / `EXTRA_SCALE`; null when the battery reports none (level < 0 or scale <= 0). */
+  internal fun batteryFraction(level: Int, scale: Int): Double? =
+    if (level < 0 || scale <= 0) null else (level.toDouble() / scale).coerceIn(0.0, 1.0)
+
+  /** System-wide memory (`ActivityManager.getMemoryInfo`). */
+  internal fun systemMemoryInfo(context: Context): ActivityManager.MemoryInfo {
+    val info = ActivityManager.MemoryInfo()
+    (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
+    return info
+  }
+
   private fun readBatteryMetrics(context: Context): Map<String, Double> {
-    val batteryIntent = try {
-      context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-    } catch (error: Throwable) {
-      AnalyticsLogger.w("Failed to read battery state.", error)
-      null
+    val intent = batteryIntent(context)
+    val fraction = intent?.let {
+      batteryFraction(it.getIntExtra(BatteryManager.EXTRA_LEVEL, -1), it.getIntExtra(BatteryManager.EXTRA_SCALE, -1))
     } ?: return mapOf(
       "batteryLevelPercent" to BATTERY_LEVEL_UNKNOWN_PERCENT,
       "batteryLevelAvailableFlag" to 0.0
     )
 
-    val level = batteryIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-    val scale = batteryIntent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-    if (level < 0 || scale <= 0) {
-      return mapOf(
-        "batteryLevelPercent" to BATTERY_LEVEL_UNKNOWN_PERCENT,
-        "batteryLevelAvailableFlag" to 0.0
-      )
-    }
-
-    val batteryLevelPercent = ((level.toDouble() / scale.toDouble()) * 100.0).coerceIn(0.0, 100.0)
+    val batteryLevelPercent = fraction * 100.0
     return mapOf(
       "batteryLevelPercent" to batteryLevelPercent,
       "batteryLevelAvailableFlag" to 1.0
