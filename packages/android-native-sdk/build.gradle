@@ -113,7 +113,7 @@ dependencies {
   implementation "com.facebook.soloader:nativeloader:0.10.5"
   implementation "com.facebook.fbjni:fbjni:0.7.0"
   implementation "androidx.core:core-ktx:1.13.1"
-  implementation "androidx.work:work-runtime-ktx:2.10.0"
+  implementation "androidx.work:work-runtime-ktx:2.11.2"
 
   if (findProject(":performance-analytics-core-cpp") != null) {
     implementation project(":performance-analytics-core-cpp")
