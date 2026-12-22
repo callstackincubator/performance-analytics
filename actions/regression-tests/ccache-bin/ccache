@@ -1,0 +1,19 @@
+#!/bin/sh
+# Stands in for ccache, first on the PATH, so every way a build reaches ccache comes through here: CMake's and
+# ndk-build's launcher variables, and builds that find ccache themselves, like React Native's. Each compile goes to
+# the real ccache, $CALLSTACK_CCACHE, with the root of the checkout being built as its base_dir: paths in the
+# project are hashed relative to it, and those outside it, like the NDK and Gradle's caches, as they are. The pull
+# request's app and its base are built in different checkouts, at different depths, so this way they reuse each
+# other's compiles. A base_dir above both would hash a path outside the project differently in each.
+if [ -z "$CCACHE_BASEDIR" ]; then
+  dir=$PWD
+  while [ -n "$dir" ]; do
+    if [ -e "$dir/.git" ]; then
+      CCACHE_BASEDIR=$dir
+      export CCACHE_BASEDIR
+      break
+    fi
+    dir=${dir%/*}
+  done
+fi
+exec "$CALLSTACK_CCACHE" "$@"

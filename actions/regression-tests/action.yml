@@ -1,0 +1,267 @@
+name: Callstack regression testing
+description: Compares a pull request's app with its base on a real Android phone, and comments with the result.
+
+inputs:
+  api-key:
+    description: The project's CLI key, from its Settings on the platform.
+    required: true
+  working-directory:
+    description: Folder of the app, with its e2e.config.ts. Its dependencies have to be installed.
+    default: .
+  base:
+    description: Commit to compare with. By default the one the pull request merges into, or the one before a push.
+    default: ""
+  tests:
+    description: Only run tests whose file name or title contains one of these words, ignoring case. A full file name runs just that file. Runs every test by default.
+    default: ""
+  comment:
+    description: Keep a comment with the result on the pull request. Needs `permissions` `pull-requests` `write`.
+    default: "true"
+  keep-days:
+    description: Days to keep the app and tests after the run, so it can run again from the dashboard. By default they're deleted once it's over.
+    default: "0"
+  host:
+    description: Platform URL, for a self-hosted instance.
+    default: https://platform.callstack.com
+  cli-version:
+    description: Version of @callstack/cli to use.
+    default: latest
+  github-token:
+    description: Token to comment with.
+    default: ${{ github.token }}
+  timeout-minutes:
+    description: Minutes the action may take in all, from building the apps to the result. It fails once they're up.
+    default: "60"
+
+outputs:
+  result:
+    description: Path of the result as JSON. It's missing when the run never finished.
+    value: ${{ steps.run.outputs.result }}
+
+runs:
+  using: composite
+  steps:
+    # GitHub gives a fork's pull request no secrets, so it can't run and shouldn't fail for it.
+    - id: key
+      shell: bash
+      env:
+        API_KEY: ${{ inputs.api-key }}
+        IS_FORK: ${{ github.event.pull_request.head.repo.fork == true }}
+        TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
+      run: |
+        if [ -n "$API_KEY" ]; then
+          if ! [[ $TIMEOUT_MINUTES =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::timeout-minutes is \"$TIMEOUT_MINUTES\". It has to be a whole number of minutes, above 0."
+            exit 1
+          fi
+          echo "found=true" >> "$GITHUB_OUTPUT"
+          # The steps that take long, building and running on the device, all stop by then.
+          echo "deadline=$(($(date +%s) + TIMEOUT_MINUTES * 60))" >> "$GITHUB_OUTPUT"
+        elif [ "$IS_FORK" = true ]; then
+          echo "::warning title=Regression testing skipped::Pull requests from forks can't read the project's CLI key."
+        else
+          echo "::error::api-key is empty. Add the project's CLI key as a repository secret."
+          exit 1
+        fi
+
+    - id: base
+      if: steps.key.outputs.found
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        BASE: ${{ inputs.base }}
+        BEFORE: ${{ github.event.before }}
+      run: |
+        head=$(git rev-parse HEAD)
+        if [ -z "$BASE" ] && [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$head" = "$GITHUB_SHA" ]; then
+          # actions/checkout leaves the pull request merged into its base branch, without that commit's parents.
+          git rev-parse --quiet --verify "HEAD^1^{commit}" > /dev/null || git fetch --quiet --no-tags --depth=2 origin "$head"
+          BASE=$(git rev-parse HEAD^1)
+        elif [ -z "$BASE" ] && [ "$GITHUB_EVENT_NAME" = push ] && [ -n "${BEFORE//0/}" ]; then
+          BASE=$BEFORE
+        fi
+        if [ -n "$BASE" ] && ! git rev-parse --quiet --verify "$BASE^{commit}" > /dev/null; then
+          git fetch --quiet --no-tags --depth=1 origin "$BASE"
+          BASE=$(git rev-parse FETCH_HEAD)
+        fi
+        echo "ref=$BASE" >> "$GITHUB_OUTPUT"
+        # A branch moves, so the cache goes by the commit it's at now.
+        if [ -n "$BASE" ]; then echo "sha=$(git rev-parse "$BASE^{commit}")" >> "$GITHUB_OUTPUT"; fi
+
+    # `callstack regression` keeps each repository's builds in a folder of its own, named by the start of the SHA-256 of
+    # the repository's root folder (`worktreeDir` in the CLI). A runner that keeps its home between jobs can hold other
+    # repositories' builds beside it, so the cache and the cleanup below only touch this one.
+    - id: builds
+      if: steps.key.outputs.found
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        repo=$(git rev-parse --show-toplevel)
+        key=$(node -p 'require("node:crypto").createHash("sha256").update(process.argv[1]).digest("hex").slice(0, 8)' "$repo")
+        echo "dir=$HOME/.callstack/regression/compare/$key/artifacts" >> "$GITHUB_OUTPUT"
+
+    # Gradle's downloads and its own install, from run to run. Runs on the default branch save them and the others
+    # only read them, so a pull request starts from its base branch's.
+    - if: steps.key.outputs.found
+      uses: gradle/actions/setup-gradle@v6
+
+    # Times every task of the builds: the slowest end each build log, and all of them are kept beside it.
+    - if: steps.key.outputs.found
+      shell: bash
+      run: |
+        mkdir -p ~/.gradle/init.d
+        cp "$GITHUB_ACTION_PATH/task-timings.gradle" ~/.gradle/init.d/callstack-task-timings.gradle
+
+    # ccache in front of every C and C++ compile. It goes in through the variables CMake (3.17 and later) and ndk-build
+    # read, and through the PATH for builds that look for ccache themselves, so it works for any app whose native code
+    # is built that way, whatever its framework. Like Gradle's, the cache is saved by runs on the default branch and
+    # read by the others.
+    - if: steps.key.outputs.found
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ runner.temp }}/ccache
+        key: callstack-regression-ccache-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: callstack-regression-ccache-${{ runner.os }}-
+
+    - id: ccache
+      if: steps.key.outputs.found
+      shell: bash
+      env:
+        CCACHE_DIR: ${{ runner.temp }}/ccache
+      run: |
+        if ! command -v ccache > /dev/null; then
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq ccache > /dev/null
+          elif [ "$RUNNER_OS" = macOS ]; then
+            brew install --quiet ccache
+          fi
+        fi
+        if ! command -v ccache > /dev/null; then
+          echo "::notice title=ccache::ccache isn't available on this runner, so native code is compiled without it."
+          exit 0
+        fi
+        # The folder a file is compiled in stays out of the hash, and ccache-bin/ccache hashes paths from the root of
+        # the checkout: so the base, built in another checkout, reuses what the pull request's build compiled.
+        ccache --set-config=hash_dir=false
+        # The compiler is known by its contents, not its modified time: builds like Android's download their compiler
+        # on every runner, so its time differs in each run, and no compile would be found in the cache.
+        ccache --set-config=compiler_check=content
+        ccache --set-config=max_size=1G
+        ccache --zero-stats > /dev/null
+        echo "path=$(command -v ccache)" >> "$GITHUB_OUTPUT"
+
+    # `callstack regression pack` keeps the base build per base commit and tests, and skips building it again when they match.
+    # The cache carries those builds from run to run, as the base commit's. Runs on the default branch also keep
+    # the build of the commit they test, which the pull requests branching from it then have as their base.
+    - id: base-cache
+      if: steps.key.outputs.found && steps.base.outputs.sha
+      uses: actions/cache/restore@v6
+      with:
+        path: |
+          ${{ steps.builds.outputs.dir }}
+          !${{ steps.builds.outputs.dir }}/head-*
+        key: callstack-regression-base-${{ steps.base.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: callstack-regression-base-${{ steps.base.outputs.sha }}-
+
+    - id: pack
+      if: steps.key.outputs.found
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        BASE: ${{ steps.base.outputs.ref }}
+        TESTS: ${{ inputs.tests }}
+        CALLSTACK_GRADLE_TIMINGS_DIR: ${{ runner.temp }}/regression-testing/logs
+        DEADLINE: ${{ steps.key.outputs.deadline }}
+        TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
+        CCACHE_DIR: ${{ runner.temp }}/ccache
+        CALLSTACK_CCACHE: ${{ steps.ccache.outputs.path }}
+        CMAKE_C_COMPILER_LAUNCHER: ${{ steps.ccache.outputs.path && 'ccache' }}
+        CMAKE_CXX_COMPILER_LAUNCHER: ${{ steps.ccache.outputs.path && 'ccache' }}
+        NDK_CCACHE: ${{ steps.ccache.outputs.path && 'ccache' }}
+        DEFAULT_BRANCH: ${{ github.ref_name == github.event.repository.default_branch }}
+        BUILDS: ${{ steps.builds.outputs.dir }}
+      run: |
+        # ccache-bin/ccache goes in front of the real one, for builds that find ccache themselves too.
+        if [ -n "$CALLSTACK_CCACHE" ]; then PATH="$GITHUB_ACTION_PATH/ccache-bin:$PATH"; fi
+        # On the default branch, the commit's own build is kept as a base build too, when `callstack regression pack` can.
+        cache_head=()
+        if [ "$DEFAULT_BRANCH" = true ]; then
+          usage=$(npx --no-install callstack regression pack --help || true)
+          if [[ $usage == *--cache-head* ]]; then cache_head=(--cache-head); fi
+        fi
+        builds() { ls -d "$BUILDS"/* 2> /dev/null | grep -v -e '/head-' -e "/${GITHUB_SHA:0:9}-" || true; }
+        before=$(builds)
+        read -ra tests <<< "$TESTS"
+        bash "$GITHUB_ACTION_PATH/deadline.sh" npx --no-install callstack regression pack ${tests[@]+"${tests[@]}"} ${BASE:+--base "$BASE"} ${cache_head[@]+"${cache_head[@]}"} --out "$RUNNER_TEMP/regression-testing"
+        if [ "$(builds)" != "$before" ]; then echo "base-built=true" >> "$GITHUB_OUTPUT"; fi
+        if [ ${#cache_head[@]} -gt 0 ] && compgen -G "$BUILDS/${GITHUB_SHA:0:9}-*" > /dev/null; then
+          echo "head-cached=true" >> "$GITHUB_OUTPUT"
+        fi
+
+    - if: steps.pack.outputs.base-built && steps.base-cache.outputs.cache-primary-key
+      uses: actions/cache/save@v6
+      with:
+        path: |
+          ${{ steps.builds.outputs.dir }}
+          !${{ steps.builds.outputs.dir }}/head-*
+        key: ${{ steps.base-cache.outputs.cache-primary-key }}
+
+    # The commit's build goes alone into its cache: with the builds this run restored, each run on the default branch
+    # would save every earlier one again. The test package is already written, so they aren't needed any more.
+    - if: steps.pack.outputs.head-cached
+      shell: bash
+      env:
+        BUILDS: ${{ steps.builds.outputs.dir }}
+      run: |
+        find "$BUILDS" -mindepth 1 -maxdepth 1 ! -name 'head-*' ! -name "${GITHUB_SHA:0:9}-*" -exec rm -rf {} +
+
+    - if: steps.pack.outputs.head-cached
+      uses: actions/cache/save@v6
+      with:
+        path: |
+          ${{ steps.builds.outputs.dir }}
+          !${{ steps.builds.outputs.dir }}/head-*
+        key: callstack-regression-base-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+    - if: always() && steps.ccache.outputs.path
+      shell: bash
+      env:
+        CCACHE_DIR: ${{ runner.temp }}/ccache
+      run: |
+        mkdir -p "$RUNNER_TEMP/regression-testing/logs"
+        ccache --show-stats --verbose | tee "$RUNNER_TEMP/regression-testing/logs/ccache.txt"
+
+    - if: steps.pack.outcome == 'success' && steps.ccache.outputs.path && github.ref_name == github.event.repository.default_branch
+      uses: actions/cache/save@v6
+      with:
+        path: ${{ runner.temp }}/ccache
+        key: callstack-regression-ccache-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+    - if: always() && steps.key.outputs.found
+      uses: actions/upload-artifact@v7
+      with:
+        name: regression-testing-logs-${{ github.job }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/regression-testing/logs
+        if-no-files-found: ignore
+
+    - id: run
+      if: steps.key.outputs.found
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        CALLSTACK_API_KEY: ${{ inputs.api-key }}
+        CALLSTACK_HOST: ${{ inputs.host }}
+        CLI_VERSION: ${{ inputs.cli-version }}
+        COMMENT: ${{ inputs.comment }}
+        KEEP_DAYS: ${{ inputs.keep-days }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        DEADLINE: ${{ steps.key.outputs.deadline }}
+        TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
+      run: |
+        result="$RUNNER_TEMP/regression-testing/result.json"
+        echo "result=$result" >> "$GITHUB_OUTPUT"
+        options=()
+        if [ "$COMMENT" = true ]; then options+=(--comment); fi
+        # Only when asked for, so a CLI from before the option still runs.
+        if [ "${KEEP_DAYS:-0}" != 0 ]; then options+=(--keep-days "$KEEP_DAYS"); fi
+        bash "$GITHUB_ACTION_PATH/deadline.sh" npx --yes "@callstack/cli@$CLI_VERSION" regression run "$RUNNER_TEMP/regression-testing" --json "$result" ${options[@]+"${options[@]}"}
