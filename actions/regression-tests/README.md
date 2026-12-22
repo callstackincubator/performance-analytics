@@ -39,6 +39,8 @@ jobs:
         with:
           # Required. The project's CLI key, from its Settings on the platform.
           api-key: ${{ secrets.CALLSTACK_API_KEY }}
+          # Optional. Platform to build and compare the app on. Only android for now.
+          platform: android
           # Optional. Folder of the app, with its e2e.config.ts.
           working-directory: .
           # Optional. Branch, tag or commit to compare with. Empty: the commit the pull request merges into, or the one before a push.
@@ -77,6 +79,7 @@ Every input but `api-key` is shown with its default, so leave out the ones you d
 | Input               | Required or optional | Default                          | Description                                                                                                                                             |
 | ------------------- | -------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `api-key`           | **Required**         |                                  | The project's CLI key, from its **Settings** on the platform. Pass it from a secret.                                                                    |
+| `platform`          | Optional             | `android`                        | Platform to build and compare the app on. Only `android` for now. Any other value fails the job before anything is built.                               |
 | `working-directory` | Optional             | `.`                              | Folder of the app, with its `e2e.config.ts`. Its dependencies have to be installed.                                                                     |
 | `base`              | Optional             | the pull request's base          | Branch, tag or commit to compare with. By default, the commit the pull request merges into, or the commit before a push.                                |
 | `tests`             | Optional             | every test                       | Only run the tests whose file name or title contains one of these words, separated by spaces and ignoring case. A full file name runs just that file. |
@@ -113,7 +116,7 @@ GitHub shares a pull request's cache with that pull request only.
 
 ## Logs
 
-Each run keeps the build logs as an artifact, `regression-testing-logs-<job>-<attempt>`. Every Gradle
+Each run keeps the build logs as an artifact, `regression-testing-logs-<job>-<platform>-<attempt>`. Every Gradle
 task is timed: the slowest end each build log, and `gradle-tasks-*.txt` beside it lists them all.
 `ccache.txt` has the compiler cache's hits and misses.
 

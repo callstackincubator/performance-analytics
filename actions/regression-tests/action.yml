@@ -5,6 +5,9 @@ inputs:
   api-key:
     description: The project's CLI key, from its Settings on the platform.
     required: true
+  platform:
+    description: Platform to build and compare the app on. Only android for now.
+    default: android
   working-directory:
     description: Folder of the app, with its e2e.config.ts. Its dependencies have to be installed.
     default: .
@@ -48,10 +51,15 @@ runs:
         API_KEY: ${{ inputs.api-key }}
         IS_FORK: ${{ github.event.pull_request.head.repo.fork == true }}
         TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
+        PLATFORM: ${{ inputs.platform }}
       run: |
         if [ -n "$API_KEY" ]; then
           if ! [[ $TIMEOUT_MINUTES =~ ^[1-9][0-9]*$ ]]; then
             echo "::error::timeout-minutes is \"$TIMEOUT_MINUTES\". It has to be a whole number of minutes, above 0."
+            exit 1
+          fi
+          if [ "$PLATFORM" != android ]; then
+            echo "::error::platform is \"$PLATFORM\". Only android can be tested for now."
             exit 1
           fi
           echo "found=true" >> "$GITHUB_OUTPUT"
@@ -160,8 +168,8 @@ runs:
         path: |
           ${{ steps.builds.outputs.dir }}
           !${{ steps.builds.outputs.dir }}/head-*
-        key: callstack-regression-base-${{ steps.base.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-        restore-keys: callstack-regression-base-${{ steps.base.outputs.sha }}-
+        key: callstack-regression-base-${{ inputs.platform }}-${{ steps.base.outputs.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: callstack-regression-base-${{ inputs.platform }}-${{ steps.base.outputs.sha }}-
 
     - id: pack
       if: steps.key.outputs.found
@@ -221,7 +229,7 @@ runs:
         path: |
           ${{ steps.builds.outputs.dir }}
           !${{ steps.builds.outputs.dir }}/head-*
-        key: callstack-regression-base-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+        key: callstack-regression-base-${{ inputs.platform }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
 
     - if: always() && steps.ccache.outputs.path
       shell: bash
@@ -240,7 +248,7 @@ runs:
     - if: always() && steps.key.outputs.found
       uses: actions/upload-artifact@v7
       with:
-        name: regression-testing-logs-${{ github.job }}-${{ github.run_attempt }}
+        name: regression-testing-logs-${{ github.job }}-${{ inputs.platform }}-${{ github.run_attempt }}
         path: ${{ runner.temp }}/regression-testing/logs
         if-no-files-found: ignore
 

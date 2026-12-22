@@ -315,3 +315,27 @@ test('keeping the commit’s build on the default branch removes only this repos
   // Another repository's base build, which its next run would have to build again.
   assert.equal(existsSync(other), true);
 });
+
+test('the action tests android, and stops before building for a platform it can’t test yet', () => {
+  const android = runAction({
+    event: 'pull_request',
+    sha: commits.merge,
+    inputs: { ...withKey, platform: 'android' },
+  });
+  assert.equal(android.npx.length, 2);
+
+  for (const platform of ['ios', 'Android', '']) {
+    const other = runAction({
+      event: 'pull_request',
+      sha: commits.merge,
+      inputs: { ...withKey, platform },
+    });
+    assert.equal(other.exitCode, 1);
+    assert.deepEqual([other.npx, other.ccache], [[], []]);
+    assert.ok(
+      other.log.includes(
+        `::error::platform is "${platform}". Only android can be tested for now.`
+      )
+    );
+  }
+});
