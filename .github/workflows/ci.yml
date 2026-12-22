@@ -34,6 +34,9 @@ jobs:
       - name: Test release notes
         run: node --test scripts/release-notes.test.mjs
 
+      - name: Test the regression testing action
+        run: node --test actions/regression-tests/action.test.mjs
+
 
   build-library:
     runs-on: ubuntu-latest
