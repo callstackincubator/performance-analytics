@@ -59,7 +59,7 @@ final class AnalyticsSDK: NSObject {
       self.flushToDisk()
     }
   }
-  private var metricKitPeriodStart: Double = 0
+  private var metricKitPeriodStart: Double = .infinity
   private var didRecordStartupTiming = false
   private var didRequestBatteryMonitoring = false
   private var fcpCaptured = false
@@ -212,7 +212,8 @@ final class AnalyticsSDK: NSObject {
         "Setup received. sampleIntervalMs=\(Int(self.sampleIntervalMs)) backgroundSampling=\(enableBackgroundSampling) tokenPresent=\(!apiKey.isEmpty)"
       )
       if self.metricKitPeriodStart == .infinity {
-        self.metricKitPeriodStart = Date().timeIntervalSince1970 * 1000
+        let now = Date().timeIntervalSince1970 * 1000
+        self.metricKitPeriodStart = self.dataStore.collectionStartMs(now: now)
       }
       self.metricKitHitches.start()
       if #available(iOS 18.0, *) { FrameCollector.shared.enable() }

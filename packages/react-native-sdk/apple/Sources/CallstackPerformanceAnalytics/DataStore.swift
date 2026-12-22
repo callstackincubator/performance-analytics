@@ -66,11 +66,13 @@ final class DataStore {
   private var inMemorySamples: [[String: Any]] = []
 
   private var chunkId = UUID().uuidString
+  private let collectionStartFile: URL
   private let currentDirectory: URL
   private let pendingDirectory: URL
 
   init(directory: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]) {
     let root = directory.appendingPathComponent("margelo-analytics", isDirectory: true)
+    collectionStartFile = root.appendingPathComponent("collection-start-ms")
     currentDirectory = root.appendingPathComponent("current", isDirectory: true)
     pendingDirectory = root.appendingPathComponent("pending", isDirectory: true)
     do {
@@ -81,9 +83,27 @@ final class DataStore {
     }
   }
 
+  // MetricKit reports can span launches. Only accept periods entirely inside the current opt-in.
+  func collectionStartMs(now: Double) -> Double {
+    if let saved = try? String(contentsOf: collectionStartFile, encoding: .utf8),
+       let start = Double(saved), start > 0, start <= now {
+      return start
+    }
+    do {
+      let value = String(now)
+      try value.write(to: collectionStartFile, atomically: true, encoding: .utf8)
+    } catch {
+      AnalyticsLogger.w("Failed to persist the start of MetricKit collection.", error: error)
+    }
+    return now
+  }
+
   func discard() {
     lock.lock()
     defer { lock.unlock() }
+    if FileManager.default.fileExists(atPath: collectionStartFile.path) {
+      deletePayload(at: collectionStartFile)
+    }
     inMemorySamples.removeAll()
     chunkId = UUID().uuidString
     for directory in [currentDirectory, pendingDirectory] {

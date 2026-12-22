@@ -44,28 +44,26 @@ internal object FrameCollector {
     var lostReports = 0L
   }
 
+  @Synchronized
   fun disable() {
     enabled = false
+    streams.clear()
+    scopes.clear()
+    val empty = Scope(Long.MIN_VALUE, "", "unknown", "", "")
+    scopes.add(empty)
+    outcomes.clear()
     main.post {
-      enabled = false
       val attached = windows.keys.toList()
       for (window in attached) detach(window)
-      synchronized(this) {
-        streams.clear()
-        scopes.clear()
-        val empty = Scope(Long.MIN_VALUE, "", "unknown", "", "")
-        scopes.add(empty)
-        outcomes.clear()
-      }
     }
   }
 
+  @Synchronized
   fun enable() {
+    if (enabled) return
+    enabled = true
     main.post {
-      if (!enabled) {
-        enabled = true
-        for (activity in AutoLifecycleCallbacks.resumedActivities) attach(activity.window)
-      }
+      for (activity in AutoLifecycleCallbacks.resumedActivities) attach(activity.window)
     }
   }
 

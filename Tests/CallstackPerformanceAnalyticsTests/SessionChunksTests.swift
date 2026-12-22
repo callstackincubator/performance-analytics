@@ -71,6 +71,23 @@ final class SessionChunksTests: XCTestCase {
     XCTAssertFalse(failed)
   }
 
+  func testMetricKitWindowSurvivesOnlyContinuousOptIn() {
+    let temporary = FileManager.default.temporaryDirectory
+    let name = UUID().uuidString
+    let directory = temporary.appendingPathComponent(name)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = DataStore(directory: directory)
+    let initial = store.collectionStartMs(now: 100)
+    XCTAssertEqual(initial, 100)
+    let restarted = DataStore(directory: directory)
+    let continuous = restarted.collectionStartMs(now: 200)
+    XCTAssertEqual(continuous, 100)
+    restarted.discard()
+    let optedInAgain = DataStore(directory: directory)
+    let newPeriod = optedInAgain.collectionStartMs(now: 300)
+    XCTAssertEqual(newPeriod, 300)
+  }
+
   func testWithdrawalClearsQueuedCheckpointsAndMemory() {
     let temporary = FileManager.default.temporaryDirectory
     let name = UUID().uuidString
