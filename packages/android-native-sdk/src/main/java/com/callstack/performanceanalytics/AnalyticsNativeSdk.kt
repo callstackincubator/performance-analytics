@@ -417,15 +417,14 @@ object AnalyticsNativeSdk {
 
     if (deviceInfo == null) {
       val currentContext = appContextRef?.get() ?: return
-      deviceInfo = DeviceInfo.collect(currentContext).apply {
+      val packageInfo = currentContext.packageManager.getPackageInfo(currentContext.packageName, 0)
+      deviceInfo = DeviceInfo.collect(currentContext, packageInfo).apply {
         put("appStartNanos", appStartNanos)
         if (appStartEpochMs > 0) put("appStartEpochMs", appStartEpochMs)
       }
+      val runtimeMetadata = runtimeMetricsProvider.metadata()
+      sessionMetadata = AndroidStartup.metadata(runtimeMetadata, packageInfo.firstInstallTime, appStartEpochMs)
       AnalyticsLogger.d("Device info captured for sessionId=$sessionId")
-    }
-
-    if (sessionMetadata == null) {
-      sessionMetadata = runtimeMetricsProvider.metadata().toJsonObject()
     }
 
     recordStartupTimingIfNeededLocked()
@@ -736,17 +735,6 @@ object AnalyticsNativeSdk {
       labSink?.recordEvent("app.launchStart", "native", tm = startMs, detail = mapOf("startType" to startType))
       labSink?.recordEvent("app.fcp", "native", tm = endNanos / 1_000_000.0, startMs = startMs, durationMs = durationMs, detail = mapOf("startType" to startType, "source" to source))
       if (labSink == null) ManualPerformanceEntries.record(entry)
-    }
-  }
-
-  private fun Map<String, Any>.toJsonObject(): JSONObject? {
-    if (isEmpty()) {
-      return null
-    }
-    return JSONObject().apply {
-      forEach { (key, value) ->
-        put(key, JSONObject.wrap(value))
-      }
     }
   }
 }

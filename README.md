@@ -158,6 +158,20 @@ Home LCP measures by `sessionMetadata.appStartType` (`cold` or `warm`).
 Automatic FCP also carries `dimensions.appStartType`. The startup sample
 records `appStartTimeType` (1 cold, 2 warm).
 
+On Android, compare starts within the same app version and start type using
+two optional fields in `sessionMetadata`. Every chunk carries the same values.
+
+- `artCompilationMode` describes the base APK loaded by this process on
+  Android 14 and later. The SDK maps [ART's optimization flags](https://developer.android.com/reference/dalvik/system/DexFile.OptimizationInfo)
+  to `unverified` (no optimization flags set), `verify` (verified only),
+  `speed-profile` (profile-guided compilation) or `speed` (full compilation).
+  A queued profile only affects the mode once ART compiles it and the app
+  loads the result. These flags don't distinguish baseline, cloud and
+  on-device profiles. Treat a missing mode as unknown.
+- `appInstallAgeHours` counts whole hours from first installation to session
+  start. Zero means less than an hour. Updating the app preserves its install
+  age. Missing or future install times leave this field absent.
+
 SDK-owned performance entry names now use the `app.*` prefix. Update saved
 queries for FCP, app state, keyboard, navigation, and touch entries. Previously
 uploaded sessions retain their original names.

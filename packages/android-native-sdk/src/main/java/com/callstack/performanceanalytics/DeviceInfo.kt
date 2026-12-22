@@ -2,12 +2,18 @@ package com.callstack.performanceanalytics
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.pm.PackageInfo
 import android.os.Build
 import org.json.JSONObject
 import java.util.Locale
 
 object DeviceInfo {
   fun collect(context: Context): JSONObject {
+    val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+    return collect(context, packageInfo)
+  }
+
+  internal fun collect(context: Context, packageInfo: PackageInfo): JSONObject {
     val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
     val memInfo = ActivityManager.MemoryInfo()
     activityManager.getMemoryInfo(memInfo)
@@ -15,7 +21,6 @@ object DeviceInfo {
     val totalMemory = memInfo.totalMem
     val cpuCores = Runtime.getRuntime().availableProcessors()
     val displayMetrics = context.resources.displayMetrics
-    val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
     val versionName = packageInfo.versionName ?: packageVersionCodeString(packageInfo)
     val deviceBrand =
       Build.BRAND?.takeIf { it.isNotBlank() }
@@ -39,7 +44,7 @@ object DeviceInfo {
     }
   }
 
-  private fun packageVersionCodeString(packageInfo: android.content.pm.PackageInfo): String {
+  private fun packageVersionCodeString(packageInfo: PackageInfo): String {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
       packageInfo.longVersionCode.toString()
     } else {
