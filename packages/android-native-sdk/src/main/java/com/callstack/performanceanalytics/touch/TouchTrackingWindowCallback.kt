@@ -24,7 +24,7 @@ internal class TouchTrackingWindowCallback(
 ) : Window.Callback {
 
   override fun dispatchTouchEvent(event: MotionEvent?): Boolean {
-    if (event != null) {
+    if (TouchTracker.enabled && event != null) {
       gestureDetector.onTouchEvent(event)
       if (event.actionMasked == MotionEvent.ACTION_UP ||
         event.actionMasked == MotionEvent.ACTION_CANCEL

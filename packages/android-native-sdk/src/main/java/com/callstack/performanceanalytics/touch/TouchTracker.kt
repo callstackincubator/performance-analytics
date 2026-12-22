@@ -8,7 +8,8 @@ import com.callstack.performanceanalytics.AnalyticsLogger
 internal object TouchTracker {
 
   @Volatile
-  private var enabled = false
+  var enabled = false
+    private set
 
   fun enable() {
     enabled = true

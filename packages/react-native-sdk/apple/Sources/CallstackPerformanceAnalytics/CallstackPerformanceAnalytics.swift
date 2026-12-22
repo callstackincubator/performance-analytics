@@ -26,12 +26,12 @@ public final class CallstackPerformanceAnalytics: NSObject {
 
   @objc(setupWithHost:apiKey:sampleIntervalMs:enableBackgroundSampling:autoInjectFCP:)
   public func setup(host: URL, apiKey: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool, autoInjectFCP: Bool) {
-    setup(host: host, apiKey: apiKey, sampleIntervalMs: sampleIntervalMs, enableBackgroundSampling: enableBackgroundSampling, autoInjectFCP: autoInjectFCP, enableTouchTracking: true)
+    setup(host: host, apiKey: apiKey, sampleIntervalMs: sampleIntervalMs, enableBackgroundSampling: enableBackgroundSampling, autoInjectFCP: autoInjectFCP, enableTouchTracking: false)
   }
 
   @objc(setupWithHost:apiKey:sampleIntervalMs:enableBackgroundSampling:)
   public func setup(host: URL, apiKey: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool) {
-    setup(host: host, apiKey: apiKey, sampleIntervalMs: sampleIntervalMs, enableBackgroundSampling: enableBackgroundSampling, autoInjectFCP: true, enableTouchTracking: true)
+    setup(host: host, apiKey: apiKey, sampleIntervalMs: sampleIntervalMs, enableBackgroundSampling: enableBackgroundSampling, autoInjectFCP: true, enableTouchTracking: false)
   }
 
   @objc(configureLabWithSampleIntervalMs:)

@@ -118,7 +118,7 @@
          sampleIntervalMs:sampleIntervalMs
  enableBackgroundSampling:enableBackgroundSampling
             autoInjectFCP:autoInjectFCP
-      enableTouchTracking:YES];
+      enableTouchTracking:NO];
 }
 
 - (void)setupWithHost:(NSURL *)host
@@ -131,7 +131,7 @@
          sampleIntervalMs:sampleIntervalMs
  enableBackgroundSampling:enableBackgroundSampling
             autoInjectFCP:YES
-      enableTouchTracking:YES];
+      enableTouchTracking:NO];
 }
 
 - (void)configureLabWithSampleIntervalMs:(NSNumber *)sampleIntervalMs

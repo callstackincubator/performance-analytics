@@ -157,7 +157,7 @@ object AnalyticsNativeSdk {
     sampleIntervalMs: Long,
     enableBackgroundSampling: Boolean,
     autoInjectFCP: Boolean = true,
-    enableTouchTracking: Boolean = true
+    enableTouchTracking: Boolean = false
   ) {
     synchronized(lock) {
       val appContext = context.applicationContext
@@ -204,6 +204,8 @@ object AnalyticsNativeSdk {
       AutoLifecycleCallbacks.currentActivity?.get()?.let {
         TouchTracker.installOnActivity(it)
       }
+    } else {
+      TouchTracker.disable()
     }
   }
 

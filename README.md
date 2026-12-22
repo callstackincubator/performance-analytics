@@ -65,6 +65,10 @@ performance measures automatically:
 - `app.keyboard.show`
 - `app.keyboard.hide`
 
+Tap and scroll collection is off by default on all platforms. To opt in,
+set `enableTouchTracking: true` at initialization. This records the gesture,
+view class and identifier, and scroll direction where applicable.
+
 ### First contentful paint and custom draw markers
 
 By default, the SDK records `app.fcp` once per app process. Call

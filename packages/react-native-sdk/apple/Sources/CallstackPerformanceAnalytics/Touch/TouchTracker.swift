@@ -5,7 +5,7 @@ final class TouchTracker {
   static let shared = TouchTracker()
 
   private var isInstalled = false
-  private let lock = NSLock()
+  private(set) var isEnabled = false
 
   /// Per-touch tracking state keyed by touch hash to support multitouch.
   private var touchStartPoints: [ObjectIdentifier: CGPoint] = [:]
@@ -27,9 +27,17 @@ final class TouchTracker {
 
   private init() {}
 
-  func install() {
-    lock.lock()
-    defer { lock.unlock() }
+  func setEnabled(_ enabled: Bool) {
+    isEnabled = enabled
+    guard enabled else {
+      coalescedScrollWorkItem?.cancel()
+      coalescedScrollWorkItem = nil
+      coalescedViewInfo = nil
+      coalescedDirection = nil
+      touchStartPoints.removeAll()
+      lastScrollViewId = nil
+      return
+    }
     guard !isInstalled else { return }
     isInstalled = true
     swizzleSendEvent()
@@ -52,7 +60,7 @@ final class TouchTracker {
   // MARK: - Touch event processing
 
   func handleTouchEvent(_ event: UIEvent) {
-    guard event.type == .touches, let allTouches = event.allTouches else { return }
+    guard isEnabled, event.type == .touches, let allTouches = event.allTouches else { return }
 
     for touch in allTouches {
       let touchId = ObjectIdentifier(touch)
