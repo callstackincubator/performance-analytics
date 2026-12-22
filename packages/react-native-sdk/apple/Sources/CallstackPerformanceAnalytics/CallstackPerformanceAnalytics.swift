@@ -14,6 +14,10 @@ public final class CallstackPerformanceAnalytics: NSObject {
 
   @objc(setupWithHost:apiKey:sampleIntervalMs:enableBackgroundSampling:autoInjectFCP:enableTouchTracking:)
   public func setup(host: URL, apiKey: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool, autoInjectFCP: Bool, enableTouchTracking: Bool) {
+    guard LabMode.enabled || BackgroundTransport.allowsHost(host) else {
+      AnalyticsLogger.e("Invalid SDK host. Production builds require HTTPS.")
+      return
+    }
     AnalyticsSDK.shared.setup(
       host: host,
       apiKey: apiKey,
