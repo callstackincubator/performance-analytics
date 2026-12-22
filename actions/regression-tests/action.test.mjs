@@ -337,3 +337,24 @@ test('the action tests android, and stops before building for a platform it canâ
     );
   }
 });
+
+test('a cancelled job stops the run its CLI started, and does nothing without one', () => {
+  const stop = stepOf((step) => step.run && step.if?.startsWith('cancelled()'));
+  const temp = mkdtempSync(join(root, 'cancelled-'));
+  const fill = fillFrom({ 'inputs.cli-version': '0.3.0' });
+  const github = { HOME: temp, RUNNER_TEMP: temp };
+  const asked = join(temp, 'npx');
+
+  // Cancelled before the run started, or with a CLI from before `regression stop`.
+  assert.equal(runStep(stop, temp, github, fill).exitCode, 0);
+  assert.equal(existsSync(asked), false);
+
+  const folder = join(temp, 'regression-testing');
+  mkdirSync(folder);
+  writeFileSync(join(folder, 'started-run.json'), '{"id":"run","number":1}');
+  assert.equal(runStep(stop, temp, github, fill).exitCode, 0);
+  assert.equal(
+    readFileSync(asked, 'utf8').trim(),
+    `--yes @callstack/cli@0.3.0 regression stop ${folder}`
+  );
+});

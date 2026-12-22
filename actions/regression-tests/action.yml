@@ -273,3 +273,18 @@ runs:
         # Only when asked for, so a CLI from before the option still runs.
         if [ "${KEEP_DAYS:-0}" != 0 ]; then options+=(--keep-days "$KEEP_DAYS"); fi
         bash "$GITHUB_ACTION_PATH/deadline.sh" npx --yes "@callstack/cli@$CLI_VERSION" regression run "$RUNNER_TEMP/regression-testing" --json "$result" ${options[@]+"${options[@]}"}
+
+    # A cancelled job's run would go on on its device, with nobody waiting for the result. GitHub signals
+    # only a step's shell before it kills the step, so the CLI can't stop it itself. Only a CLI that can
+    # stop a run notes the one it started.
+    - if: cancelled() && steps.key.outputs.found
+      shell: bash
+      env:
+        CALLSTACK_API_KEY: ${{ inputs.api-key }}
+        CALLSTACK_HOST: ${{ inputs.host }}
+        CLI_VERSION: ${{ inputs.cli-version }}
+      run: |
+        package="$RUNNER_TEMP/regression-testing"
+        if [ -f "$package/started-run.json" ]; then
+          npx --yes "@callstack/cli@$CLI_VERSION" regression stop "$package"
+        fi

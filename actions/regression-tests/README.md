@@ -104,6 +104,9 @@ Every input but `api-key` is shown with its default, so leave out the ones you d
 | fails                     | A metric regressed, or there's no result. To only report, add `continue-on-error: true` to the step. |
 | is skipped with a warning | The pull request is from a fork, which can't read the key.                                           |
 
+When the job is cancelled or times out, the run on the platform stops too and gives its device back. A run
+can also be stopped from its page on the dashboard.
+
 ## Caching
 
 | Cache            | How it's used                                                                                                                                                                                                                                                                                                                                                                                |
