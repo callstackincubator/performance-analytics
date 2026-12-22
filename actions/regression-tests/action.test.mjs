@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   chmodSync,
@@ -14,7 +14,7 @@ import {
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
 
 const actionDir = dirname(fileURLToPath(import.meta.url));
@@ -26,13 +26,13 @@ let origin;
 // The base branch before the pull request, the pull request's own commit, and the two merged.
 let commits;
 
-function sh(cwd, script) {
-  const run = spawnSync('bash', ['-euo', 'pipefail', '-c', script], {
-    cwd,
-    encoding: 'utf8',
-  });
-  if (run.status !== 0) throw new Error(run.stderr);
-  return run.stdout.trim();
+function git(cwd, ...args) {
+  return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+}
+
+function commit(cwd, ...args) {
+  const identity = ['-c', 'user.name=t', '-c', 'user.email=t@example.com'];
+  return git(cwd, ...identity, '-c', 'commit.gpgsign=false', ...args);
 }
 
 function writeExecutable(path, content) {
@@ -44,18 +44,17 @@ before(() => {
   // git prints real paths, and macOS's temp folder is a link.
   root = realpathSync(mkdtempSync(join(tmpdir(), 'callstack-action-')));
   origin = join(root, 'origin');
-  const commit =
-    'git -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false';
   mkdirSync(origin);
-  sh(
-    origin,
-    `git init -q -b main && git config uploadpack.allowAnySHA1InWant true
-     ${commit} commit -q --allow-empty -m first && git checkout -q -b feature
-     ${commit} commit -q --allow-empty -m change && git checkout -q main
-     ${commit} commit -q --allow-empty -m second
-     git checkout -q -b merged && ${commit} merge -q --no-ff -m merge feature`
-  );
-  const revisions = sh(origin, 'git rev-parse main feature merged');
+  git(origin, 'init', '-q', '-b', 'main');
+  git(origin, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
+  commit(origin, 'commit', '-q', '--allow-empty', '-m', 'first');
+  git(origin, 'checkout', '-q', '-b', 'feature');
+  commit(origin, 'commit', '-q', '--allow-empty', '-m', 'change');
+  git(origin, 'checkout', '-q', 'main');
+  commit(origin, 'commit', '-q', '--allow-empty', '-m', 'second');
+  git(origin, 'checkout', '-q', '-b', 'merged');
+  commit(origin, 'merge', '-q', '--no-ff', '-m', 'merge', 'feature');
+  const revisions = git(origin, 'rev-parse', 'main', 'feature', 'merged');
   const [base, head, merge] = revisions.split('\n');
   commits = { base, head, merge };
 
@@ -71,8 +70,8 @@ before(() => {
     );
   }
   // macOS has no timeout command. Stand in for it, so the action's steps run there as on GitHub's Linux runners.
-  const hasTimeout = sh(root, 'command -v timeout || command -v gtimeout || :');
-  if (!hasTimeout) {
+  const findTimeout = 'command -v timeout || command -v gtimeout';
+  if (spawnSync('bash', ['-c', findTimeout]).status !== 0) {
     writeExecutable(
       join(bin, 'timeout'),
       '#!/bin/bash\nshift 2 # --kill-after and the time left\nexec "$@"\n'
@@ -129,11 +128,10 @@ function runAction({
 }) {
   const temp = mkdtempSync(join(root, 'run-'));
   const checkout = join(temp, 'checkout');
-  sh(
-    temp,
-    `git init -q checkout && cd checkout && git remote add origin "file://${origin}"
-     git fetch -q --depth=1 origin ${sha} && git checkout -q FETCH_HEAD`
-  );
+  git(temp, 'init', '-q', 'checkout');
+  git(checkout, 'remote', 'add', 'origin', pathToFileURL(origin).href);
+  git(checkout, 'fetch', '-q', '--depth=1', 'origin', sha);
+  git(checkout, 'checkout', '-q', 'FETCH_HEAD');
 
   const outputs = {};
   const values = {
@@ -261,7 +259,7 @@ test('the action skips forks, which have no key, and fails when the key is forgo
 function sharedRunner() {
   const home = mkdtempSync(join(root, 'runner-'));
   const repos = { a: join(home, 'work/a'), b: join(home, 'work/b') };
-  for (const repo of Object.values(repos)) sh(home, `git init -q "${repo}"`);
+  for (const repo of Object.values(repos)) git(home, 'init', '-q', repo);
   // The layout of @callstack/cli: `worktreeDir` in its regression/compare-git, with the builds beside the worktrees.
   const buildsOf = (repo) => {
     const key = createHash('sha256').update(repo).digest('hex').slice(0, 8);
