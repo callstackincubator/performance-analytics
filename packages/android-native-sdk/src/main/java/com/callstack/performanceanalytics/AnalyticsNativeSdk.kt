@@ -171,6 +171,7 @@ object AnalyticsNativeSdk {
       }
       this.host = host
       this.apiKey = apiKey
+      ManualPerformanceEntries.setEnabled(true)
       this.sampleIntervalMs = LabMode.clampNormalInterval(sampleIntervalMs)
       this.enableBackgroundSampling = enableBackgroundSampling
       if (dataStore == null) {
@@ -206,6 +207,31 @@ object AnalyticsNativeSdk {
       }
     } else {
       TouchTracker.disable()
+    }
+  }
+
+  internal fun activeStore(uploadHost: String, key: String): DataStore? = synchronized(lock) {
+    if (host == uploadHost && apiKey == key) dataStore else null
+  }
+
+  fun withdrawConsent(context: Context) {
+    val app = context.applicationContext
+    synchronized(lock) {
+      stopSamplingLocked()
+      host = null
+      apiKey = null
+      autoInjectNativeFCP = false
+      runtimeMetricsProvider = NoopRuntimeMetricsProvider
+      TouchTracker.disable()
+      FrameCollector.disable()
+      ManualPerformanceEntries.setEnabled(false)
+      val store = dataStore ?: DataStore(app.filesDir)
+      store.discard()
+      dataStore = null
+      sessionId = null
+      deviceInfo = null
+      sessionMetadata = null
+      BackgroundTransport.cancelUploads(app)
     }
   }
 
@@ -262,12 +288,17 @@ object AnalyticsNativeSdk {
   }
 
   fun recordEntry(entry: PerformanceEntry) {
+    enqueueEntry(entry)
+  }
+
+  internal fun enqueueEntry(entry: PerformanceEntry): Boolean {
     val sink = labSink
     if (sink != null && entry.entryType == "metric") {
       sink.recordEvent(entry.name, "native", LabSink.nowMs(), detail = entry.labMetricDetail())
-    } else if (labCompiledIn != true) {
-      ManualPerformanceEntries.record(entry)
+      return true
     }
+    if (labCompiledIn == true) return false
+    return ManualPerformanceEntries.enqueue(entry)
   }
 
   fun onEarlyInit(context: Context, appStartNanos: Long) {
@@ -344,7 +375,9 @@ object AnalyticsNativeSdk {
     val key = apiKey ?: return
     uploadExecutor.execute {
       val success = BackgroundTransport.uploadPending(store, uploadHost, key)
-      if (!success) BackgroundTransport.schedule(context, uploadHost, key)
+      if (!success) synchronized(lock) {
+        if (dataStore === store && apiKey != null) BackgroundTransport.schedule(context, uploadHost, key)
+      }
     }
   }
 
@@ -408,7 +441,7 @@ object AnalyticsNativeSdk {
         TimeUnit.MILLISECONDS
       )
       executor.scheduleWithFixedDelay(
-        { synchronized(lock) { sealAndUploadLocked() } },
+        { synchronized(lock) { if (scheduler === executor) sealAndUploadLocked() } },
         UPLOAD_INTERVAL_SECONDS,
         UPLOAD_INTERVAL_SECONDS,
         TimeUnit.SECONDS
@@ -424,12 +457,13 @@ object AnalyticsNativeSdk {
   }
 
   private fun collectAndBufferSampleLocked(callbackExecutor: Executor) {
-    if (appContextRef?.get() == null || dataStore == null) return
+    if (scheduler !== callbackExecutor || dataStore == null) return
 
     runtimeMetricsProvider.getHeapInfoAsync(
       executor = callbackExecutor,
       callback = HeapMetricsCallback { jsHeapMetrics ->
         synchronized(lock) {
+          if (scheduler !== callbackExecutor) return@HeapMetricsCallback
           val currentContext = appContextRef?.get()
           val currentDataStore = dataStore
           if (currentContext != null && currentDataStore != null) {
@@ -479,6 +513,7 @@ object AnalyticsNativeSdk {
   }
 
   private fun flushToDiskLocked(seal: Boolean = false) {
+    if (apiKey == null) return
     drainPerformanceEntriesLocked()
     bufferFrameSamplesLocked()
     val currentSessionId = sessionId ?: return

@@ -2,6 +2,7 @@
 package com.margelo.analytics.nativecore
 
 import com.callstack.performanceanalytics.AnalyticsLogger
+import com.callstack.performanceanalytics.AnalyticsNativeSdk
 import com.callstack.performanceanalytics.DataStore
 import com.callstack.performanceanalytics.LabMode
 import android.content.Context
@@ -47,6 +48,16 @@ object BackgroundTransport {
     )
   }
 
+  private val connectionLock = Any()
+  private var activeConnection: HttpURLConnection? = null
+
+  internal fun cancelUploads(context: Context) {
+    val connection = synchronized(connectionLock) { activeConnection }
+    connection?.disconnect()
+    val work = WorkManager.getInstance(context)
+    work.cancelUniqueWork(WORK_NAME)
+  }
+
   @Synchronized
   fun uploadPending(dataStore: DataStore, host: String?, apiKey: String?): Boolean {
     if (host.isNullOrBlank() || apiKey.isNullOrBlank()) {
@@ -64,7 +75,7 @@ object BackgroundTransport {
       val payload = dataStore.readPayload(file) ?: return false
       val fileName = file.nameWithoutExtension
       val chunkId = if (fileName.startsWith("chunk-")) fileName.removePrefix("chunk-") else null
-      val sent = sendPayload(payload, host, apiKey, chunkId)
+      val sent = sendPayload(dataStore, payload, host, apiKey, chunkId)
       if (!sent) {
         AnalyticsLogger.w("Upload failed for payload file: ${file.name}")
         return false
@@ -76,7 +87,7 @@ object BackgroundTransport {
     return true
   }
 
-  private fun sendPayload(payload: String, host: String, apiKey: String, chunkId: String?): Boolean {
+  private fun sendPayload(store: DataStore, payload: String, host: String, apiKey: String, chunkId: String?): Boolean {
     return try {
       val route = if (chunkId == null) "/api/v1/sessions" else "/api/v1/sessions/chunks"
       val endpoint = host.trimEnd('/') + route
@@ -92,6 +103,10 @@ object BackgroundTransport {
       }
 
       try {
+        synchronized(connectionLock) {
+          if (store.discarded) return false
+          activeConnection = connection
+        }
         GZIPOutputStream(connection.outputStream).use { output ->
           val content = payload.toByteArray(Charsets.UTF_8)
           output.write(content)
@@ -103,6 +118,7 @@ object BackgroundTransport {
         val acknowledgment = JSONObject(body)
         acknowledgment.optString("chunkId") == chunkId
       } finally {
+        synchronized(connectionLock) { activeConnection = null }
         connection.disconnect()
       }
     } catch (error: Throwable) {
@@ -125,8 +141,10 @@ class AnalyticsUploadWorker(context: Context, workerParams: WorkerParameters) :
       return Result.failure()
     }
     AnalyticsLogger.i("AnalyticsUploadWorker started. tokenPresent=${!apiKey.isNullOrBlank()}")
-    val dataStore = DataStore(applicationContext.filesDir)
-    return if (BackgroundTransport.uploadPending(dataStore, host, apiKey)) {
+    // A worker restarted by Android must wait for the app's consent decision.
+    // Setup drains pending files itself when collection is allowed again.
+    val store = AnalyticsNativeSdk.activeStore(host, apiKey) ?: return Result.success()
+    return if (BackgroundTransport.uploadPending(store, host, apiKey)) {
       AnalyticsLogger.i("AnalyticsUploadWorker succeeded.")
       Result.success()
     } else {

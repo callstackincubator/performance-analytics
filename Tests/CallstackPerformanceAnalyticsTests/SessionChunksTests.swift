@@ -70,4 +70,26 @@ final class SessionChunksTests: XCTestCase {
     XCTAssertFalse(noBody)
     XCTAssertFalse(failed)
   }
+
+  func testWithdrawalClearsQueuedCheckpointsAndMemory() {
+    let temporary = FileManager.default.temporaryDirectory
+    let name = UUID().uuidString
+    let directory = temporary.appendingPathComponent(name)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = DataStore(directory: directory)
+    for seal in [true, false] {
+      store.addSample(type: "cpu", timestamp: 100, metrics: ["cpuUsagePercent": 1])
+      store.flushCurrentSessionToDisk(sessionId: "session", device: [:], seal: seal)
+    }
+    let before = store.readStoredPayloadFilesForDebug()
+    XCTAssertEqual(before["pending"]?.count, 1)
+    XCTAssertEqual(before["current"]?.count, 1)
+    store.discard()
+    store.discard()
+    store.flushCurrentSessionToDisk(sessionId: "session", device: [:], seal: true)
+    let restarted = DataStore(directory: directory)
+    let after = restarted.readStoredPayloadFilesForDebug()
+    XCTAssertEqual(after["pending"]?.count, 0)
+    XCTAssertEqual(after["current"]?.count, 0)
+  }
 }

@@ -140,7 +140,9 @@ void PerformanceEntriesUseCase::bufferMeasureEntry(
     record.detail = resolveMeasureDetail(detailProvider);
 
     std::lock_guard<std::mutex> lock(mutex_);
-    pushBufferedEntryLocked(std::move(record));
+    if (measureEntryListener_ != nullptr) {
+      pushBufferedEntryLocked(std::move(record));
+    }
   } catch (const std::exception& error) {
     utils::logException("Failed to buffer RN performance measure entry", error);
   } catch (...) {
@@ -219,7 +221,7 @@ void PerformanceEntriesUseCase::install() {
 #endif
 
     const facebook::react::PerformanceObserverObserveSingleOptions bufferedObserveOptions{
-        .buffered = true,
+        .buffered = false,
         .durationThreshold = facebook::react::HighResDuration::zero()};
     observer->observe(facebook::react::PerformanceEntryType::MARK, bufferedObserveOptions);
 #if !MARGELO_ANALYTICS_SDK_HAS_RN_PERFORMANCE_MEASURE_DETAILS
@@ -233,6 +235,27 @@ void PerformanceEntriesUseCase::install() {
   } catch (...) {
     utils::logUnknownException("Failed to install RN performance observer");
   }
+#endif
+}
+
+void PerformanceEntriesUseCase::stop() {
+#if MARGELO_ANALYTICS_SDK_HAS_RN_PERFORMANCE_TIMELINE
+  std::unique_lock<std::mutex> lock(mutex_);
+  auto observer = std::move(observer_);
+#if MARGELO_ANALYTICS_SDK_HAS_RN_PERFORMANCE_MEASURE_DETAILS
+  auto listener = std::move(measureEntryListener_);
+#endif
+  bufferedEntries_.clear();
+  lock.unlock();
+  if (observer != nullptr) {
+    observer->disconnect();
+  }
+#if MARGELO_ANALYTICS_SDK_HAS_RN_PERFORMANCE_MEASURE_DETAILS
+  if (listener != nullptr) {
+    auto reporter = facebook::react::PerformanceEntryReporter::getInstance();
+    reporter->removeEventListener(listener.get());
+  }
+#endif
 #endif
 }
 

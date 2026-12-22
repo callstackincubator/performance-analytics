@@ -170,6 +170,16 @@ class MargeloAnalyticsSdkModule(reactContext: ReactApplicationContext) :
 
   override fun isLabEnabled(): Boolean = AnalyticsNativeSdk.labEnabled(reactApplicationContext)
 
+  private external fun stopCollectingEntries()
+
+  @Synchronized
+  override fun withdrawConsent() {
+    ReactMarker.removeListener(contentAppearedListener)
+    stopCollectingEntries()
+    didInstallCppBindings = false
+    AnalyticsNativeSdk.withdrawConsent(reactApplicationContext)
+  }
+
   override fun flushNow() {
     AnalyticsNativeSdk.flushNow(reactApplicationContext)
   }

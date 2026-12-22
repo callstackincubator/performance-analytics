@@ -31,6 +31,7 @@ class MeasureEntryListener;
 class PerformanceEntriesUseCase {
  public:
   void install();
+  void stop();
   std::vector<PerformanceEntryRecord> drainEntries();
 
  private:

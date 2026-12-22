@@ -21,6 +21,10 @@ class HybridPerformanceAnalytics : HybridPerformanceAnalyticsSpec() {
     CallstackPerformanceAnalytics.setup(context, config)
   }
 
+  override fun withdrawConsent() {
+    CallstackPerformanceAnalytics.withdrawConsent(context)
+  }
+
   override fun flushNow() {
     CallstackPerformanceAnalytics.flushNow(context)
   }

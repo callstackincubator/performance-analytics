@@ -27,7 +27,7 @@ let package = Package(
   dependencies: [
     .package(path: "../nitro-core"),
     .package(url: "https://github.com/callstackincubator/performance-analytics.git",
-             exact: "0.2.1")
+             exact: "0.4.0")
   ],
   targets: [
     .target(

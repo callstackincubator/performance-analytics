@@ -81,6 +81,21 @@ final class DataStore {
     }
   }
 
+  func discard() {
+    lock.lock()
+    defer { lock.unlock() }
+    inMemorySamples.removeAll()
+    chunkId = UUID().uuidString
+    for directory in [currentDirectory, pendingDirectory] {
+      do {
+        let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        for file in files { deletePayload(at: file) }
+      } catch {
+        AnalyticsLogger.e("Failed to enumerate queued analytics files.", error: error)
+      }
+    }
+  }
+
   func addSample(
     type: String,
     timestamp: Int64,

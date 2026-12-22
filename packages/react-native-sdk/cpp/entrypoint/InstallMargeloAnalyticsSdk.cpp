@@ -38,6 +38,10 @@ void install(
   getStartupTimingUseCase().install();
 }
 
+void stopCollectingEntries() {
+  getPerformanceEntriesUseCase().stop();
+}
+
 bool getJSHeapInfoAsync(JSHeapInfoCallback callback) {
   return getJSHeapInfoUseCase().getHeapInfoAsync(std::move(callback));
 }

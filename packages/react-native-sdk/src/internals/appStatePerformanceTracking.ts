@@ -4,7 +4,7 @@ import { getAppStartType } from './startupMarks';
 const APP_FOREGROUND_MEASURE_NAME = 'app.foreground';
 const APP_BACKGROUND_MEASURE_NAME = 'app.background';
 
-let didInstallAppStatePerformanceTracking = false;
+const subscriptions: { remove(): void }[] = [];
 
 type AppStateTransitionValue = string | null | undefined;
 
@@ -34,7 +34,7 @@ function emitAppStateTransitionMeasure(
 }
 
 export function installAppStatePerformanceTracking(): void {
-  if (didInstallAppStatePerformanceTracking) {
+  if (subscriptions.length > 0) {
     return;
   }
 
@@ -60,24 +60,28 @@ export function installAppStatePerformanceTracking(): void {
     isForeground = false;
   };
 
-  AppState.addEventListener('change', (nextState) => {
-    if (nextState === previousState) {
-      return;
-    }
+  const changeSubscription = AppState.addEventListener(
+    'change',
+    (nextState) => {
+      if (nextState === previousState) {
+        return;
+      }
 
-    if (!isForeground && isActiveState(nextState)) {
-      emitForeground(nextState);
-    } else if (isForeground && !isActiveState(nextState)) {
-      emitBackground(nextState);
-    }
+      if (!isForeground && isActiveState(nextState)) {
+        emitForeground(nextState);
+      } else if (isForeground && !isActiveState(nextState)) {
+        emitBackground(nextState);
+      }
 
-    previousState = nextState;
-  });
+      previousState = nextState;
+    }
+  );
+  subscriptions.push(changeSubscription);
 
   // Android can report focus/blur without a reliable change event on every transition.
   // iOS does not support these event types (only appStateDidChange and memoryWarning).
   if (Platform.OS === 'android') {
-    AppState.addEventListener('focus', () => {
+    const focusSubscription = AppState.addEventListener('focus', () => {
       if (isForeground) {
         return;
       }
@@ -86,8 +90,9 @@ export function installAppStatePerformanceTracking(): void {
       emitForeground(nextState);
       previousState = nextState;
     });
+    subscriptions.push(focusSubscription);
 
-    AppState.addEventListener('blur', () => {
+    const blurSubscription = AppState.addEventListener('blur', () => {
       if (!isForeground) {
         return;
       }
@@ -95,7 +100,11 @@ export function installAppStatePerformanceTracking(): void {
       emitBackground('blur');
       previousState = AppState.currentState;
     });
+    subscriptions.push(blurSubscription);
   }
+}
 
-  didInstallAppStatePerformanceTracking = true;
+export function uninstallAppStatePerformanceTracking(): void {
+  for (const subscription of subscriptions) subscription.remove();
+  subscriptions.length = 0;
 }

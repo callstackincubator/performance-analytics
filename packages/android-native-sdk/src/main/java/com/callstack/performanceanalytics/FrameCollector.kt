@@ -20,7 +20,7 @@ internal object FrameCollector {
   private val scopes = mutableListOf(Scope(Long.MIN_VALUE, "", "unknown", "", ""))
   private val outcomes = mutableListOf<MetricSample>()
   private var handler: Handler? = null
-  private var enabled = false
+  @Volatile private var enabled = false
 
   /** Frames since the last lab tick; drained by `LabSink` into an `app.frames` event. */
   internal val labStats = LabFrameStats()
@@ -42,6 +42,22 @@ internal object FrameCollector {
     var lateDuration = 0L
     var overrun = 0L
     var lostReports = 0L
+  }
+
+  fun disable() {
+    enabled = false
+    main.post {
+      enabled = false
+      val attached = windows.keys.toList()
+      for (window in attached) detach(window)
+      synchronized(this) {
+        streams.clear()
+        scopes.clear()
+        val empty = Scope(Long.MIN_VALUE, "", "unknown", "", "")
+        scopes.add(empty)
+        outcomes.clear()
+      }
+    }
   }
 
   fun enable() {
@@ -100,7 +116,7 @@ internal object FrameCollector {
 
   @Synchronized
   fun mark(screen: String, phase: String, from: String, transition: String) {
-    if (labEnabled) return
+    if (!enabled || labEnabled) return
     val previous = scopes.last()
     if (previous.screen == screen && previous.phase == phase &&
         previous.from == from && previous.transition == transition) return
@@ -109,13 +125,14 @@ internal object FrameCollector {
 
   @Synchronized
   fun finish(transition: String, outcome: String) {
-    if (labEnabled) return
+    if (!enabled || labEnabled) return
     val dimensions = mapOf("transitionId" to transition, "outcome" to outcome)
     outcomes.add(MetricSample("navigationTransition", System.currentTimeMillis(), emptyMap(), dimensions))
   }
 
   @Synchronized
   private fun record(stream: Stream, start: Long, duration: Long, deadline: Long, firstDraw: Boolean, dropped: Int) {
+    if (!enabled || stream !in streams) return
     if (labEnabled) {
       labStats.recordLost(dropped)
       if (!firstDraw) labStats.record(duration, deadline)

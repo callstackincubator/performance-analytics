@@ -16,7 +16,10 @@ PerformanceAnalytics.init({
 PerformanceAnalytics.flushNow();
 ```
 
-Call `init` before mounting your root to include startup in the recording.
+Call `init` only when collection is allowed. To include startup in the recording,
+initialize before mounting your root. Persist opt-out in the app and call
+`PerformanceAnalytics.withdrawConsent()` to stop sampling and clear unsent data.
+Resume with `init` only after a new opt-in.
 The default sampling interval is 10 seconds. Use `sampleIntervalMs`,
 `enableBackgroundSampling` (default false), `autoInjectFCP` (default true)
 and `enableTouchTracking` (default false) to configure native collection.
@@ -43,7 +46,7 @@ and `fetch` to `UIBackgroundModes`.
 ## Android
 
 Include `mavenCentral()` in the app's Gradle dependency repositories.
-The adapter brings in `com.callstack:performance-analytics-android:0.2.1`
+The adapter brings in `com.callstack:performance-analytics-android:0.4.0`
 and its C++ dependency. The SDK's manifest provider installs process lifecycle
 tracking. See the [Gradle setup](https://github.com/callstackincubator/performance-analytics#android-with-gradle).
 

@@ -74,7 +74,7 @@ static def toPlatformFileString(String path) {
 }
 
 def reactNativeRootDir = resolveReactNativeDirectory()
-def nativeVersion = (project.findProperty("margeloAnalyticsNativeVersion") ?: "0.3.0").toString()
+def nativeVersion = (project.findProperty("margeloAnalyticsNativeVersion") ?: "0.4.0").toString()
 def coreCppVersion = (project.findProperty("margeloAnalyticsCoreCppVersion") ?: "0.2.1").toString()
 
 android {

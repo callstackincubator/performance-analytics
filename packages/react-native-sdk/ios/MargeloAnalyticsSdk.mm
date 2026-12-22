@@ -213,7 +213,6 @@ NSDictionary<NSString *, NSNumber *> *MargeloAnalyticsGetStartupTiming(void) {
 {
   _callInvoker = callInvoker;
   _runtime = &runtime;
-  [self ensureCppBindingsInstalled];
 }
 #endif
 
@@ -398,6 +397,22 @@ enableTouchTracking:(BOOL)enableTouchTracking
   return @([CallstackPerformanceAnalyticsObjC shared].labEnabled);
 #else
   return @NO;
+#endif
+}
+
+- (void)withdrawConsent
+{
+#ifdef RCT_NEW_ARCH_ENABLED
+  margelo::analytics::stopCollectingEntries();
+  _didInstallCppBindings = false;
+#endif
+#if HAS_ANALYTICS_NATIVE
+  dispatch_async(dispatch_get_main_queue(), ^{
+    self->_autoInjectFCP = NO;
+    [self removeStartupTimingObservers];
+    self->_didInstallStartupTimingObservers = NO;
+  });
+  [[CallstackPerformanceAnalyticsObjC shared] withdrawConsent];
 #endif
 }
 

@@ -10,13 +10,33 @@ final class FrameCollector {
   private var current = FrameScope(screen: "", phase: "unknown", from: "", transition: "")
   private var pending: [FrameScope] = []
   private var outcomes: [(String, String, Int64)] = []
+  private var enabled = false
   private var labEnabled = false
   private var labStats = LabFrameStats()
   // UIKit owns the update callbacks and scene lifecycle on the main thread.
   private var links: [ObjectIdentifier: UIUpdateLink] = [:]
   private var observers: [NSObjectProtocol] = []
 
+  func disable() {
+    lock.lock()
+    enabled = false
+    pending.removeAll()
+    outcomes.removeAll()
+    current = FrameScope(screen: "", phase: "unknown", from: "", transition: "")
+    lock.unlock()
+    DispatchQueue.main.async {
+      for link in self.links.values { link.isEnabled = false }
+      self.links.removeAll()
+      let center = NotificationCenter.default
+      for observer in self.observers { center.removeObserver(observer) }
+      self.observers.removeAll()
+    }
+  }
+
   func enable() {
+    lock.lock()
+    enabled = true
+    lock.unlock()
     DispatchQueue.main.async { [weak self] in
       guard let self, self.observers.isEmpty else { return }
       let center = NotificationCenter.default
@@ -64,7 +84,7 @@ final class FrameCollector {
   func mark(screen: String, phase: String, from: String, transition: String) {
     lock.lock()
     defer { lock.unlock() }
-    guard !labEnabled else { return }
+    guard enabled, !labEnabled else { return }
     if current.screen == screen, current.phase == phase,
        current.from == from, current.transition == transition { return }
     current = FrameScope(screen: screen, phase: phase, from: from, transition: transition)
@@ -73,7 +93,7 @@ final class FrameCollector {
   func finish(transition: String, outcome: String) {
     let timestamp = Int64(Date().timeIntervalSince1970 * 1000)
     lock.lock()
-    if !labEnabled { outcomes.append((transition, outcome, timestamp)) }
+    if enabled && !labEnabled { outcomes.append((transition, outcome, timestamp)) }
     lock.unlock()
   }
 
@@ -101,6 +121,7 @@ final class FrameCollector {
   private func record(scope: FrameScope, duration: Double, overrun: Double, hitch: Double) {
     lock.lock()
     defer { lock.unlock() }
+    guard enabled else { return }
     if labEnabled {
       labStats.record(overrun: overrun, hitch: hitch)
       return

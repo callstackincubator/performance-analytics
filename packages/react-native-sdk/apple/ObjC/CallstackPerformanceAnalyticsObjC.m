@@ -169,6 +169,11 @@
   [[CallstackPerformanceAnalytics shared] finishFrameTransition:transition outcome:outcome];
 }
 
+- (void)withdrawConsent
+{
+  [[CallstackPerformanceAnalytics shared] withdrawConsent];
+}
+
 - (void)flushNow
 {
   [[CallstackPerformanceAnalytics shared] flushNow];

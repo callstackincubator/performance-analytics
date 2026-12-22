@@ -16,8 +16,13 @@ internal object TouchTracker {
     AnalyticsLogger.d("Touch tracking enabled.")
   }
 
+  @Volatile
+  var generation = 0L
+    private set
+
   fun disable() {
     enabled = false
+    generation++
     AnalyticsLogger.d("Touch tracking disabled.")
   }
 

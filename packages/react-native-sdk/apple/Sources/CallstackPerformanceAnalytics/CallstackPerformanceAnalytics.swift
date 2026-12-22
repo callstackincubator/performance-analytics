@@ -73,6 +73,10 @@ public final class CallstackPerformanceAnalytics: NSObject {
     if #available(iOS 18.0, *) { FrameCollector.shared.finish(transition: transition, outcome: outcome) }
   }
 
+  @objc public func withdrawConsent() {
+    AnalyticsSDK.shared.withdrawConsent()
+  }
+
   @objc(flushNow)
   public func flushNow() {
     AnalyticsSDK.shared.flushNow()
@@ -132,18 +136,25 @@ public final class CallstackPerformanceAnalytics: NSObject {
     labels["outcome"] = outcome?.rawValue
 
     let timestampMs = Date().timeIntervalSince1970 * 1000
-    recordEntry(name: name, entryType: "metric", startTimeMs: timestampMs,
-                durationMs: 0, metrics: values, dimensions: labels)
-    return true
+    let entry = MargeloAnalyticsPerformanceEntry(
+      name: name, entryType: "metric", startTimeMs: timestampMs,
+      durationMs: 0, metrics: values, dimensions: labels
+    )
+    return enqueue(entry)
   }
 
   @objc(recordEntry:)
   public func recordEntry(_ entry: MargeloAnalyticsPerformanceEntry) {
+    _ = enqueue(entry)
+  }
+
+  private func enqueue(_ entry: MargeloAnalyticsPerformanceEntry) -> Bool {
     if LabMode.enabled {
-      if entry.entryType == "metric" { AnalyticsSDK.shared.recordLabMetric(entry) }
-      return
+      guard entry.entryType == "metric" else { return false }
+      AnalyticsSDK.shared.recordLabMetric(entry)
+      return true
     }
-    ManualPerformanceEntries.shared.record(entry: entry)
+    return ManualPerformanceEntries.shared.record(entry: entry)
   }
 
   @objc(recordEntryWithName:entryType:startTimeMs:durationMs:metrics:dimensions:)

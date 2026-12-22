@@ -1,12 +1,19 @@
 import MargeloAnalyticsSdk from './NativeMargeloAnalyticsSdk';
-import { installAutoLifecycleKeyboardTracking } from './internals/installAutoLifecycleKeyboardTracking';
+import {
+  installAutoLifecycleKeyboardTracking,
+  uninstallAutoLifecycleKeyboardTracking,
+} from './internals/installAutoLifecycleKeyboardTracking';
 import { getAppStartType } from './internals/startupMarks';
 import { installLabEvents } from './internals/labEvents';
 import { createMeasurements } from './measurements';
 import type { AnalyticsConfig } from './AnalyticsConfig';
 import type { DebugStoredPayloadFiles } from './types';
 
-const { record, onRender } = createMeasurements(MargeloAnalyticsSdk);
+let enabled = false;
+const { record, onRender } = createMeasurements(
+  MargeloAnalyticsSdk,
+  () => enabled
+);
 export { onRender };
 
 /** Records performance data and uploads it to your instance in chunks. */
@@ -44,9 +51,17 @@ export const PerformanceAnalytics = {
       autoInjectFCP,
       enableTouchTracking
     );
+    enabled = true;
     installAutoLifecycleKeyboardTracking();
     getAppStartType();
     installLabEvents();
+  },
+
+  /** Stop production collection and discard unsent data. Call init again only after opt-in. */
+  withdrawConsent(): void {
+    enabled = false;
+    uninstallAutoLifecycleKeyboardTracking();
+    MargeloAnalyticsSdk.withdrawConsent();
   },
 
   /** Queue a named event with numeric metrics and units. Returns false on invalid input. */
