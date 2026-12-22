@@ -9,23 +9,30 @@ enum MetricsCollector {
   private static let thermalStatusUnknown = -1.0
   private static let batteryLevelUnknownPercent = -1.0
 
-  static func collectMemory() -> [String: Double] {
+  /// The process's `TASK_VM_INFO`, or nil when `task_info` fails.
+  private static func taskVMInfo() -> task_vm_info_data_t? {
     var vmInfo = task_vm_info_data_t()
     var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.stride / MemoryLayout<natural_t>.stride)
-
     let result = withUnsafeMutablePointer(to: &vmInfo) { ptr in
       ptr.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { intPtr in
         task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), intPtr, &count)
       }
     }
+    return result == KERN_SUCCESS ? vmInfo : nil
+  }
 
-    guard result == KERN_SUCCESS else {
+  /// `phys_footprint` (the number Xcode/Instruments report), or `resident_size` where the kernel reports none.
+  static func footprintBytes(_ info: task_vm_info_data_t) -> Double {
+    Double(info.phys_footprint > 0 ? UInt64(info.phys_footprint) : UInt64(info.resident_size))
+  }
+
+  static func collectMemory() -> [String: Double] {
+    guard let vmInfo = taskVMInfo() else {
       return [:]
     }
 
     let residentSize = Double(vmInfo.resident_size)
-    let physicalFootprint = Double(vmInfo.phys_footprint)
-    let memoryFootprint = physicalFootprint > 0 ? physicalFootprint : residentSize
+    let memoryFootprint = footprintBytes(vmInfo)
     let totalMemoryBytes = Double(ProcessInfo.processInfo.physicalMemory)
     return [
       "processMemoryFootprintBytes": memoryFootprint,
@@ -103,21 +110,33 @@ enum MetricsCollector {
     ]
   }
 
-  static func collectThermal() -> [String: Double] {
-    let thermalLevelCount: Double
+  /// One process-wide snapshot includes exited threads without counting a worker twice as it exits.
+  static func collectCumulativeCPUTimeMs() -> Double? {
+    var usage = rusage()
+    guard getrusage(RUSAGE_SELF, &usage) == 0 else { return nil }
+    let seconds = usage.ru_utime.tv_sec + usage.ru_stime.tv_sec
+    let micros = usage.ru_utime.tv_usec + usage.ru_stime.tv_usec
+    return Double(seconds) * 1_000 + Double(micros) / microsecondsPerMillisecond
+  }
 
-    switch ProcessInfo.processInfo.thermalState {
-    case .nominal:
-      thermalLevelCount = 0.0
-    case .fair:
-      thermalLevelCount = 1.0
-    case .serious:
-      thermalLevelCount = 2.0
-    case .critical:
-      thermalLevelCount = 3.0
-    @unknown default:
-      thermalLevelCount = thermalStatusUnknown
+  /// The process's memory footprint in bytes, or nil on failure.
+  static func collectFootprintBytes() -> Double? {
+    taskVMInfo().map(footprintBytes)
+  }
+
+  /// `ProcessInfo.ThermalState` as a level: 0 nominal, 1 fair, 2 serious, 3 critical, -1 for a state this SDK does not know.
+  static func thermalLevel(_ state: ProcessInfo.ThermalState) -> Int {
+    switch state {
+    case .nominal: return 0
+    case .fair: return 1
+    case .serious: return 2
+    case .critical: return 3
+    @unknown default: return Int(thermalStatusUnknown)
     }
+  }
+
+  static func collectThermal() -> [String: Double] {
+    let thermalLevelCount = Double(thermalLevel(ProcessInfo.processInfo.thermalState))
 
     return [
       "thermalStatusLevelCount": thermalLevelCount,

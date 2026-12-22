@@ -134,6 +134,21 @@
       enableTouchTracking:YES];
 }
 
+- (void)configureLabWithSampleIntervalMs:(NSNumber *)sampleIntervalMs
+{
+  [[CallstackPerformanceAnalytics shared] configureLabWithSampleIntervalMs:sampleIntervalMs];
+}
+
+- (void)labEventWithName:(NSString *)name kind:(NSString *)kind startMs:(double)startMs durationMs:(double)durationMs
+{
+  [[CallstackPerformanceAnalytics shared] labEventWithName:name kind:kind startMs:startMs durationMs:durationMs];
+}
+
+- (BOOL)labEnabled
+{
+  return [CallstackPerformanceAnalytics shared].labEnabled;
+}
+
 - (void)observeFirstContentfulPaintInView:(UIView *)view source:(NSString *)source
 {
   [[CallstackPerformanceAnalytics shared] observeFirstContentfulPaintInView:view source:source];

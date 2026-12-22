@@ -7,6 +7,16 @@ import org.junit.Test
 
 class MeasurementTest {
   @Test
+  fun labPreservesMetricsAndDimensionsWithTheSameName() {
+    val entry = PerformanceEntry("react.render", "metric", 1.0, 0.0,
+      mapOf("duration" to 2.5), mapOf("duration" to "short", "unit.duration" to "ms"))
+    assertEquals(
+      mapOf("metric.duration" to "2.5", "dimension.duration" to "short", "dimension.unit.duration" to "ms"),
+      entry.labMetricDetail()
+    )
+  }
+
+  @Test
   fun measurementKeepsItsOwnTimeAndRejectsInvalidFields() {
     val ready = MetricValue(420.5, "ms")
     val metrics = mapOf("readyMs" to ready)

@@ -39,14 +39,15 @@ final class AnalyticsSDK: NSObject {
   private var sampleIntervalMs: Double = 10_000
   private var enableBackgroundSampling: Bool = false
   private var autoInjectFCP: Bool = false
-  private var enableTouchTracking: Bool = true
+  private var labOverrides: LabOverrides?
+  let labEnabled = LabMode.enabled
   private var appStartEpochMs: Int64 = 0
   private var sessionId: String?
   private var deviceInfo: [String: Any]?
   private var sessionMetadata: [String: Any]?
   private var timer: DispatchSourceTimer?
   private var uploadTimer: DispatchSourceTimer?
-  private let dataStore = DataStore()
+  private lazy var dataStore = DataStore()
   private var metricKitHitches: MetricKitHitchCollector?
   private var didRecordStartupTiming = false
   private var didRequestBatteryMonitoring = false
@@ -125,6 +126,10 @@ final class AnalyticsSDK: NSObject {
     }
     queue.async {
       AnalyticsLogger.d("App entered foreground.")
+      if self.labEnabled {
+        if self.autoInjectFCP { self.observeNativeFCPIfNeeded() }
+        return
+      }
       guard self.apiKey != nil else {
         AnalyticsLogger.d("Foreground ignored: setup() not called yet.")
         return
@@ -140,6 +145,7 @@ final class AnalyticsSDK: NSObject {
   @objc(handleDidEnterBackground)
   func handleDidEnterBackground() {
     queue.async {
+      guard !self.labEnabled else { return }
       AnalyticsLogger.d("App entered background.")
       if !self.enableBackgroundSampling {
         self.stopSampling()
@@ -149,16 +155,45 @@ final class AnalyticsSDK: NSObject {
     }
   }
 
+  /// Lab-mode options from JS (`AnalyticsConfig.lab`). Must be called before `setup`. Ignored (with a warning)
+  /// unless the build has the CALLSTACK_REGRESSION_LAB flag and a lab host is supplied.
+  func configureLab(sampleIntervalMs: Double?) {
+    queue.async {
+      self.labOverrides = LabOverrides(sampleIntervalMs: sampleIntervalMs)
+    }
+  }
+
+  /// Lab mode only: the app's `performance.mark` / `performance.measure`, forwarded by the JS layer (see `labEvent` in the RN module).
+  /// Queued behind setup, so marks the JS layer delivers right after init still reach the sink.
+  func labEvent(name: String, kind: String, startMs: Double, durationMs: Double) {
+    guard labEnabled else { return }
+    queue.async {
+      LabSink.shared.recordEvent(name: name, kind: kind, tm: startMs + durationMs, startMs: startMs, durationMs: durationMs)
+    }
+  }
+
+  func recordLabMetric(_ entry: MargeloAnalyticsPerformanceEntry) {
+    let tm = LabSink.nowMs()
+    queue.async {
+      LabSink.shared.recordEvent(name: entry.name, kind: "native", tm: tm, detail: entry.labMetricDetail())
+    }
+  }
+
   func setup(host: URL, apiKey: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool, autoInjectFCP: Bool = true, enableTouchTracking: Bool = true) {
     queue.async {
+      self.autoInjectFCP = autoInjectFCP
+      if let lab = LabMode.resolve(overrides: self.labOverrides) {
+        LabSink.shared.start(config: lab)
+        if #available(iOS 18.0, *) { FrameCollector.shared.enable() }
+        if autoInjectFCP { self.observeNativeFCPIfNeeded() }
+        return
+      }
       self.handleEarlyInitializationLocked()
       self.host = host
       self.apiKey = apiKey
       BackgroundTransport.shared.registerTaskIfNeeded(dataStore: self.dataStore, host: host, apiKey: apiKey)
-      self.sampleIntervalMs = max(1_000, sampleIntervalMs)
+      self.sampleIntervalMs = LabMode.clampNormalInterval(sampleIntervalMs)
       self.enableBackgroundSampling = enableBackgroundSampling
-      self.autoInjectFCP = autoInjectFCP
-      self.enableTouchTracking = enableTouchTracking
       self.ensureSession()
       self.requestUpload()
       AnalyticsLogger.i(
@@ -188,6 +223,7 @@ final class AnalyticsSDK: NSObject {
   }
 
   func flushNow() {
+    guard !labEnabled else { return }
     queue.async {
       guard self.apiKey != nil else {
         AnalyticsLogger.w("flushNow() skipped: setup() has not provided an API token yet.")
@@ -211,19 +247,24 @@ final class AnalyticsSDK: NSObject {
 
   func readStoredPayloadFilesForDebug(completion: @escaping ([String: [[String: String]]]) -> Void) {
     queue.async {
+      guard !self.labEnabled else {
+        completion(["current": [], "pending": []])
+        return
+      }
       self.flushToDisk()
-      let files = self.dataStore.readStoredPayloadFilesForDebug()
-      completion(files)
+      completion(self.dataStore.readStoredPayloadFilesForDebug())
     }
   }
 
   func attemptRecordStartupTimingIfNeeded() {
+    guard !labEnabled else { return }
     queue.async {
       self.recordStartupTimingIfNeeded()
     }
   }
 
   private func handleEarlyInitializationLocked() {
+    guard !labEnabled else { return }
     if self.appStartEpochMs == 0 {
       self.appStartEpochMs = Int64(Date().timeIntervalSince1970 * 1000)
       AnalyticsLogger.i("Captured appStartEpochMs=\(self.appStartEpochMs)")
@@ -287,6 +328,12 @@ final class AnalyticsSDK: NSObject {
       self.queue.async {
         guard let start = StartupTiming.launch else { return }
         let durationMs = endUptimeMs - start.startUptimeMs
+        // lab mode: the same two points as events on the device clock (skipped entirely in a normal build)
+        if self.labEnabled {
+          LabSink.shared.recordEvent(name: "app.launchStart", kind: "native", tm: start.startUptimeMs, detail: ["startType": start.startType.rawValue])
+          LabSink.shared.recordEvent(name: "app.fcp", kind: "native", tm: endUptimeMs, startMs: start.startUptimeMs, durationMs: durationMs, detail: ["startType": start.startType.rawValue, "source": source])
+          return
+        }
         let entry = MargeloAnalyticsPerformanceEntry(
           name: "app.fcp",
           entryType: "measure",

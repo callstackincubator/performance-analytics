@@ -14,6 +14,12 @@ data class PerformanceEntry(
   val attributes: Map<String, Any?> = emptyMap()
 )
 
+/** The lab wire format has a single string map. A metric and a dimension can share a key. */
+internal fun PerformanceEntry.labMetricDetail(): Map<String, String> = buildMap(metrics.size + dimensions.size) {
+  for ((key, value) in metrics) put("metric.$key", value.toString())
+  for ((key, label) in dimensions) put("dimension.$key", label)
+}
+
 object ManualPerformanceEntries {
   private val lock = Any()
   private val marks = mutableMapOf<String, Double>()

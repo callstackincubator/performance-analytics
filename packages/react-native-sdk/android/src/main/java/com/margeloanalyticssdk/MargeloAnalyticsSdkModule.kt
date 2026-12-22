@@ -58,7 +58,7 @@ class MargeloAnalyticsSdkModule(reactContext: ReactApplicationContext) :
           "ReactApplicationContext.jsCallInvokerHolder is null."
         )
 
-    install(jsContext.get(), callInvokerHolder)
+    install(jsContext.get(), callInvokerHolder, collectEntries = !isLabEnabled())
     didInstallCppBindings = true
   }
 
@@ -160,6 +160,16 @@ class MargeloAnalyticsSdkModule(reactContext: ReactApplicationContext) :
     AnalyticsNativeSdk.finishFrameTransition(transition, outcome)
   }
 
+  override fun configureLab(sampleIntervalMs: Double?) {
+    AnalyticsNativeSdk.configureLab(sampleIntervalMs)
+  }
+
+  override fun labEvent(name: String, kind: String, startMs: Double, durationMs: Double) {
+    AnalyticsNativeSdk.labEvent(name, kind, startMs, durationMs)
+  }
+
+  override fun isLabEnabled(): Boolean = AnalyticsNativeSdk.labEnabled(reactApplicationContext)
+
   override fun flushNow() {
     AnalyticsNativeSdk.flushNow(reactApplicationContext)
   }
@@ -194,7 +204,8 @@ class MargeloAnalyticsSdkModule(reactContext: ReactApplicationContext) :
 
   private external fun install(
     jsRuntimePointer: Long,
-    callInvokerHolder: CallInvokerHolderImpl
+    callInvokerHolder: CallInvokerHolderImpl,
+    collectEntries: Boolean
   )
 
   companion object {

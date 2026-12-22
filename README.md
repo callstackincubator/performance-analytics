@@ -78,11 +78,11 @@ open in a process. Both are available with automatic FCP disabled.
 
 | Mark | Cold start | Warm start |
 | --- | --- | --- |
-| `app.processStart` | iOS process creation or Android SDK early initialization | Same timestamp, including time spent in the background |
+| `app.processStart` | Creation of the app process | Same timestamp, including time spent in the background |
 | `app.launchStart` | Same as `app.processStart` | First activity creation on Android or first activation on prewarmed iOS |
 
-Android classifies a first activity created within three seconds of early
-initialization as cold. iOS recognizes prewarm through `ActivePrewarm`. An
+Android classifies a first activity created within three seconds of the SDK's
+early initialization as cold. iOS recognizes prewarm through `ActivePrewarm`. An
 iOS background launch without that flag is classified as cold.
 `PerformanceAnalytics.getAppStartType()` returns `'cold'` or `'warm'` once
 the launch anchor is available. Subsequent foregrounds keep the original marks.
@@ -211,6 +211,16 @@ pod 'CallstackPerformanceAnalytics', :path => '../node_modules/@callstack/react-
 In Xcode, add `https://github.com/callstackincubator/performance-analytics.git` as a
 package dependency, select version `0.2.1`, and link the `CallstackPerformanceAnalytics`
 product to the app target. Xcode and CI need read access to the private repository.
+
+`callstack regression` measures a build with the SDK's local-only lab mode compiled in. Make one by
+giving `packages/react-native-sdk/apple/RegressionLab.xcconfig` to the build. It works in a build
+folder that made a normal build before, and the next build without it is a normal one again:
+
+```sh
+XCODE_XCCONFIG_FILE=/path/to/RegressionLab.xcconfig xcodebuild -scheme YourApp build
+```
+
+In a React Native app, `callstack regression build ios` does this for you.
 
 ### Android with Gradle
 

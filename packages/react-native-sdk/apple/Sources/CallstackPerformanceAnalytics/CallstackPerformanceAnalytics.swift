@@ -9,7 +9,7 @@ public final class CallstackPerformanceAnalytics: NSObject {
   @objc(preRegisterBackgroundTaskIfNeeded)
   public static func preRegisterBackgroundTaskIfNeeded() {
     StartupTiming.capture()
-    BackgroundTransport.shared.preRegisterTaskIfNeeded()
+    if !LabMode.enabled { BackgroundTransport.shared.preRegisterTaskIfNeeded() }
   }
 
   @objc(setupWithHost:apiKey:sampleIntervalMs:enableBackgroundSampling:autoInjectFCP:enableTouchTracking:)
@@ -33,6 +33,18 @@ public final class CallstackPerformanceAnalytics: NSObject {
   public func setup(host: URL, apiKey: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool) {
     setup(host: host, apiKey: apiKey, sampleIntervalMs: sampleIntervalMs, enableBackgroundSampling: enableBackgroundSampling, autoInjectFCP: true, enableTouchTracking: true)
   }
+
+  @objc(configureLabWithSampleIntervalMs:)
+  public func configureLab(sampleIntervalMs: NSNumber?) {
+    AnalyticsSDK.shared.configureLab(sampleIntervalMs: sampleIntervalMs?.doubleValue)
+  }
+
+  @objc(labEventWithName:kind:startMs:durationMs:)
+  public func labEvent(name: String, kind: String, startMs: Double, durationMs: Double) {
+    AnalyticsSDK.shared.labEvent(name: name, kind: kind, startMs: startMs, durationMs: durationMs)
+  }
+
+  @objc public var labEnabled: Bool { AnalyticsSDK.shared.labEnabled }
 
   @objc(observeFirstContentfulPaintInView:source:)
   public func observeFirstContentfulPaint(in view: UIView, source: String) {
@@ -80,6 +92,7 @@ public final class CallstackPerformanceAnalytics: NSObject {
 
   @objc(mark:atMs:)
   public func mark(_ name: String, atMs: NSNumber? = nil) {
+    guard !LabMode.enabled else { return }
     if let atMs {
       ManualPerformanceEntries.shared.mark(name: name, atMs: atMs.doubleValue)
     } else {
@@ -89,6 +102,7 @@ public final class CallstackPerformanceAnalytics: NSObject {
 
   @objc(measure:startMark:endMark:)
   public func measure(_ name: String, startMark: String, endMark: String?) -> Bool {
+    guard !LabMode.enabled else { return false }
     return ManualPerformanceEntries.shared.measure(name: name, startMark: startMark, endMark: endMark)
   }
 
@@ -125,6 +139,10 @@ public final class CallstackPerformanceAnalytics: NSObject {
 
   @objc(recordEntry:)
   public func recordEntry(_ entry: MargeloAnalyticsPerformanceEntry) {
+    if LabMode.enabled {
+      if entry.entryType == "metric" { AnalyticsSDK.shared.recordLabMetric(entry) }
+      return
+    }
     ManualPerformanceEntries.shared.record(entry: entry)
   }
 
@@ -137,8 +155,8 @@ public final class CallstackPerformanceAnalytics: NSObject {
     metrics: [String: NSNumber],
     dimensions: [String: String]
   ) {
-    ManualPerformanceEntries.shared.record(
-      entry: MargeloAnalyticsPerformanceEntry(
+    recordEntry(
+      MargeloAnalyticsPerformanceEntry(
         name: name,
         entryType: entryType,
         startTimeMs: startTimeMs,

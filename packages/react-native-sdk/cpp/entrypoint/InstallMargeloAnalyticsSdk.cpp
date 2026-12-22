@@ -29,9 +29,12 @@ StartupTimingUseCase& getStartupTimingUseCase() {
 
 void install(
     facebook::jsi::Runtime& runtime,
-    const std::shared_ptr<facebook::react::CallInvoker>& callInvoker) {
+    const std::shared_ptr<facebook::react::CallInvoker>& callInvoker,
+    bool collectEntries) {
   getJSHeapInfoUseCase().install(runtime, callInvoker);
-  getPerformanceEntriesUseCase().install();
+  if (collectEntries) {
+    getPerformanceEntriesUseCase().install();
+  }
   getStartupTimingUseCase().install();
 }
 

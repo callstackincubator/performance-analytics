@@ -1,6 +1,6 @@
 {
   "name": "@callstack/performance-analytics-android-native",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
   "description": "Native Android SDK package sources for Callstack PerformanceAnalytics",
   "scripts": {

@@ -1,6 +1,7 @@
 import MargeloAnalyticsSdk from './NativeMargeloAnalyticsSdk';
 import { installAutoLifecycleKeyboardTracking } from './internals/installAutoLifecycleKeyboardTracking';
 import { getAppStartType } from './internals/startupMarks';
+import { installLabEvents } from './internals/labEvents';
 import { createMeasurements } from './measurements';
 import type { AnalyticsConfig } from './AnalyticsConfig';
 import type { DebugStoredPayloadFiles } from './types';
@@ -31,6 +32,10 @@ export const PerformanceAnalytics = {
     const autoInjectFCP = config.autoInjectFCP ?? true;
     const enableTouchTracking = config.enableTouchTracking ?? true;
 
+    if (config.lab) {
+      MargeloAnalyticsSdk.configureLab(config.lab.sampleIntervalMs ?? null);
+    }
+
     MargeloAnalyticsSdk.setup(
       hostUrl,
       apiKey,
@@ -41,6 +46,7 @@ export const PerformanceAnalytics = {
     );
     installAutoLifecycleKeyboardTracking();
     getAppStartType();
+    installLabEvents();
   },
 
   /** Queue a named event with numeric metrics and units. Returns false on invalid input. */

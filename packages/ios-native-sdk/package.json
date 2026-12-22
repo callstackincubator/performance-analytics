@@ -5,6 +5,7 @@
   "description": "Native iOS SDK package sources for Callstack PerformanceAnalytics",
   "scripts": {
     "build:spm": "cd ../.. && xcodebuild -scheme CallstackPerformanceAnalytics -destination 'generic/platform=iOS Simulator' build",
+    "test": "cd ../.. && D=${CALLSTACK_REGRESSION_TEST_DEST:-'platform=iOS Simulator,name=iPhone 17,OS=26.5'}; xcodebuild test -scheme CallstackPerformanceAnalytics -destination \"$D\" && XCODE_XCCONFIG_FILE=\"$PWD/packages/react-native-sdk/apple/RegressionLab.xcconfig\" TEST_RUNNER_CALLSTACK_REGRESSION_LAB=1 xcodebuild test -scheme CallstackPerformanceAnalytics -destination \"$D\"",
     "lint:pod": "pod lib lint ../react-native-sdk/apple/CallstackPerformanceAnalytics.podspec --allow-warnings"
   }
 }

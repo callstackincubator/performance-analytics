@@ -3,6 +3,7 @@ package com.margelo.analytics.nativecore
 
 import com.callstack.performanceanalytics.AnalyticsLogger
 import com.callstack.performanceanalytics.DataStore
+import com.callstack.performanceanalytics.LabMode
 import android.content.Context
 import androidx.work.Constraints
 import androidx.work.BackoffPolicy
@@ -115,6 +116,8 @@ class AnalyticsUploadWorker(context: Context, workerParams: WorkerParameters) :
   Worker(context, workerParams) {
 
   override fun doWork(): Result {
+    // WorkManager may carry a request over from a previous non-lab install.
+    if (LabMode.compiledIn(applicationContext)) return Result.success()
     val host = inputData.getString(INPUT_HOST)
     val apiKey = inputData.getString(INPUT_API_KEY)
     if (host.isNullOrBlank() || apiKey.isNullOrBlank()) {

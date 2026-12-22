@@ -39,6 +39,14 @@ public final class MargeloAnalyticsPerformanceEntry: NSObject {
     self.dimensions = dimensions
   }
 
+  /// The lab wire format has a single string map. A metric and a dimension can share a key.
+  @nonobjc func labMetricDetail() -> [String: String] {
+    var detail = [String: String](minimumCapacity: metrics.count + dimensions.count)
+    for (key, value) in metrics { detail["metric.\(key)"] = value.stringValue }
+    for (key, label) in dimensions { detail["dimension.\(key)"] = label }
+    return detail
+  }
+
   func sampleTimestamp(drainedAt: Int64) -> Int64? {
     guard entryType == "metric" else { return drainedAt }
     let timestampMs = startTimeMs.rounded(.towardZero)

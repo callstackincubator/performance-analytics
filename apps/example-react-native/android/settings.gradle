@@ -3,8 +3,20 @@ plugins { id("com.facebook.react.settings") }
 extensions.configure(com.facebook.react.ReactSettingsExtension){ ex -> ex.autolinkLibrariesFromCommand() }
 rootProject.name = 'margeloanalyticssdk.example'
 include ':app'
-include ':performance-analytics-core-cpp'
-project(':performance-analytics-core-cpp').projectDir = new File(rootProject.projectDir, '../../../packages/core-cpp')
-include ':performance-analytics-android'
-project(':performance-analytics-android').projectDir = new File(rootProject.projectDir, '../../../packages/android-native-sdk')
+if (providers.gradleProperty('testPublishedSdk').isPresent()) {
+    // Exercise the same Maven dependency resolution as an app outside this workspace.
+    gradle.beforeProject { project ->
+        project.repositories.exclusiveContent {
+            forRepository {
+                project.repositories.maven { url = new File(rootDir, '../../../packages/android-native-sdk/build/repo') }
+            }
+            filter { includeModule('com.callstack', 'performance-analytics-android') }
+        }
+    }
+} else {
+    include ':performance-analytics-core-cpp'
+    project(':performance-analytics-core-cpp').projectDir = new File(rootProject.projectDir, '../../../packages/core-cpp')
+    include ':performance-analytics-android'
+    project(':performance-analytics-android').projectDir = new File(rootProject.projectDir, '../../../packages/android-native-sdk')
+}
 includeBuild('../node_modules/@react-native/gradle-plugin')

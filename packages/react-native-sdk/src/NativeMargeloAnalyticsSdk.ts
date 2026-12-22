@@ -34,6 +34,14 @@ export interface Spec extends TurboModule {
   ): void;
   beginThreadBenchmark(name: string): number;
   endThreadBenchmark(handle: number): ThreadBenchmarkResult;
+  configureLab(sampleIntervalMs: number | null): void;
+  labEvent(
+    name: string,
+    kind: string,
+    startMs: number,
+    durationMs: number
+  ): void;
+  isLabEnabled(): boolean;
   getStartupMarks(): {
     processStart?: number;
     launchStart?: number;

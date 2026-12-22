@@ -28,7 +28,6 @@ data class AppStartInfo(
 
 object AnalyticsNativeSdk {
   private const val DEFAULT_SAMPLE_INTERVAL_MS = 10_000L
-  private const val MIN_SAMPLE_INTERVAL_MS = 1_000L
   private const val UPLOAD_INTERVAL_SECONDS = 60L
   private const val BATTERY_SAMPLE_INTERVAL_MS = 60_000L
   private const val STARTUP_TIMING_START_KEY = "reactNativeStartupStartTimeMs"
@@ -52,12 +51,14 @@ object AnalyticsNativeSdk {
   @Volatile
   private var runtimeMetricsProvider: RuntimeMetricsProvider = NoopRuntimeMetricsProvider
 
-  private val mainHandler = Handler(Looper.getMainLooper())
+  private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
   private var autoInjectNativeFCP = false
   private var fcpCaptured = false
   private var pendingFCPView: WeakReference<View>? = null
 
+  /** The start of the process, 0 while unknown. */
   private var appStartNanos: Long = 0L
+  private var earlyInitNanos: Long = 0L
   private var appStartEpochMs: Long = 0L
   val processStartUptimeMs: Double?
     get() = synchronized(lock) {
@@ -79,6 +80,33 @@ object AnalyticsNativeSdk {
   private var lastBatteryMetricsSignature: String? = null
   private var lastBatterySampleTimestampMs: Long = 0L
 
+  private var labOverrides: LabOverrides? = null
+
+  /** Written in [setup] under [lock]; read without it from the JS thread (`labEvent`). */
+  @Volatile
+  private var labSink: LabSink? = null
+
+  /** The app's manifest flag, looked up once: it cannot change while the process runs. */
+  @Volatile
+  private var labCompiledIn: Boolean? = null
+
+  /**
+   * True when this is a lab build (flag in the app's manifest). Safe to ask before [setup] has run: JS asks right after
+   * calling `setup`, which React Native runs on another thread.
+   */
+  fun labEnabled(context: Context?): Boolean =
+    labCompiledIn ?: (context != null && LabMode.compiledIn(context).also { labCompiledIn = it })
+
+  /** Lab-mode options from JS (`AnalyticsConfig.lab`). Must be called before `setup`; ignored unless the build has the lab flag. */
+  fun configureLab(sampleIntervalMs: Double?) {
+    synchronized(lock) { labOverrides = LabOverrides(sampleIntervalMs) }
+  }
+
+  /** Lab mode only: the app's `performance.mark` / `performance.measure`, forwarded by the JS layer. `startMs` is on the `System.nanoTime()` clock. */
+  fun labEvent(name: String, kind: String, startMs: Double, durationMs: Double) {
+    labSink?.recordEvent(name, kind, tm = startMs + durationMs, startMs = startMs, durationMs = durationMs)
+  }
+
   /**
    * Returns the effective app start info, accounting for cold vs warm start.
    * Cold start: uses process start time (appStartNanos).
@@ -87,10 +115,18 @@ object AnalyticsNativeSdk {
    */
   fun getAppStartInfo(): AppStartInfo? = synchronized(lock) { resolveAppStartInfoLocked() }
 
-  private fun resolveAppStartInfoLocked(): AppStartInfo? {
+  private fun resolveAppStartInfoLocked(): AppStartInfo? =
+    resolveAppStartInfo(appStartNanos, earlyInitNanos, firstActivityCreatedNanos)
+
+  /** The type comes from the time since early initialization: a slow process creation must not turn a cold start into a warm one. */
+  internal fun resolveAppStartInfo(
+    appStartNanos: Long,
+    earlyInitNanos: Long,
+    firstActivityCreatedNanos: Long
+  ): AppStartInfo? {
     if (appStartNanos == 0L || firstActivityCreatedNanos == 0L) return null
 
-    val deltaNanos = firstActivityCreatedNanos - appStartNanos
+    val deltaNanos = firstActivityCreatedNanos - earlyInitNanos
     return if (deltaNanos in 0..COLD_START_THRESHOLD_NS) {
       AppStartInfo(appStartNanos, AppStartType.COLD)
     } else {
@@ -126,11 +162,17 @@ object AnalyticsNativeSdk {
     synchronized(lock) {
       val appContext = context.applicationContext
       appContextRef = WeakReference(appContext)
+      autoInjectNativeFCP = autoInjectFCP
+      val lab = LabMode.resolve(labEnabled(appContext), labOverrides)
+      if (lab != null) {
+        // Keep production credentials, the session store and its sampler out of a lab process.
+        if (labSink == null) labSink = LabSink(lab, appContext).also { it.start() }
+        return@synchronized
+      }
       this.host = host
       this.apiKey = apiKey
-      this.sampleIntervalMs = sampleIntervalMs.coerceAtLeast(MIN_SAMPLE_INTERVAL_MS)
+      this.sampleIntervalMs = LabMode.clampNormalInterval(sampleIntervalMs)
       this.enableBackgroundSampling = enableBackgroundSampling
-      autoInjectNativeFCP = autoInjectFCP
       if (dataStore == null) {
         dataStore = DataStore(appContext.filesDir)
       }
@@ -156,7 +198,8 @@ object AnalyticsNativeSdk {
       observeNativeFCPIfNeeded()
     }
 
-    if (enableTouchTracking) {
+    // Lab mode keeps observer cost low: no touch tracking.
+    if (enableTouchTracking && !labEnabled(context.applicationContext)) {
       TouchTracker.enable()
       AutoLifecycleCallbacks.currentActivity?.get()?.let {
         TouchTracker.installOnActivity(it)
@@ -165,6 +208,7 @@ object AnalyticsNativeSdk {
   }
 
   fun flushNow(context: Context? = null) {
+    if (labEnabled(context)) return
     AnalyticsLogger.i("flushNow() requested.")
     synchronized(lock) {
       context?.applicationContext?.let { appContextRef = WeakReference(it) }
@@ -181,6 +225,9 @@ object AnalyticsNativeSdk {
   }
 
   fun readStoredPayloadFilesForDebug(context: Context? = null): DebugStoredPayloadFiles {
+    if (labEnabled(context)) {
+      return DebugStoredPayloadFiles(current = emptyList(), pending = emptyList())
+    }
     synchronized(lock) {
       context?.applicationContext?.let { appContextRef = WeakReference(it) }
       if (dataStore == null) {
@@ -203,25 +250,34 @@ object AnalyticsNativeSdk {
   }
 
   fun mark(name: String, atMs: Double? = null) {
+    if (labCompiledIn == true) return
     ManualPerformanceEntries.mark(name, atMs ?: System.currentTimeMillis().toDouble())
   }
 
   fun measure(name: String, startMark: String, endMark: String? = null): Boolean {
+    if (labCompiledIn == true) return false
     return ManualPerformanceEntries.measure(name, startMark, endMark)
   }
 
   fun recordEntry(entry: PerformanceEntry) {
-    ManualPerformanceEntries.record(entry)
+    val sink = labSink
+    if (sink != null && entry.entryType == "metric") {
+      sink.recordEvent(entry.name, "native", LabSink.nowMs(), detail = entry.labMetricDetail())
+    } else if (labCompiledIn != true) {
+      ManualPerformanceEntries.record(entry)
+    }
   }
 
   fun onEarlyInit(context: Context, appStartNanos: Long) {
     synchronized(lock) {
       val appContext = context.applicationContext
       appContextRef = WeakReference(appContext)
-      if (this.appStartNanos == 0L) {
+      if (earlyInitNanos == 0L) {
+        earlyInitNanos = System.nanoTime()
         this.appStartNanos = appStartNanos
         appStartEpochMs = System.currentTimeMillis()
       }
+      if (labEnabled(appContext)) return
       if (dataStore == null) {
         dataStore = DataStore(appContext.filesDir)
       }
@@ -265,6 +321,7 @@ object AnalyticsNativeSdk {
   fun onAppBackground() {
     synchronized(lock) {
       inForeground = false
+      if (labCompiledIn == true) return
       AnalyticsLogger.d("App entered background.")
       if (!enableBackgroundSampling) {
         stopSamplingLocked()
@@ -290,6 +347,7 @@ object AnalyticsNativeSdk {
   }
 
   fun uploadPending(context: Context?): Boolean {
+    if (labEnabled(context)) return false
     val store = synchronized(lock) {
       if (dataStore == null && context != null) {
         dataStore = DataStore(context.applicationContext.filesDir)
@@ -407,7 +465,7 @@ object AnalyticsNativeSdk {
 
   internal fun onFrameListenerDrained() {
     synchronized(lock) {
-      if (!inForeground) sealAndUploadLocked()
+      if (!inForeground && labCompiledIn != true) sealAndUploadLocked()
     }
   }
 
@@ -631,7 +689,11 @@ object AnalyticsNativeSdk {
         dimensions = dimensions
       )
       fcpCaptured = true
-      ManualPerformanceEntries.record(entry)
+      // lab mode: the same two points as events on the device clock (no-ops otherwise)
+      val startMs = start.startNanos / 1_000_000.0
+      labSink?.recordEvent("app.launchStart", "native", tm = startMs, detail = mapOf("startType" to startType))
+      labSink?.recordEvent("app.fcp", "native", tm = endNanos / 1_000_000.0, startMs = startMs, durationMs = durationMs, detail = mapOf("startType" to startType, "source" to source))
+      if (labSink == null) ManualPerformanceEntries.record(entry)
     }
   }
 

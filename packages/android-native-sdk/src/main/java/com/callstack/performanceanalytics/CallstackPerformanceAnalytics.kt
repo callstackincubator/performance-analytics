@@ -65,7 +65,7 @@ object CallstackPerformanceAnalytics {
 
     val timestampMs = System.currentTimeMillis().toDouble()
     val entry = PerformanceEntry(name, "metric", timestampMs, 0.0, values, labels)
-    ManualPerformanceEntries.record(entry)
+    AnalyticsNativeSdk.recordEntry(entry)
     return true
   }
 
@@ -80,7 +80,7 @@ object CallstackPerformanceAnalytics {
   }
 
   @JvmStatic
-  fun handleEarlyInitialization(context: Context, appStartNanos: Long = System.nanoTime()) {
+  fun handleEarlyInitialization(context: Context, appStartNanos: Long = ProcessStart.nanos) {
     AnalyticsNativeSdk.onEarlyInit(context, appStartNanos)
   }
 
@@ -96,7 +96,7 @@ object CallstackPerformanceAnalytics {
 
   @JvmStatic
   fun installAutomaticLifecycleCallbacks(application: Application) {
-    AnalyticsNativeSdk.onEarlyInit(application, System.nanoTime())
+    AnalyticsNativeSdk.onEarlyInit(application, ProcessStart.nanos)
     application.registerActivityLifecycleCallbacks(AutoLifecycleCallbacks)
   }
 }

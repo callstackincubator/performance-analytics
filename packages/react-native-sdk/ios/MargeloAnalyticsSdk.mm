@@ -194,7 +194,8 @@ NSDictionary<NSString *, NSNumber *> *MargeloAnalyticsGetStartupTiming(void) {
   }
 
   try {
-    margelo::analytics::install(*_runtime, callInvoker);
+    const bool collectEntries = ![[self isLabEnabled] boolValue];
+    margelo::analytics::install(*_runtime, callInvoker, collectEntries);
     _didInstallCppBindings = true;
     _installErrorMessage = nil;
     return YES;
@@ -374,6 +375,29 @@ enableTouchTracking:(BOOL)enableTouchTracking
 {
 #if HAS_ANALYTICS_NATIVE
   [[CallstackPerformanceAnalyticsObjC shared] finishFrameTransition:transition outcome:outcome];
+#endif
+}
+
+- (void)configureLab:(NSNumber *)sampleIntervalMs
+{
+#if HAS_ANALYTICS_NATIVE
+  [[CallstackPerformanceAnalyticsObjC shared] configureLabWithSampleIntervalMs:sampleIntervalMs];
+#endif
+}
+
+- (void)labEvent:(NSString *)name kind:(NSString *)kind startMs:(double)startMs durationMs:(double)durationMs
+{
+#if HAS_ANALYTICS_NATIVE
+  [[CallstackPerformanceAnalyticsObjC shared] labEventWithName:name kind:kind startMs:startMs durationMs:durationMs];
+#endif
+}
+
+- (NSNumber *)isLabEnabled
+{
+#if HAS_ANALYTICS_NATIVE
+  return @([CallstackPerformanceAnalyticsObjC shared].labEnabled);
+#else
+  return @NO;
 #endif
 }
 

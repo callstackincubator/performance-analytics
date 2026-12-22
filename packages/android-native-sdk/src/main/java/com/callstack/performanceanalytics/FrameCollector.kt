@@ -22,6 +22,13 @@ internal object FrameCollector {
   private var handler: Handler? = null
   private var enabled = false
 
+  /** Frames since the last lab tick; drained by `LabSink` into an `app.frames` event. */
+  internal val labStats = LabFrameStats()
+
+  /** Set by `LabSink.start`; until then frames are not summed into [labStats], so a normal build does no lab work per frame. */
+  @Volatile
+  internal var labEnabled = false
+
   private class Scope(
     val since: Long,
     val screen: String,
@@ -93,6 +100,7 @@ internal object FrameCollector {
 
   @Synchronized
   fun mark(screen: String, phase: String, from: String, transition: String) {
+    if (labEnabled) return
     val previous = scopes.last()
     if (previous.screen == screen && previous.phase == phase &&
         previous.from == from && previous.transition == transition) return
@@ -101,12 +109,18 @@ internal object FrameCollector {
 
   @Synchronized
   fun finish(transition: String, outcome: String) {
+    if (labEnabled) return
     val dimensions = mapOf("transitionId" to transition, "outcome" to outcome)
     outcomes.add(MetricSample("navigationTransition", System.currentTimeMillis(), emptyMap(), dimensions))
   }
 
   @Synchronized
   private fun record(stream: Stream, start: Long, duration: Long, deadline: Long, firstDraw: Boolean, dropped: Int) {
+    if (labEnabled) {
+      labStats.recordLost(dropped)
+      if (!firstDraw) labStats.record(duration, deadline)
+      return
+    }
     stream.lastFrameStart = maxOf(stream.lastFrameStart, start)
     var index = scopes.lastIndex
     while (index > 0 && scopes[index].since > start) index--

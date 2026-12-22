@@ -42,7 +42,7 @@ def nativeArchitectures() {
 }
 
 group = "com.callstack"
-version = (project.findProperty("MARGELO_ANALYTICS_VERSION") ?: "0.2.1").toString()
+version = (project.findProperty("MARGELO_ANALYTICS_VERSION") ?: new groovy.json.JsonSlurper().parse(file("package.json")).version).toString()
 
 android {
   namespace "com.callstack.performanceanalytics"
@@ -94,6 +94,11 @@ android {
     singleVariant("release") {
       withSourcesJar()
     }
+  }
+
+  testOptions {
+    // LabSinkTest runs the sink on the JVM: the few Android calls it makes (process CPU time, services) answer 0 or null there.
+    unitTests.returnDefaultValues = true
   }
 
   lint {

@@ -2,6 +2,16 @@
 import XCTest
 
 final class MeasurementTests: XCTestCase {
+  func testLabPreservesMetricsAndDimensionsWithTheSameName() {
+    let entry = MargeloAnalyticsPerformanceEntry(
+      name: "react.render", entryType: "metric", startTimeMs: 1, durationMs: 0,
+      metrics: ["duration": 2.5], dimensions: ["duration": "short", "unit.duration": "ms"]
+    )
+    XCTAssertEqual(entry.labMetricDetail(), [
+      "metric.duration": "2.5", "dimension.duration": "short", "dimension.unit.duration": "ms"
+    ])
+  }
+
   func testMeasurementKeepsItsOwnTimeAndRejectsInvalidFields() throws {
     let sdk = CallstackPerformanceAnalytics.shared
     let ready = MetricValue(420.5, unit: "ms")
