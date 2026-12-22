@@ -2,6 +2,8 @@
 
 Performance analytics SDK suite for React Native, Nitro UI, native Android, and native iOS apps.
 
+See the [privacy and store disclosure guide](PRIVACY.md) before integrating the SDK.
+
 ## Monorepo Layout
 
 - `packages/react-native-sdk`: React Native adapter package (`@callstack/react-native-performance-analytics`)
