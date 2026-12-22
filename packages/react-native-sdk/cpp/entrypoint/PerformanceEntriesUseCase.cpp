@@ -81,18 +81,13 @@ PerformanceEntryRecord serializePerformanceEntry(const facebook::react::Performa
 #endif
 
 #if MARGELO_ANALYTICS_SDK_HAS_RN_PERFORMANCE_MEASURE_DETAILS
-std::optional<folly::dynamic> resolveMeasureDetail(
+bool isDevToolsMeasure(
     const std::optional<facebook::react::UserTimingDetailProvider>& detailProvider) {
   if (!detailProvider.has_value() || !(*detailProvider)) {
-    return std::nullopt;
+    return false;
   }
-
-  auto detail = (*detailProvider)();
-  if (detail.isNull()) {
-    return std::nullopt;
-  }
-
-  return detail;
+  const auto detail = (*detailProvider)();
+  return detail.isObject() && detail.count("devtools") != 0;
 }
 #endif
 
@@ -132,12 +127,14 @@ void PerformanceEntriesUseCase::bufferMeasureEntry(
     const facebook::react::PerformanceMeasure& entry,
     const std::optional<facebook::react::UserTimingDetailProvider>& detailProvider) {
   try {
+    if (isDevToolsMeasure(detailProvider)) {
+      return;
+    }
     PerformanceEntryRecord record;
     record.name = entry.name;
     record.entryType = toEntryTypeString(entry.entryType);
     record.startTimeMs = entry.startTime.toDOMHighResTimeStamp();
     record.durationMs = entry.duration.toDOMHighResTimeStamp();
-    record.detail = resolveMeasureDetail(detailProvider);
 
     std::lock_guard<std::mutex> lock(mutex_);
     pushBufferedEntryLocked(std::move(record));
@@ -165,7 +162,7 @@ void PerformanceEntriesUseCase::bufferObserverRecords() {
 #if MARGELO_ANALYTICS_SDK_HAS_RN_PERFORMANCE_MEASURE_DETAILS
     if (measureEntryListener_ != nullptr &&
         std::holds_alternative<facebook::react::PerformanceMeasure>(record)) {
-      // Measures are captured via onMeasureEntry so we can include detail.
+      // The measure listener filters DevTools entries before buffering.
       continue;
     }
 #endif
