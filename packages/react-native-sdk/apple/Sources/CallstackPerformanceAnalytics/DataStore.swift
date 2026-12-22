@@ -160,7 +160,17 @@ final class DataStore {
 
   func readPayload(from fileURL: URL) -> Data? {
     do {
-      return try Data(contentsOf: fileURL)
+      let data = try Data(contentsOf: fileURL)
+      // Older SDKs may have queued the vendor identifier before the upgrade.
+      let key = Data(#""deviceId""#.utf8)
+      guard data.range(of: key) != nil else { return data }
+      let json = try JSONSerialization.jsonObject(with: data)
+      guard var payload = json as? [String: Any], var device = payload["device"] as? [String: Any] else {
+        return nil
+      }
+      device.removeValue(forKey: "deviceId")
+      payload["device"] = device
+      return try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
     } catch {
       AnalyticsLogger.w("Failed to read payload file: \(fileURL.path)", error: error)
       return nil
