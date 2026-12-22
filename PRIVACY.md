@@ -11,6 +11,7 @@ The SDK queues files in the app's local storage and sends batches to the `host` 
 | Source | What to account for |
 | --- | --- |
 | Session and device | Random session and upload chunk IDs, timestamps, app and OS versions, device model, Android brand, screen properties, locale, CPU cores, memory and device classes. The session ID groups samples within a process and resets on withdrawal. |
+| Android startup | Whole hours from first installation to session start and the app's ART compilation mode on Android 14 and later. The SDK omits the exact install timestamp and profile contents. |
 | Performance | Launch and first paint, frames, hitches, CPU, memory, battery and thermal state where available. iOS MetricKit reports can cover multiple sessions. Background sampling defaults to off. Background upload of queued data can still occur. |
 | React Native | Runtime version, performance mark and measure names, timings, event names such as clicks where supported, lifecycle changes and keyboard show/hide events. The keyboard integration does not capture typed text. Other libraries can also set mark and measure names. |
 | Optional touch tracking | With `enableTouchTracking: true`, tap and scroll events, direction where applicable, view class and identifiers such as a test ID or accessibility identifier. Keep these static. Disabling this feature does not remove other interaction events. |
