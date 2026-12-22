@@ -669,17 +669,12 @@ final class AnalyticsSDK: NSObject {
         "entryType": entryType,
         "entryName": entryName,
       ]
-      var attributes: [String: Any] = [:]
-      if let detail = rawEntry["detail"], !(detail is NSNull) {
-        attributes["entryDetail"] = detail
-      }
 
       dataStore.addSample(
         type: "performance",
         timestamp: timestamp,
         metrics: metrics,
-        dimensions: dimensions,
-        attributes: attributes
+        dimensions: dimensions
       )
       bufferedCount += 1
     }

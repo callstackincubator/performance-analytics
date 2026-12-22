@@ -146,7 +146,13 @@ class DataStore(filesDir: File) {
 
   fun readPayload(file: File): String? {
     return try {
-      file.readText()
+      val content = file.readText()
+      // Older SDKs may have queued ANDROID_ID before the upgrade.
+      if (!content.contains("\"deviceId\"")) return content
+      val payload = JSONObject(content)
+      val device = payload.getJSONObject("device")
+      device.remove("deviceId")
+      payload.toString()
     } catch (_: Throwable) {
       AnalyticsLogger.w("Failed to read payload file: ${file.absolutePath}")
       null

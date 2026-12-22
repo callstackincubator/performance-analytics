@@ -28,6 +28,20 @@ class SessionChunksTest {
   }
 
   @Test
+  fun queuedSessionsLoseAndroidIdBeforeUpload() {
+    val store = DataStore(folder.root)
+    val file = folder.newFile()
+    file.writeText("""{"device":{"deviceId":"android-id","osName":"android"},"samples":[]}""")
+    val content = store.readPayload(file)!!
+    val payload = JSONObject(content)
+    val metadata = payload.getJSONObject("device")
+    val containsId = metadata.has("deviceId")
+    val os = metadata.getString("osName")
+    assertFalse(containsId)
+    assertEquals("android", os)
+  }
+
+  @Test
   fun checkpointSurvivesRestartWithoutReplayingSealedSamples() {
     val store = DataStore(folder.root)
     val sessionId = UUID.randomUUID().toString()

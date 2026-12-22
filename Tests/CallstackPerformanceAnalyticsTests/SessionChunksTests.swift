@@ -2,6 +2,24 @@ import XCTest
 @testable import CallstackPerformanceAnalytics
 
 final class SessionChunksTests: XCTestCase {
+  func testDeviceIdentifiersAreAbsentFromNewAndQueuedSessions() throws {
+    let device = DeviceInfo.collect()
+    XCTAssertNil(device["deviceId"])
+    let directory = FileManager.default.temporaryDirectory
+    let name = UUID().uuidString
+    let file = directory.appendingPathComponent(name)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let old = Data(#"{"device":{"deviceId":"vendor","osName":"ios"},"samples":[]}"#.utf8)
+    try old.write(to: file)
+    let store = DataStore(directory: directory)
+    let pending = store.readPayload(from: file)
+    let data = try XCTUnwrap(pending)
+    let json = try JSONSerialization.jsonObject(with: data)
+    let payload = try XCTUnwrap(json as? [String: Any])
+    let metadata = payload["device"] as? [String: String]
+    XCTAssertEqual(metadata, ["osName": "ios"])
+  }
+
   func testCheckpointSurvivesRestartWithoutReplayingSealedSamples() throws {
     let temporary = FileManager.default.temporaryDirectory
     let name = UUID().uuidString

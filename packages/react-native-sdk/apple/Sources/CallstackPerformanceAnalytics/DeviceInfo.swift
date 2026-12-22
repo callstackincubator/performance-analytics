@@ -17,7 +17,6 @@ enum DeviceInfo {
     #if os(iOS)
     let screenBounds = UIScreen.main.bounds
     let screenScale = UIScreen.main.scale
-    let deviceId = UIDevice.current.identifierForVendor?.uuidString ?? "unknown"
     let deviceModel = UIDevice.current.model
     let osName = "ios"
     let osVersion = UIDevice.current.systemVersion
@@ -25,7 +24,6 @@ enum DeviceInfo {
     let screenHeight = Int(screenBounds.height * screenScale)
     #else
     let screenScale = 1.0
-    let deviceId = "unknown"
     let deviceModel = processInfo.hostName
     let osName = "darwin"
     let osVersion = processInfo.operatingSystemVersionString
@@ -34,7 +32,6 @@ enum DeviceInfo {
     #endif
 
     let deviceInfo: [String: Any] = [
-      "deviceId": deviceId,
       "deviceModel": deviceModel,
       "osName": osName,
       "osVersion": osVersion,

@@ -6,6 +6,8 @@ import com.callstack.performanceanalytics.AnalyticsNativeSdk
 import com.callstack.performanceanalytics.DataStore
 import com.callstack.performanceanalytics.LabMode
 import android.content.Context
+import android.content.pm.ApplicationInfo
+import java.net.URI
 import androidx.work.Constraints
 import androidx.work.BackoffPolicy
 import androidx.work.ExistingWorkPolicy
@@ -27,6 +29,20 @@ private const val INPUT_HOST = "host"
 object BackgroundTransport {
   private const val WORK_NAME = "margelo-analytics-upload"
   private const val BACKOFF_BASE_SECONDS = 30L
+
+  internal fun allowsHost(host: String, appFlags: Int): Boolean {
+    val uri = try {
+      URI(host)
+    } catch (error: java.net.URISyntaxException) {
+      return false
+    }
+    if (uri.host.isNullOrBlank() || uri.userInfo != null || uri.query != null || uri.fragment != null) {
+      return false
+    }
+    val debug = appFlags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+    return uri.scheme.equals("https", ignoreCase = true) ||
+      (debug && uri.scheme.equals("http", ignoreCase = true))
+  }
 
   fun schedule(context: Context, host: String?, apiKey: String?) {
     AnalyticsLogger.d("Scheduling background upload work.")
@@ -93,6 +109,7 @@ object BackgroundTransport {
       val endpoint = host.trimEnd('/') + route
       val url = URL(endpoint)
       val connection = (url.openConnection() as HttpURLConnection).apply {
+        instanceFollowRedirects = false
         requestMethod = "POST"
         connectTimeout = 10_000
         readTimeout = 10_000
@@ -140,6 +157,8 @@ class AnalyticsUploadWorker(context: Context, workerParams: WorkerParameters) :
       AnalyticsLogger.e("Background upload has no host or API key.")
       return Result.failure()
     }
+    val allowed = BackgroundTransport.allowsHost(host, applicationContext.applicationInfo.flags)
+    if (!allowed) return Result.failure()
     AnalyticsLogger.i("AnalyticsUploadWorker started. tokenPresent=${!apiKey.isNullOrBlank()}")
     // A worker restarted by Android must wait for the app's consent decision.
     // Setup drains pending files itself when collection is allowed again.

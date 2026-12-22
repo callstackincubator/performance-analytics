@@ -15,7 +15,6 @@
 
 #import <ReactCommon/CallInvoker.h>
 #import <ReactCommon/RCTTurboModuleWithJSIBindings.h>
-#import <react/utils/FollyConvert.h>
 
 @interface MargeloAnalyticsSdk () <RCTTurboModuleWithJSIBindings>
 @end
@@ -79,13 +78,6 @@ NSArray<NSDictionary<NSString *, id> *> *serializePerformanceEntries(
     }
     entryDict[@"startTimeMs"] = @(entry.startTimeMs);
     entryDict[@"durationMs"] = @(entry.durationMs);
-
-    if (entry.detail.has_value()) {
-      id detail = facebook::react::convertFollyDynamicToId(*entry.detail);
-      if (detail != nil && detail != [NSNull null]) {
-        entryDict[@"detail"] = detail;
-      }
-    }
 
     auto setOptionalNumber = [&](NSString *key, const std::optional<double>& value) {
       if (!value.has_value()) {
