@@ -2,8 +2,9 @@ import Network
 import XCTest
 @testable import CallstackPerformanceAnalytics
 
-/// The real sink against a host on loopback. The timer interval is longer than a test, so only the commands take samples.
+/// The real sink against a host on loopback.
 final class LabSinkTests: XCTestCase {
+  /// The timer interval is longer than the test, so only the commands take samples.
   func testCloseSamplesBeforeAnyNetworkWork() throws {
     let host = try LabHost()
     let sink = LabSink()
@@ -34,6 +35,23 @@ final class LabSinkTests: XCTestCase {
     XCTAssertGreaterThanOrEqual(try XCTUnwrap(lost["count"]), 1)
     XCTAssertEqual(try XCTUnwrap(lost["from"]), route, accuracy: 0.001)
   }
+
+  /// No window, as in an app start: no missing drain gives this loss away.
+  func testEventsOfAnUploadThatFailedForGoodAreReported() throws {
+    let host = try LabHost(failedPosts: 3)
+    let sink = LabSink()
+    let mark = LabSink.nowMs()
+    sink.start(config: LabModeConfig(host: host.url, sampleIntervalMs: 60_000, flushIntervalMs: 250))
+    sink.recordEvent(name: "app.fcp", kind: "native", tm: mark)
+    try host.command(1, #"{"id":1,"cmd":"close"}"#)
+    try host.waitForFailures()
+    try host.command(2, #"{"id":2,"cmd":"open","maxMs":15000}"#)
+    let batches = try host.close(id: 3)
+
+    let lost = try XCTUnwrap(batches.compactMap { $0["lostEvents"] as? [String: Double] }.first)
+    XCTAssertEqual(try XCTUnwrap(lost["from"]), mark, accuracy: 0.001)
+    XCTAssertFalse(batches.contains { ($0["events"] as? [[String: Any]] ?? []).contains { $0["name"] as? String == "app.fcp" } })
+  }
 }
 
 /// The `/lab` endpoints the sink talks to. Answers everything at once but `/lab/control`, which waits for `command`.
@@ -45,12 +63,15 @@ private final class LabHost {
   private var acked = 0
   private var batches: [[String: Any]] = []
   private var times: [Double] = []
+  private var failedPosts: Int
 
   /// When each request arrived, on the clock of the samples: host and sink share the process.
   var requestTimes: [Double] { q.sync { times } }
   var url: URL { URL(string: "http://127.0.0.1:\(listener.port!.rawValue)")! }
 
-  init() throws {
+  /// Refuses the first `failedPosts` uploads.
+  init(failedPosts: Int = 0) throws {
+    self.failedPosts = failedPosts
     let parameters = NWParameters.tcp
     parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
     listener = try NWListener(using: parameters)
@@ -76,6 +97,8 @@ private final class LabHost {
     }
     try wait { self.acked == id }
   }
+
+  func waitForFailures() throws { try wait { self.failedPosts == 0 } }
 
   /// Closes the window and returns every batch up to the drain.
   func close(id: Int) throws -> [[String: Any]] {
@@ -118,6 +141,9 @@ private final class LabHost {
       poll = connection
     } else if target == "/lab/ping" {
       reply(connection, "200 OK", #"{"th":1}"#)
+    } else if failedPosts > 0 {
+      failedPosts -= 1
+      reply(connection, "503 Service Unavailable", "{}")
     } else {
       if let batch = try? JSONSerialization.jsonObject(with: body) as? [String: Any] { batches.append(batch) }
       reply(connection, "204 No Content", "")

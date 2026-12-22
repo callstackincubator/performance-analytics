@@ -96,6 +96,11 @@ android {
     }
   }
 
+  testOptions {
+    // LabSinkTest runs the sink on the JVM: the few Android calls it makes (process CPU time, services) answer 0 or null there.
+    unitTests.returnDefaultValues = true
+  }
+
   lint {
     disable "GradleCompatible"
   }

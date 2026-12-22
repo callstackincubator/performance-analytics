@@ -29,10 +29,10 @@ import java.util.concurrent.TimeUnit
  * `tm`/`t0`/`t1`/`sendTm` are monotonic ms (`System.nanoTime`, CLOCK_MONOTONIC), the clock `appStartNanos` uses. The wall clock is
  * never used. Windows come only from the host's `/lab/control` commands. Network I/O happens only while no window is open:
  * `open` buffers for at most `maxMs`, `close` takes a last sample, so the window ends before the SDK's own network work, then flushes,
- * runs a ping burst and posts a batch tagged `drain`. `lostEvents` says how many events the full buffer dropped, and between which event
- * times (see [LabEventBuffer]). The control poll is
- * re-armed whenever it ends, even inside a window, so a dropped poll never strands the host's `close`. Each poll tells the host this
- * SDK's own limits, so it knows how long to wait: `reconnectMs` until the next poll after a failure, `deliveryMs` for one batch.
+ * runs a ping burst and posts a batch tagged `drain`. `lostEvents` says how many events never reached the host, and between which
+ * event times (see [LabEventBuffer]). The control poll is re-armed whenever it ends, even inside a window, so a dropped poll never
+ * strands the host's `close`. Each poll tells the host this SDK's own limits, so it knows how long to wait: `reconnectMs` until the
+ * next poll after a failure, `deliveryMs` for one batch.
  *
  * Per sample: `cpuMs` is the cumulative process CPU time (`Process.getElapsedCpuTime`, ms, no file read), `memBytes` is
  * RssAnon + VmSwap from `/proc/self/status` (a kept-open descriptor, not PSS). `readUs` is the mean cost of one sample's two reads
@@ -273,6 +273,7 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
         if (reply == null) {
           val delay = window.retryDelayMs(body)
           if (delay == null) {
+            events.batchLost()
             AnalyticsLogger.e("Lab batch delivery failed after three attempts.")
             sendNext()
           } else {

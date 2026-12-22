@@ -46,6 +46,23 @@ class LabEventBufferTest {
   }
 
   @Test
+  fun aBatchThatWasGivenUpIsReportedWithTheNextOne() {
+    val b = LabEventBuffer(2)
+    for (tm in 1..3) b.add(event("e$tm", tm.toDouble()))
+    b.batch()
+    b.add(event("later", 9.0))
+    b.batchLost()
+    b.batchLost() // counted once
+    val batch = b.batch()
+    assertEquals(listOf("later"), names(batch))
+    val lost = batch.getJSONObject("lostEvents")
+    assertEquals(3, lost.getInt("count"))
+    assertEquals(1.0, lost.getDouble("from"), 0.0)
+    assertEquals(3.0, lost.getDouble("to"), 0.0)
+    assertFalse(b.batch().has("lostEvents"))
+  }
+
+  @Test
   fun anEmptyBufferAddsNothingToTheBatch() {
     assertEquals(0, LabEventBuffer(2).batch().length())
   }

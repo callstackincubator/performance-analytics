@@ -31,7 +31,7 @@ import UIKit
 ///
 /// Events (paint marks, app marks and measures) are buffered exactly like samples and ride the same batches, so they add no
 /// network I/O inside a window. `tm` is when the event happened (a measure's end), on the same clock as the samples. `lostEvents` says how
-/// many the full buffer dropped, and between which event times (see `LabEventBuffer`).
+/// many never reached the host, and between which event times (see `LabEventBuffer`).
 ///
 /// `tm`/`t0`/`t1`/`sendTm` are monotonic uptime ms (`CLOCK_UPTIME_RAW`). The device wall clock is never used.
 /// Network I/O happens only while no measurement window is open.
@@ -311,6 +311,7 @@ final class LabSink {
       data = try JSONSerialization.data(withJSONObject: body)
     } catch {
       window.abortBatch()
+      events.batchLost()
       AnalyticsLogger.e("Lab batch encoding failed. Window invalidated.", error: error)
       return
     }
@@ -327,6 +328,7 @@ final class LabSink {
       self.q.async {
         guard reply != nil else {
           guard let delay = self.window.retryDelayMs(body: data) else {
+            self.events.batchLost()
             AnalyticsLogger.e("Lab batch delivery failed after three attempts.")
             self.sendNext()
             return

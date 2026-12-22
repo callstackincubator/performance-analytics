@@ -28,4 +28,17 @@ final class LabEventBufferTests: XCTestCase {
     XCTAssertEqual(names(next.events), ["e"])
     XCTAssertNil(next.lost)
   }
+
+  func testABatchThatWasGivenUpIsReportedWithTheNextOne() {
+    var b = LabEventBuffer(capacity: 2)
+    for tm in 1...3 { b.append(["name": "e\(tm)"], tm: Double(tm)) }
+    _ = b.takeAll()
+    b.append(["name": "later"], tm: 9)
+    b.batchLost()
+    b.batchLost() // counted once
+    let (events, lost) = b.takeAll()
+    XCTAssertEqual(names(events), ["later"])
+    XCTAssertEqual(lost, .init(count: 3, from: 1, to: 3))
+    XCTAssertNil(b.takeAll().lost)
+  }
 }

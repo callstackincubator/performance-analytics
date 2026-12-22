@@ -11,12 +11,8 @@ let installed = false;
 export function installLabEvents(): void {
   if (installed) return;
   if (!MargeloAnalyticsSdk.isLabEnabled()) return;
-  const Observer = (
-    globalThis as { PerformanceObserver?: typeof PerformanceObserver }
-  ).PerformanceObserver;
-  if (typeof Observer !== 'function') return;
   installed = true;
-  const observer = new Observer((list) => {
+  const observer = new PerformanceObserver((list) => {
     for (const entry of list.getEntries()) {
       MargeloAnalyticsSdk.labEvent(
         entry.name,
@@ -26,11 +22,6 @@ export function installLabEvents(): void {
       );
     }
   });
-  for (const type of ['mark', 'measure'] as const) {
-    try {
-      observer.observe({ type, buffered: true });
-    } catch {
-      // this runtime does not report that entry type
-    }
-  }
+  observer.observe({ type: 'mark', buffered: true });
+  observer.observe({ type: 'measure', buffered: true });
 }
