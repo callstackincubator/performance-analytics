@@ -209,7 +209,7 @@ pod 'CallstackPerformanceAnalytics', :path => '../node_modules/@callstack/react-
 ### iOS with Swift Package Manager
 
 In Xcode, add `https://github.com/callstackincubator/performance-analytics.git` as a
-package dependency, select version `0.2.1`, and link the `CallstackPerformanceAnalytics`
+package dependency, select version `0.3.0`, and link the `CallstackPerformanceAnalytics`
 product to the app target. Xcode and CI need read access to the private repository.
 
 `callstack regression` measures a build with the SDK's local-only lab mode compiled in. Make one by
@@ -241,7 +241,7 @@ it for you. Gradle also resolves the SDK's C++ dependency.
 
 ```kotlin
 dependencies {
-  implementation("com.callstack:performance-analytics-android:0.2.1")
+  implementation("com.callstack:performance-analytics-android:0.3.0")
 }
 ```
 
