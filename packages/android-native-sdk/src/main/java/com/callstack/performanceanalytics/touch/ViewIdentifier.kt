@@ -99,7 +99,7 @@ internal object ViewIdentifier {
   /**
    * Identify a view by extracting the best available identifier.
    *
-   * Priority: testID (RN) > resource ID name > contentDescription > class name
+   * Priority: testID (RN) > resource ID name > class name
    */
   fun identify(view: View): TouchedViewInfo {
     val className = view.javaClass.simpleName
@@ -112,11 +112,6 @@ internal object ViewIdentifier {
     val resourceName = getResourceIdName(view)
     if (resourceName != null) {
       return TouchedViewInfo(identifier = resourceName, className = className)
-    }
-
-    val contentDesc = view.contentDescription?.toString()
-    if (!contentDesc.isNullOrEmpty()) {
-      return TouchedViewInfo(identifier = contentDesc, className = className)
     }
 
     return TouchedViewInfo(identifier = className, className = className)
