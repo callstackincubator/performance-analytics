@@ -212,6 +212,16 @@ In Xcode, add `https://github.com/callstackincubator/performance-analytics.git` 
 package dependency, select version `0.2.1`, and link the `CallstackPerformanceAnalytics`
 product to the app target. Xcode and CI need read access to the private repository.
 
+`callstack regression` measures a build with the SDK's local-only lab mode compiled in. Make one by
+giving `packages/react-native-sdk/apple/RegressionLab.xcconfig` to the build. It works in a build
+folder that made a normal build before, and the next build without it is a normal one again:
+
+```sh
+XCODE_XCCONFIG_FILE=/path/to/RegressionLab.xcconfig xcodebuild -scheme YourApp build
+```
+
+In a React Native app, `callstack regression build ios` does this for you.
+
 ### Android with Gradle
 
 Native Android, React Native, and Nitro UI apps resolve the SDK from Maven Central.

@@ -38,9 +38,12 @@ struct PerformanceEntryRecord {
   std::optional<double> decodedBodySizeBytes = std::nullopt;
 };
 
+/// `collectEntries`: buffer the app's performance entries for `drainPerformanceEntries`. Off in lab mode, which never drains them: its own
+/// observer (labEvents.ts) streams the marks and measures.
 void install(
     facebook::jsi::Runtime& runtime,
-    const std::shared_ptr<facebook::react::CallInvoker>& callInvoker);
+    const std::shared_ptr<facebook::react::CallInvoker>& callInvoker,
+    bool collectEntries);
 bool getJSHeapInfoAsync(JSHeapInfoCallback callback);
 JSHeapInfo getJSHeapInfoSnapshot();
 std::vector<PerformanceEntryRecord> drainPerformanceEntries();

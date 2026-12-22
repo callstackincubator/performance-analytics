@@ -194,7 +194,8 @@ NSDictionary<NSString *, NSNumber *> *MargeloAnalyticsGetStartupTiming(void) {
   }
 
   try {
-    margelo::analytics::install(*_runtime, callInvoker);
+    const bool collectEntries = ![[self isLabEnabled] boolValue];
+    margelo::analytics::install(*_runtime, callInvoker, collectEntries);
     _didInstallCppBindings = true;
     _installErrorMessage = nil;
     return YES;

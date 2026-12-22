@@ -1,8 +1,8 @@
 import XCTest
 @testable import CallstackPerformanceAnalytics
 
-/// Both gates. Run twice: plain, and with `CALLSTACK_REGRESSION_LAB=1` (compiles the flag in). `testCompiledInMatchesBuild`
-/// pins which build flavour the run is.
+/// Both gates. Run twice in the same build folder: plain, then with RegressionLab.xcconfig (compiles the flag in).
+/// `testCompiledInMatchesBuild` pins which build flavour the run is.
 final class LabModeTests: XCTestCase {
   private let host = "http://192.168.1.5:7777"
   private var warnings: [String] = []

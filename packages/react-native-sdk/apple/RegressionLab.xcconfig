@@ -1,0 +1,5 @@
+// Compiles in the local-only lab mode (see LabMode.swift). Give it to a build that gets the SDK through Swift Package Manager:
+//   XCODE_XCCONFIG_FILE=<this file> xcodebuild ...
+// Package.swift cannot decide this from the environment: Xcode caches the evaluated manifest, so a build folder that made a normal
+// build before would keep lab mode off.
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) CALLSTACK_REGRESSION_LAB

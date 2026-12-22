@@ -10,7 +10,7 @@ import UIKit
 ///
 ///   POST <host>/lab/samples  {"v":2,"batchId":<uuid>,"samples":[{"seq","tm","cpuMs","memBytes"}],"pings":[{"t0","t1","th"}],
 ///                             "events":[{"name","kind","tm","start"?,"dur"?,"detail"?}]?,
-///                             "states":[{"id","tag","tm","thermal",...}]?, "thermal": <0-3, now>,
+///                             "lostEvents":{"count","from","to"}?, "states":[{"id","tag","tm","thermal",...}]?, "thermal": <0-3, now>,
 ///                             "clock":{"t0","t1","th","rtt","n"}?, "sendTm", "held"}
 ///   (v1, before `events`, is the same body without them.)
 ///   POST <host>/lab/retry    same payload and ID. Older hosts reject retries instead of double-counting.
@@ -23,13 +23,15 @@ import UIKit
 /// `ProcessInfo.thermalState` is also an `app.thermal` event (`detail`: from, to), not a per-tick reading.
 ///
 /// Control channel: `open` buffers (no network I/O but the idle control socket) for at most `maxMs`, and the re-arm that follows
-/// carries `ack=<id>` so the host knows the window is really open. `close` flushes, pings (a short burst) and posts a batch with
-/// `"drain": <id>`. Windows come only from these commands. The poll is re-armed whenever it ends, even inside a window, so a
-/// dropped poll never strands the host's `close`; a host without `/lab/control` (404) is not polled again. Each poll tells the host this SDK's own
-/// limits, so it knows how long to wait: `reconnectMs` until the next poll after a failure, `deliveryMs` for one batch.
+/// carries `ack=<id>` so the host knows the window is really open. `close` takes a last sample, so the window ends before the SDK's own
+/// network work, then flushes, pings (a short burst) and posts a batch with `"drain": <id>`. Windows come only from these commands. The
+/// poll is re-armed whenever it ends, even inside a window, so a dropped poll never strands the host's `close`; a host without
+/// `/lab/control` (404) is not polled again. Each poll tells the host this SDK's own limits, so it knows how long to wait: `reconnectMs`
+/// until the next poll after a failure, `deliveryMs` for one batch.
 ///
 /// Events (paint marks, app marks and measures) are buffered exactly like samples and ride the same batches, so they add no
-/// network I/O inside a window. `tm` is when the event happened (a measure's end), on the same clock as the samples.
+/// network I/O inside a window. `tm` is when the event happened (a measure's end), on the same clock as the samples. `lostEvents` says how
+/// many the full buffer dropped, and between which event times (see `LabEventBuffer`).
 ///
 /// `tm`/`t0`/`t1`/`sendTm` are monotonic uptime ms (`CLOCK_UPTIME_RAW`). The device wall clock is never used.
 /// Network I/O happens only while no measurement window is open.
@@ -39,7 +41,7 @@ final class LabSink {
   private let q = DispatchQueue(label: "com.margeloanalyticssdk.lab", qos: .userInteractive)
   private(set) var config: LabModeConfig?
   private var samples: [[String: Any]] = []
-  private var events: [[String: Any]] = []
+  private var events = LabEventBuffer(capacity: 2_000)
   private var states: [[String: Any]] = []
   private let networkPath = LabNetworkPath()
   private var lastThermal = ProcessInfo.processInfo.thermalState
@@ -60,7 +62,6 @@ final class LabSink {
   private static let controlBackoffMaxMs = 5000
   private static let requestTimeoutMs = 5000
   private let maxBufferedSamples = 20_000
-  private let maxBufferedEvents = 2_000
   private let maxBufferedStates = 50
   private lazy var session: URLSession = {
     let c = URLSessionConfiguration.ephemeral
@@ -122,8 +123,7 @@ final class LabSink {
       if let startMs { e["start"] = startMs }
       if let durationMs { e["dur"] = durationMs }
       if let detail, !detail.isEmpty { e["detail"] = detail }
-      if self.events.count >= self.maxBufferedEvents { self.events.removeFirst(self.events.count - self.maxBufferedEvents + 1) }
-      self.events.append(e)
+      self.events.append(e, tm: tm)
     }
   }
 
@@ -150,8 +150,7 @@ final class LabSink {
     lastThermal = now
     let to = LabDeviceState.thermalName(MetricsCollector.thermalLevel(now))
     let tm = LabSink.nowMs()
-    if events.count >= maxBufferedEvents { events.removeFirst(events.count - maxBufferedEvents + 1) }
-    events.append(["name": LabSink.thermalEvent, "kind": "native", "tm": tm, "detail": ["from": from, "to": to]])
+    events.append(["name": LabSink.thermalEvent, "kind": "native", "tm": tm, "detail": ["from": from, "to": to]], tm: tm)
   }
 
   /// Collects the device state on the main thread (UIKit state), then buffers it for the next batch. `completion` runs on `q`.
@@ -182,6 +181,20 @@ final class LabSink {
 
   private func tick() {
     guard let config else { return }
+    if window.expired(now: LabSink.nowMs()) {
+      release()
+      return
+    }
+    let now = takeSample(config)
+    if now - lastFlushMs >= config.flushIntervalMs - 1 {
+      window.periodicFlush()
+      sendNext()
+    }
+  }
+
+  /// Buffers the CPU, memory and frames up to now. Returns the time of the sample.
+  @discardableResult
+  private func takeSample(_ config: LabModeConfig) -> Double {
     let now = LabSink.nowMs()
     seq += 1
     let sample = config.sample(seq: seq, now: now, cpu: MetricsCollector.collectCumulativeCPUTimeMs,
@@ -189,26 +202,20 @@ final class LabSink {
     if samples.count >= maxBufferedSamples { samples.removeFirst(samples.count - maxBufferedSamples + 1) }
     samples.append(sample)
     recordFrames(now)
-
-    if window.expired(now: now) {
-      release()
-    } else if now - lastFlushMs >= config.flushIntervalMs - 1 {
-      window.periodicFlush()
-      sendNext()
-    }
+    return now
   }
 
-  /// Frames committed since the previous tick, as one `app.frames` event spanning that interval (`start`..`tm`, `dur`). iOS 18+ (UIUpdateLink).
+  /// Frames committed since the previous sample, as one `app.frames` event spanning that interval (`start`..`tm`, `dur`). iOS 18+ (UIUpdateLink).
   private func recordFrames(_ now: Double) {
     let start = lastFramesMs
     lastFramesMs = now
     guard #available(iOS 18.0, *), let detail = FrameCollector.shared.drainLab() else { return }
-    if events.count >= maxBufferedEvents { events.removeFirst(events.count - maxBufferedEvents + 1) }
-    events.append(["name": LabSink.framesEvent, "kind": "native", "tm": now, "start": start, "dur": now - start, "detail": detail])
+    events.append(["name": LabSink.framesEvent, "kind": "native", "tm": now, "start": start, "dur": now - start, "detail": detail], tm: now)
   }
 
   private func release() {
-    guard window.held else { return }
+    guard let config, window.held else { return }
+    takeSample(config)
     closeWindow()
   }
 
@@ -237,7 +244,7 @@ final class LabSink {
   /// `ack` is what the finished poll carried: a failed poll may not have delivered it, so the next one carries it again.
   private func controlReply(data: Data?, status: Int?, failed: Bool, ack: Int?) {
     if status == 404 || status == 405 { controlDisabled = true; return } // host has no control channel: nothing to poll
-    guard !failed, status == 200, let data, let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+    guard let config, !failed, status == 200, let data, let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
           let cmd = j["cmd"] as? String else {
       let delay = controlBackoffMs
       controlBackoffMs = min(controlBackoffMs * 2, LabSink.controlBackoffMaxMs)
@@ -255,6 +262,8 @@ final class LabSink {
       let tag = (j["tag"] as? String) ?? "snapshot"
       snapshotState(id: id, tag: tag) { self.armControl(ack: id) }
     case "close":
+      // the host reads the window's CPU up to its first sample after the end: take it before any of the work below
+      takeSample(config)
       drainId = id
       armControl(ack: id) // before the burst, so no control I/O lands in the flush window of the host
       closeWindow()
@@ -291,7 +300,9 @@ final class LabSink {
     lastFlushMs = LabSink.nowMs()
     var body: [String: Any] = ["v": 2, "batchId": UUID().uuidString, "samples": samples, "pings": pings, "sendTm": lastFlushMs, "held": window.held,
                                "thermal": MetricsCollector.thermalLevel(ProcessInfo.processInfo.thermalState)]
-    if !events.isEmpty { body["events"] = events }
+    let (recorded, lost) = events.takeAll()
+    if !recorded.isEmpty { body["events"] = recorded }
+    if let lost { body["lostEvents"] = lost.wire }
     if !states.isEmpty { body["states"] = states }
     if let bestClock { body["clock"] = bestClock }
     if let drain { body["drain"] = drain }
@@ -304,7 +315,6 @@ final class LabSink {
       return
     }
     samples.removeAll(keepingCapacity: true)
-    events.removeAll(keepingCapacity: true)
     states.removeAll(keepingCapacity: true)
     pings.removeAll(keepingCapacity: true)
     bestClock = nil

@@ -1,10 +1,5 @@
 // swift-tools-version: 6.0
-import Foundation
 import PackageDescription
-
-// `CALLSTACK_REGRESSION_LAB=1` compiles in the local-only lab mode (see LabMode.swift); off by default.
-let labSettings: [SwiftSetting] = ProcessInfo.processInfo.environment["CALLSTACK_REGRESSION_LAB"] == "1"
-  ? [.define("CALLSTACK_REGRESSION_LAB")] : []
 
 // React Native links this package at build/generated/autolinking/libs/<name>.
 // Its per-app codegen package supplies the matching React headers and generated spec.
@@ -24,7 +19,6 @@ let package = Package(
     .target(
       name: "CallstackPerformanceAnalytics",
       path: "apple/Sources/CallstackPerformanceAnalytics",
-      swiftSettings: labSettings,
       linkerSettings: [.linkedLibrary("z")]
     ),
     .target(

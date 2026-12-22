@@ -12,7 +12,8 @@ jni::local_ref<JMargeloAnalyticsSdkModule::jhybriddata> JMargeloAnalyticsSdkModu
 
 void JMargeloAnalyticsSdkModule::install(
     jlong runtimePointer,
-    jni::alias_ref<facebook::react::CallInvokerHolder::javaobject> callInvokerHolder) {
+    jni::alias_ref<facebook::react::CallInvokerHolder::javaobject> callInvokerHolder,
+    jboolean collectEntries) {
   auto runtime = reinterpret_cast<facebook::jsi::Runtime*>(runtimePointer);
   if (runtime == nullptr) {
     throw std::invalid_argument("jsi::Runtime was null.");
@@ -27,7 +28,7 @@ void JMargeloAnalyticsSdkModule::install(
     throw std::invalid_argument("CallInvoker was null.");
   }
 
-  margelo::analytics::install(*runtime, callInvoker);
+  margelo::analytics::install(*runtime, callInvoker, collectEntries);
 }
 
 void JMargeloAnalyticsSdkModule::registerNatives() {

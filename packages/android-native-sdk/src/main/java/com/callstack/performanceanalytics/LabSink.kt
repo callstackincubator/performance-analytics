@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit
  *
  *   POST <host>/lab/samples  {"v":2,"batchId":<uuid>,"samples":[{"seq","tm","cpuMs","memBytes"}],"pings":[{"t0","t1","th"}],
  *                             "events":[{"name","kind","tm","start"?,"dur"?,"detail"?}]?,
- *                             "states":[{"id","tag","tm","thermal",...}]?, "thermal": <0-6, now>?,
+ *                             "lostEvents":{"count","from","to"}?, "states":[{"id","tag","tm","thermal",...}]?, "thermal": <0-6, now>?,
  *                             "readUs", "clock":{...}?, "sendTm", "held", "drain"?}
  *   POST <host>/lab/retry    same payload and ID. Older hosts reject retries instead of double-counting.
  *   POST <host>/lab/ping     {} -> {"th": <host epoch ms>}
@@ -28,7 +28,9 @@ import java.util.concurrent.TimeUnit
  *
  * `tm`/`t0`/`t1`/`sendTm` are monotonic ms (`System.nanoTime`, CLOCK_MONOTONIC), the clock `appStartNanos` uses. The wall clock is
  * never used. Windows come only from the host's `/lab/control` commands. Network I/O happens only while no window is open:
- * `open` buffers for at most `maxMs`, `close` flushes, runs a ping burst and posts a batch tagged `drain`. The control poll is
+ * `open` buffers for at most `maxMs`, `close` takes a last sample, so the window ends before the SDK's own network work, then flushes,
+ * runs a ping burst and posts a batch tagged `drain`. `lostEvents` says how many events the full buffer dropped, and between which event
+ * times (see [LabEventBuffer]). The control poll is
  * re-armed whenever it ends, even inside a window, so a dropped poll never strands the host's `close`. Each poll tells the host this
  * SDK's own limits, so it knows how long to wait: `reconnectMs` until the next poll after a failure, `deliveryMs` for one batch.
  *
@@ -48,7 +50,7 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
   private val control = Executors.newSingleThreadExecutor { Thread(it, "MargeloAnalyticsLabControl").apply { isDaemon = true } }
 
   private val samples = ArrayList<JSONObject>()
-  private val events = ArrayList<JSONObject>()
+  private val events = LabEventBuffer(MAX_BUFFERED_EVENTS)
   private val states = ArrayList<JSONObject>()
   private val pings = ArrayList<JSONObject>()
   private val group = ArrayList<DoubleArray>() // t0, t1, th
@@ -98,7 +100,7 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
 
   private fun thermalChanged(status: Int) {
     val detail = thermal.change(status) ?: return
-    addEvent(eventJson(LabDeviceState.THERMAL_EVENT, "native", nowMs(), null, null, detail))
+    events.add(eventJson(LabDeviceState.THERMAL_EVENT, "native", nowMs(), null, null, detail))
   }
 
   /** Collects the device state for a `snapshot` command and buffers it for the next batch. Only called between windows. */
@@ -113,24 +115,32 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
    * `kind` is `native` (SDK-owned), `mark` or `measure` (the app's own `performance.mark` / `performance.measure`).
    */
   fun recordEvent(name: String, kind: String, tm: Double, startMs: Double? = null, durationMs: Double? = null, detail: Map<String, String>? = null) =
-    q.execute { guarded { addEvent(eventJson(name, kind, tm, startMs, durationMs, detail)) } }
+    q.execute { guarded { events.add(eventJson(name, kind, tm, startMs, durationMs, detail)) } }
 
-  private fun addEvent(event: JSONObject) {
-    if (events.size >= MAX_BUFFERED_EVENTS) events.subList(0, events.size - MAX_BUFFERED_EVENTS + 1).clear()
-    events.add(event)
-  }
-
-  /** Frames committed since the previous tick, as one `app.frames` event spanning that interval (`start`..`tm`, `dur`). */
+  /** Frames committed since the previous sample, as one `app.frames` event spanning that interval (`start`..`tm`, `dur`). */
   private fun recordFrames(now: Double) {
     val start = lastFramesMs
     lastFramesMs = now
     val detail = FrameCollector.labStats.takeDetail() ?: return
-    addEvent(eventJson(FRAMES_EVENT, "native", now, start, now - start, detail))
+    events.add(eventJson(FRAMES_EVENT, "native", now, start, now - start, detail))
   }
 
   // MARK: - Sampling (q)
 
   private fun tick() {
+    if (window.expired(nowMs())) {
+      releaseWindow()
+      return
+    }
+    val now = takeSample()
+    if (now - lastFlushMs >= config.flushIntervalMs - 1) {
+      window.periodicFlush()
+      sendNext()
+    }
+  }
+
+  /** Buffers the CPU, memory and frames up to now. Returns the time of the sample. */
+  private fun takeSample(): Double {
     val now = nowMs()
     val t = System.nanoTime()
     seq += 1
@@ -140,13 +150,7 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
     if (samples.size >= MAX_BUFFERED_SAMPLES) samples.subList(0, samples.size - MAX_BUFFERED_SAMPLES + 1).clear()
     samples.add(sample)
     recordFrames(now)
-
-    if (window.expired(now)) {
-      releaseWindow()
-    } else if (now - lastFlushMs >= config.flushIntervalMs - 1) {
-      window.periodicFlush()
-      sendNext()
-    }
+    return now
   }
 
   private fun hold(maxMs: Double) {
@@ -159,6 +163,7 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
 
   private fun releaseWindow() {
     if (!window.held) return
+    takeSample()
     closeWindow()
   }
 
@@ -201,6 +206,8 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
         armControl(id) // confirms the window is open; the request after this one is the idle poll
       }
       "close" -> {
+        // the host reads the window's CPU up to its first sample after the end: take it before any of the work below
+        takeSample()
         drainId = id
         armControl(id) // before the burst, so no control I/O lands in the host's flush window
         closeWindow()
@@ -246,13 +253,12 @@ internal class LabSink(private val config: LabModeConfig, context: Context) {
       .put("sendTm", lastFlushMs)
       .put("held", window.held)
     thermal.current?.let { body.put("thermal", it) }
-    if (events.isNotEmpty()) body.put("events", JSONArray(events))
+    events.moveTo(body)
     if (states.isNotEmpty()) body.put("states", JSONArray(states))
     if (readCount > 0) body.put("readUs", readNs / 1000.0 / readCount)
     bestClock?.let { body.put("clock", it) }
     if (drain != null) body.put("drain", drain)
     samples.clear()
-    events.clear()
     states.clear()
     pings.clear()
     bestClock = null
