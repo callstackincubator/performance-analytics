@@ -10,7 +10,7 @@ class AnalyticsInitProvider : ContentProvider() {
   override fun onCreate(): Boolean {
     val app = context?.applicationContext as? Application ?: return false
     AnalyticsLogger.i("AnalyticsInitProvider created.")
-    AnalyticsNativeSdk.onEarlyInit(app, System.nanoTime())
+    AnalyticsNativeSdk.onEarlyInit(app, ProcessStart.nanos)
     app.registerActivityLifecycleCallbacks(AutoLifecycleCallbacks)
 
     AnalyticsLogger.d("ActivityLifecycleCallbacks registered for analytics.")

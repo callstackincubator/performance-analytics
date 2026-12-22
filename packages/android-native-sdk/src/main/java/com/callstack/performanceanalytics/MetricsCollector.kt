@@ -24,7 +24,7 @@ object MetricsCollector {
   private var lastRealtimeNanos: Long = 0L
   private var lastTotalCpuTicks: Double = 0.0
 
-  private val clockTicksPerSecond: Double by lazy { readClockTicksPerSecond() }
+  internal val clockTicksPerSecond: Double by lazy { readClockTicksPerSecond() }
   private val processorCount: Double by lazy {
     Runtime.getRuntime().availableProcessors().coerceAtLeast(1).toDouble()
   }

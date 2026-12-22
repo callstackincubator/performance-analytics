@@ -56,7 +56,9 @@ object AnalyticsNativeSdk {
   private var fcpCaptured = false
   private var pendingFCPView: WeakReference<View>? = null
 
+  /** The start of the process, 0 while unknown. */
   private var appStartNanos: Long = 0L
+  private var earlyInitNanos: Long = 0L
   private var appStartEpochMs: Long = 0L
   val processStartUptimeMs: Double?
     get() = synchronized(lock) {
@@ -113,10 +115,18 @@ object AnalyticsNativeSdk {
    */
   fun getAppStartInfo(): AppStartInfo? = synchronized(lock) { resolveAppStartInfoLocked() }
 
-  private fun resolveAppStartInfoLocked(): AppStartInfo? {
+  private fun resolveAppStartInfoLocked(): AppStartInfo? =
+    resolveAppStartInfo(appStartNanos, earlyInitNanos, firstActivityCreatedNanos)
+
+  /** The type comes from the time since early initialization: a slow process creation must not turn a cold start into a warm one. */
+  internal fun resolveAppStartInfo(
+    appStartNanos: Long,
+    earlyInitNanos: Long,
+    firstActivityCreatedNanos: Long
+  ): AppStartInfo? {
     if (appStartNanos == 0L || firstActivityCreatedNanos == 0L) return null
 
-    val deltaNanos = firstActivityCreatedNanos - appStartNanos
+    val deltaNanos = firstActivityCreatedNanos - earlyInitNanos
     return if (deltaNanos in 0..COLD_START_THRESHOLD_NS) {
       AppStartInfo(appStartNanos, AppStartType.COLD)
     } else {
@@ -262,7 +272,8 @@ object AnalyticsNativeSdk {
     synchronized(lock) {
       val appContext = context.applicationContext
       appContextRef = WeakReference(appContext)
-      if (this.appStartNanos == 0L) {
+      if (earlyInitNanos == 0L) {
+        earlyInitNanos = System.nanoTime()
         this.appStartNanos = appStartNanos
         appStartEpochMs = System.currentTimeMillis()
       }

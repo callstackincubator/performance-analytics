@@ -80,7 +80,7 @@ object CallstackPerformanceAnalytics {
   }
 
   @JvmStatic
-  fun handleEarlyInitialization(context: Context, appStartNanos: Long = System.nanoTime()) {
+  fun handleEarlyInitialization(context: Context, appStartNanos: Long = ProcessStart.nanos) {
     AnalyticsNativeSdk.onEarlyInit(context, appStartNanos)
   }
 
@@ -96,7 +96,7 @@ object CallstackPerformanceAnalytics {
 
   @JvmStatic
   fun installAutomaticLifecycleCallbacks(application: Application) {
-    AnalyticsNativeSdk.onEarlyInit(application, System.nanoTime())
+    AnalyticsNativeSdk.onEarlyInit(application, ProcessStart.nanos)
     application.registerActivityLifecycleCallbacks(AutoLifecycleCallbacks)
   }
 }
