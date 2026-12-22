@@ -3,7 +3,6 @@ package com.callstack.performanceanalytics
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
-import android.provider.Settings
 import org.json.JSONObject
 import java.util.Locale
 
@@ -24,10 +23,6 @@ object DeviceInfo {
         ?: "unknown"
 
     return JSONObject().apply {
-      put(
-        "deviceId",
-        Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID) ?: "unknown"
-      )
       put("deviceBrand", deviceBrand)
       put("deviceModel", Build.MODEL ?: "unknown")
       put("osName", "android")
