@@ -188,6 +188,10 @@ final class AnalyticsSDK: NSObject {
         if autoInjectFCP { self.observeNativeFCPIfNeeded() }
         return
       }
+      guard BackgroundTransport.allowsHost(host) else {
+        AnalyticsLogger.e("Invalid SDK host. Production builds require HTTPS.")
+        return
+      }
       self.handleEarlyInitializationLocked()
       self.host = host
       self.apiKey = apiKey

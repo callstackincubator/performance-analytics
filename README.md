@@ -438,6 +438,10 @@ bun install
 bun dev
 ```
 
+Production uploads require HTTPS. Configure the final instance URL directly
+because the SDK does not follow redirects. Debug builds can use HTTP for local
+development if the app's network security settings allow it.
+
 For a local instance, use `http://localhost:3000` as the host. On Android, forward
 the device's port to the computer with `adb -s <serial> reverse tcp:3000 tcp:3000`.
 For a physical iPhone, use a host reachable from the device.

@@ -169,6 +169,11 @@ object AnalyticsNativeSdk {
         if (labSink == null) labSink = LabSink(lab, appContext).also { it.start() }
         return@synchronized
       }
+      val allowed = BackgroundTransport.allowsHost(host, appContext.applicationInfo.flags)
+      if (!allowed) {
+        AnalyticsLogger.e("Invalid SDK host. Production builds require HTTPS.")
+        return
+      }
       this.host = host
       this.apiKey = apiKey
       this.sampleIntervalMs = LabMode.clampNormalInterval(sampleIntervalMs)
