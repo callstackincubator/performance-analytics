@@ -35,7 +35,7 @@ jobs:
           distribution: temurin
           java-version: 17
       - run: npm ci
-      - uses: callstackincubator/performance-analytics/actions/regression-tests@main
+      - uses: callstack/regression-tests-action@main
         with:
           # Required. The project's CLI key, from its Settings on the platform.
           api-key: ${{ secrets.CALLSTACK_API_KEY }}
