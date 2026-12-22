@@ -25,9 +25,21 @@ object ManualPerformanceEntries {
   private val marks = mutableMapOf<String, Double>()
   private val entries = mutableListOf<PerformanceEntry>()
 
+  private var enabled = false
+
+  fun setEnabled(value: Boolean) {
+    synchronized(lock) {
+      enabled = value
+      if (!value) {
+        marks.clear()
+        entries.clear()
+      }
+    }
+  }
+
   fun mark(name: String, atMs: Double = System.currentTimeMillis().toDouble()) {
     synchronized(lock) {
-      marks[name] = atMs
+      if (enabled) marks[name] = atMs
     }
   }
 
@@ -51,9 +63,13 @@ object ManualPerformanceEntries {
   }
 
   fun record(entry: PerformanceEntry) {
-    synchronized(lock) {
-      entries += entry
-    }
+    enqueue(entry)
+  }
+
+  internal fun enqueue(entry: PerformanceEntry): Boolean = synchronized(lock) {
+    if (!enabled) return false
+    entries += entry
+    true
   }
 
   fun drainAsSamples(timestamp: Long): List<MetricSample> {

@@ -31,6 +31,7 @@ class MeasureEntryListener;
 class PerformanceEntriesUseCase {
  public:
   void install();
+  void stop();
   std::vector<PerformanceEntryRecord> drainEntries();
 
  private:
@@ -43,6 +44,7 @@ class PerformanceEntriesUseCase {
       const std::optional<facebook::react::UserTimingDetailProvider>& detailProvider);
 #endif
 
+  std::mutex lifecycleMutex_;
   std::mutex mutex_;
   std::vector<PerformanceEntryRecord> bufferedEntries_;
 #if MARGELO_ANALYTICS_SDK_HAS_RN_PERFORMANCE_TIMELINE

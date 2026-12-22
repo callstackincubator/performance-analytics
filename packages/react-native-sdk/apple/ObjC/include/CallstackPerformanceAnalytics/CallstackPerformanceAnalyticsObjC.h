@@ -51,6 +51,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)markFrameScope:(NSString *)screen phase:(NSString *)phase from:(NSString *)from transition:(NSString *)transition;
 - (void)finishFrameTransition:(NSString *)transition outcome:(NSString *)outcome;
+- (void)withdrawConsent;
 - (void)flushNow;
 
 - (void)attemptRecordStartupTimingIfNeeded;

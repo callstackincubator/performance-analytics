@@ -128,7 +128,9 @@ internal class TouchGestureListener(
     coalescedDirection = direction
     coalescedViewInfo = viewInfo
 
+    val generation = TouchTracker.generation
     val runnable = Runnable {
+      if (generation != TouchTracker.generation) return@Runnable
       val dir = coalescedDirection
       val info = coalescedViewInfo ?: return@Runnable
 

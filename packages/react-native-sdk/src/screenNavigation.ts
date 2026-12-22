@@ -1,11 +1,24 @@
-import NativeSdk from './NativeMargeloAnalyticsSdk';
+import type { Spec } from './NativeMargeloAnalyticsSdk';
 
 export type ScreenPhase = 'unknown' | 'steady';
 type TransitionOutcome = 'completed' | 'cancelled' | 'interrupted';
 
-const epoch = Date.now().toString(36);
+type FrameSink = Pick<Spec, 'markFrameScope' | 'finishFrameTransition'>;
+
 let sequence = 0;
 let activeId: string | undefined;
+export let navigationSession: { sdk: FrameSink; epoch: string } | undefined;
+
+export function configureNavigation(sdk: FrameSink | undefined): void {
+  if (sdk === undefined) {
+    navigationSession = undefined;
+    activeId = undefined;
+    return;
+  }
+  if (navigationSession) return;
+  const now = Date.now();
+  navigationSession = { sdk, epoch: now.toString(36) };
+}
 
 export type ScreenTransition = {
   settle(screen?: string): void;
@@ -13,23 +26,35 @@ export type ScreenTransition = {
   interrupt(): void;
 };
 
+function ignoreTransition(): void {}
+
+const inactiveTransition: ScreenTransition = {
+  settle: ignoreTransition,
+  cancel: ignoreTransition,
+  interrupt: ignoreTransition,
+};
+
 /** Screen boundaries for custom navigators. Use the same instance as the React Navigation integration. */
 export const screenNavigation = {
   screen(name: string, phase: ScreenPhase = 'steady'): void {
+    if (!navigationSession) return;
+    const { sdk } = navigationSession;
     if (activeId !== undefined) {
-      NativeSdk.finishFrameTransition(activeId, 'interrupted');
+      sdk.finishFrameTransition(activeId, 'interrupted');
       activeId = undefined;
     }
-    NativeSdk.markFrameScope(name, phase, '', '');
+    sdk.markFrameScope(name, phase, '', '');
   },
 
   beginTransition(from: string, to: string): ScreenTransition {
+    if (!navigationSession) return inactiveTransition;
+    const { sdk, epoch } = navigationSession;
     if (activeId !== undefined)
-      NativeSdk.finishFrameTransition(activeId, 'interrupted');
+      sdk.finishFrameTransition(activeId, 'interrupted');
     sequence += 1;
     const id = `${epoch}-${sequence}`;
     activeId = id;
-    NativeSdk.markFrameScope(to, 'transition', from, id);
+    sdk.markFrameScope(to, 'transition', from, id);
 
     const finish = (
       outcome: TransitionOutcome,
@@ -38,8 +63,8 @@ export const screenNavigation = {
     ): void => {
       if (activeId !== id) return;
       activeId = undefined;
-      NativeSdk.finishFrameTransition(id, outcome);
-      NativeSdk.markFrameScope(screen, phase, '', '');
+      sdk.finishFrameTransition(id, outcome);
+      sdk.markFrameScope(screen, phase, '', '');
     };
     return {
       settle: (screen = to) => finish('completed', screen, 'steady'),

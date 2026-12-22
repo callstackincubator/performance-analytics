@@ -37,9 +37,28 @@ class DataStore(filesDir: File) {
     mkdirs()
   }
 
+  @Volatile
+  internal var discarded = false
+    private set
+
+  @Synchronized
+  internal fun discard() {
+    discarded = true
+    inMemorySamples.clear()
+    chunkId = UUID.randomUUID().toString()
+    for (directory in listOf(currentDir, pendingDir)) {
+      val files = directory.listFiles() ?: continue
+      for (file in files) {
+        if (file.isFile && !file.delete() && file.exists()) {
+          AnalyticsLogger.e("Could not remove a queued analytics file.")
+        }
+      }
+    }
+  }
+
   @Synchronized
   fun addSamples(samples: List<MetricSample>) {
-    inMemorySamples.addAll(samples)
+    if (!discarded) inMemorySamples.addAll(samples)
   }
 
   @Synchronized

@@ -48,7 +48,18 @@ final class AnalyticsSDK: NSObject {
   private var timer: DispatchSourceTimer?
   private var uploadTimer: DispatchSourceTimer?
   private lazy var dataStore = DataStore()
-  private var metricKitHitches: MetricKitHitchCollector?
+  // MetricKit removes subscribers asynchronously. Keep the subscriber alive across opt-outs.
+  private lazy var metricKitHitches = MetricKitHitchCollector { [weak self] timestamp, metrics, dimensions in
+    guard let self else { return }
+    self.queue.async {
+      guard self.apiKey != nil, let begin = metrics["periodStartMs"],
+            begin >= self.metricKitPeriodStart else { return }
+      self.dataStore.addSample(type: "metricKitHitches", timestamp: timestamp,
+                               metrics: metrics, dimensions: dimensions)
+      self.flushToDisk()
+    }
+  }
+  private var metricKitPeriodStart: Double = .infinity
   private var didRecordStartupTiming = false
   private var didRequestBatteryMonitoring = false
   private var fcpCaptured = false
@@ -145,7 +156,7 @@ final class AnalyticsSDK: NSObject {
   @objc(handleDidEnterBackground)
   func handleDidEnterBackground() {
     queue.async {
-      guard !self.labEnabled else { return }
+      guard !self.labEnabled, self.apiKey != nil else { return }
       AnalyticsLogger.d("App entered background.")
       if !self.enableBackgroundSampling {
         self.stopSampling()
@@ -180,6 +191,7 @@ final class AnalyticsSDK: NSObject {
   }
 
   func setup(host: URL, apiKey: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool, autoInjectFCP: Bool = true, enableTouchTracking: Bool = false) {
+    if !labEnabled { ManualPerformanceEntries.shared.setEnabled(true) }
     queue.async {
       self.autoInjectFCP = autoInjectFCP
       if let lab = LabMode.resolve(overrides: self.labOverrides) {
@@ -199,16 +211,11 @@ final class AnalyticsSDK: NSObject {
       AnalyticsLogger.i(
         "Setup received. sampleIntervalMs=\(Int(self.sampleIntervalMs)) backgroundSampling=\(enableBackgroundSampling) tokenPresent=\(!apiKey.isEmpty)"
       )
-      if self.metricKitHitches == nil {
-        self.metricKitHitches = MetricKitHitchCollector { [weak self] timestamp, metrics, dimensions in
-          guard let self else { return }
-          self.queue.async {
-            self.dataStore.addSample(type: "metricKitHitches", timestamp: timestamp,
-                                     metrics: metrics, dimensions: dimensions)
-            self.flushToDisk()
-          }
-        }
+      if self.metricKitPeriodStart == .infinity {
+        let now = Date().timeIntervalSince1970 * 1000
+        self.metricKitPeriodStart = self.dataStore.collectionStartMs(now: now)
       }
+      self.metricKitHitches.start()
       if #available(iOS 18.0, *) { FrameCollector.shared.enable() }
       self.startSampling()
       if autoInjectFCP {
@@ -217,6 +224,33 @@ final class AnalyticsSDK: NSObject {
       DispatchQueue.main.async {
         TouchTracker.shared.setEnabled(enableTouchTracking)
       }
+    }
+  }
+
+  func withdrawConsent() {
+    ManualPerformanceEntries.shared.setEnabled(false)
+    queue.async {
+      self.stopSampling()
+      self.host = nil
+      self.apiKey = nil
+      self.autoInjectFCP = false
+      self.metricKitHitches.stop()
+      self.metricKitPeriodStart = .infinity
+      self.runtimeMetricsProvider = nil
+      BackgroundTransport.shared.cancelUploads()
+      if #available(iOS 18.0, *) { FrameCollector.shared.disable() }
+      DispatchQueue.main.async {
+        TouchTracker.shared.setEnabled(false)
+        self.pendingFCPView?.removeFromSuperview()
+        self.pendingFCPView = nil
+        self.observeFCPAfterActivation = nil
+      }
+      self.dataStore.discard()
+      self.dataStore = DataStore()
+      self.deviceInfo = nil
+      self.sessionMetadata = nil
+      self.sessionId = nil
+      self.resetEnvironmentalMetricsState()
     }
   }
 
@@ -414,8 +448,9 @@ final class AnalyticsSDK: NSObject {
   }
 
   private func collectAndBufferSample() {
+    let store = dataStore
     getJSHeapInfoAsync { [weak self] jsHeapInfo in
-      guard let self else { return }
+      guard let self, self.dataStore === store, self.apiKey != nil else { return }
 
       let timestamp = Int64(Date().timeIntervalSince1970 * 1000)
       var memoryMetrics = MetricsCollector.collectMemory()
@@ -505,6 +540,7 @@ final class AnalyticsSDK: NSObject {
   }
 
   private func flushToDisk(seal: Bool = false) {
+    guard apiKey != nil else { return }
     bufferFrames()
     let timestamp = Int64(Date().timeIntervalSince1970 * 1000)
     bufferRuntimePerformanceEntrySamples(timestamp: timestamp)
@@ -526,7 +562,7 @@ final class AnalyticsSDK: NSObject {
   }
 
   private func recordStartupTimingIfNeeded() {
-    guard !didRecordStartupTiming else {
+    guard apiKey != nil, !didRecordStartupTiming else {
       return
     }
 

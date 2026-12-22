@@ -16,9 +16,13 @@ function hasText(value: string): boolean {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
-export function createMeasurements(sdk: Pick<Spec, 'recordMetric'>) {
+export function createMeasurements(
+  sdk: Pick<Spec, 'recordMetric'>,
+  isEnabled: () => boolean
+) {
   /** Queue one event. An invalid field rejects the entire event. */
   function record(name: string, event: Measurement): boolean {
+    if (!isEnabled()) return false;
     if (!hasText(name) || !event?.metrics) return false;
     const fields = Object.keys(event.metrics);
     if (fields.length === 0) return false;

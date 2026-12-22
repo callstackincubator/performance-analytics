@@ -31,9 +31,14 @@ void JMargeloAnalyticsSdkModule::install(
   margelo::analytics::install(*runtime, callInvoker, collectEntries);
 }
 
+void JMargeloAnalyticsSdkModule::stopCollectingEntries() {
+  margelo::analytics::stopCollectingEntries();
+}
+
 void JMargeloAnalyticsSdkModule::registerNatives() {
   registerHybrid({
       makeNativeMethod("initHybrid", JMargeloAnalyticsSdkModule::initHybrid),
+      makeNativeMethod("stopCollectingEntries", JMargeloAnalyticsSdkModule::stopCollectingEntries),
       makeNativeMethod("install", JMargeloAnalyticsSdkModule::install),
   });
 }

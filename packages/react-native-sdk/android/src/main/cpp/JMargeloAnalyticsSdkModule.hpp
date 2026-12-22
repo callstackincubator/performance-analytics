@@ -15,6 +15,7 @@ public:
 private:
   explicit JMargeloAnalyticsSdkModule() = default;
   static jni::local_ref<jhybriddata> initHybrid(jni::alias_ref<jhybridobject> javaThis);
+  void stopCollectingEntries();
   void install(
       jlong runtimePointer,
       jni::alias_ref<react::CallInvokerHolder::javaobject> callInvokerHolder,

@@ -1,14 +1,18 @@
-import { installAppStatePerformanceTracking } from './appStatePerformanceTracking';
-import { installKeyboardPerformanceTracking } from './keyboardPerformanceTracking';
-
-let didInstallAutoLifecycleKeyboardTracking = false;
+import {
+  installAppStatePerformanceTracking,
+  uninstallAppStatePerformanceTracking,
+} from './appStatePerformanceTracking';
+import {
+  installKeyboardPerformanceTracking,
+  uninstallKeyboardPerformanceTracking,
+} from './keyboardPerformanceTracking';
 
 export function installAutoLifecycleKeyboardTracking(): void {
-  if (didInstallAutoLifecycleKeyboardTracking) {
-    return;
-  }
-
   installAppStatePerformanceTracking();
   installKeyboardPerformanceTracking();
-  didInstallAutoLifecycleKeyboardTracking = true;
+}
+
+export function uninstallAutoLifecycleKeyboardTracking(): void {
+  uninstallKeyboardPerformanceTracking();
+  uninstallAppStatePerformanceTracking();
 }

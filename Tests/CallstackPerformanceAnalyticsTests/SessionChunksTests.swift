@@ -88,4 +88,43 @@ final class SessionChunksTests: XCTestCase {
     XCTAssertFalse(noBody)
     XCTAssertFalse(failed)
   }
+
+  func testMetricKitWindowSurvivesOnlyContinuousOptIn() {
+    let temporary = FileManager.default.temporaryDirectory
+    let name = UUID().uuidString
+    let directory = temporary.appendingPathComponent(name)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = DataStore(directory: directory)
+    let initial = store.collectionStartMs(now: 100)
+    XCTAssertEqual(initial, 100)
+    let restarted = DataStore(directory: directory)
+    let continuous = restarted.collectionStartMs(now: 200)
+    XCTAssertEqual(continuous, 100)
+    restarted.discard()
+    let optedInAgain = DataStore(directory: directory)
+    let newPeriod = optedInAgain.collectionStartMs(now: 300)
+    XCTAssertEqual(newPeriod, 300)
+  }
+
+  func testWithdrawalClearsQueuedCheckpointsAndMemory() {
+    let temporary = FileManager.default.temporaryDirectory
+    let name = UUID().uuidString
+    let directory = temporary.appendingPathComponent(name)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = DataStore(directory: directory)
+    for seal in [true, false] {
+      store.addSample(type: "cpu", timestamp: 100, metrics: ["cpuUsagePercent": 1])
+      store.flushCurrentSessionToDisk(sessionId: "session", device: [:], seal: seal)
+    }
+    let before = store.readStoredPayloadFilesForDebug()
+    XCTAssertEqual(before["pending"]?.count, 1)
+    XCTAssertEqual(before["current"]?.count, 1)
+    store.discard()
+    store.discard()
+    store.flushCurrentSessionToDisk(sessionId: "session", device: [:], seal: true)
+    let restarted = DataStore(directory: directory)
+    let after = restarted.readStoredPayloadFilesForDebug()
+    XCTAssertEqual(after["pending"]?.count, 0)
+    XCTAssertEqual(after["current"]?.count, 0)
+  }
 }

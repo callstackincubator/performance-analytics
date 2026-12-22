@@ -1,5 +1,9 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
+import {
+  configureNavigation,
+  screenNavigation,
+} from '../src/screenNavigation.ts';
 import { navigationFrames } from '../src/integrations/navigationFrames.ts';
 
 const home = { name: 'Home', key: 'home' };
@@ -12,17 +16,21 @@ const closing = { data: { closing: true } };
 function setup() {
   const events = [];
   const root = { routes: [home, tabs, search] };
-  const tracker = navigationFrames(() => root, {
-    screen: (name, phase = 'steady') => events.push([phase, name]),
-    beginTransition(from, to) {
-      events.push(['begin', from, to]);
-      return {
-        settle: (screen) => events.push(['settled', screen]),
-        cancel: () => events.push(['cancelled']),
-        interrupt: () => events.push(['interrupted']),
-      };
+  const tracker = navigationFrames(
+    () => root,
+    {
+      screen: (name, phase = 'steady') => events.push([phase, name]),
+      beginTransition(from, to) {
+        events.push(['begin', from, to]);
+        return {
+          settle: (screen) => events.push(['settled', screen]),
+          cancel: () => events.push(['cancelled']),
+          interrupt: () => events.push(['interrupted']),
+        };
+      },
     },
-  });
+    () => true
+  );
   tracker.routeChanged(home);
   return {
     root,
@@ -90,4 +98,24 @@ test('a different route interrupts the transition and keeps unobserved timing un
   tracker.routeChanged(search);
   target.transitionEnd(opening);
   assert.deepEqual(events.slice(-2), [['interrupted'], ['unknown', 'Search']]);
+});
+
+test('transition handles cannot cross consent boundaries', () => {
+  const events = [];
+  const sink = {
+    markFrameScope: (...fields) => events.push(fields),
+    finishFrameTransition: (...fields) => events.push(fields),
+  };
+  configureNavigation(sink);
+  const old = screenNavigation.beginTransition('A', 'private');
+  configureNavigation(undefined);
+  events.length = 0;
+  screenNavigation.screen('hidden');
+  const disabled = screenNavigation.beginTransition('B', 'disabled');
+  configureNavigation(sink);
+  old.settle();
+  disabled.cancel();
+  screenNavigation.screen('fresh');
+  configureNavigation(undefined);
+  assert.deepEqual(events, [['fresh', 'steady', '', '']]);
 });

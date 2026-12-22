@@ -10,6 +10,11 @@ object CallstackPerformanceAnalytics {
   }
 
   @JvmStatic
+  fun withdrawConsent(context: Context) {
+    AnalyticsNativeSdk.withdrawConsent(context)
+  }
+
+  @JvmStatic
   fun flushNow(context: Context? = null) {
     AnalyticsNativeSdk.flushNow(context)
   }
@@ -65,8 +70,7 @@ object CallstackPerformanceAnalytics {
 
     val timestampMs = System.currentTimeMillis().toDouble()
     val entry = PerformanceEntry(name, "metric", timestampMs, 0.0, values, labels)
-    AnalyticsNativeSdk.recordEntry(entry)
-    return true
+    return AnalyticsNativeSdk.enqueueEntry(entry)
   }
 
   @JvmStatic

@@ -8,10 +8,19 @@ final class MetricKitHitchCollector: NSObject, MXMetricManagerSubscriber {
   init(receive: @escaping (Int64, [String: Double], [String: String]) -> Void) {
     self.receive = receive
     super.init()
+  }
+
+  private var subscribed = false
+
+  func start() {
+    guard !subscribed else { return }
+    subscribed = true
     MXMetricManager.shared.add(self)
   }
 
-  deinit {
+  func stop() {
+    guard subscribed else { return }
+    subscribed = false
     MXMetricManager.shared.remove(self)
   }
 

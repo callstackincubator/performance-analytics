@@ -42,6 +42,7 @@ void install(
     facebook::jsi::Runtime& runtime,
     const std::shared_ptr<facebook::react::CallInvoker>& callInvoker,
     bool collectEntries);
+void stopCollectingEntries();
 bool getJSHeapInfoAsync(JSHeapInfoCallback callback);
 JSHeapInfo getJSHeapInfoSnapshot();
 std::vector<PerformanceEntryRecord> drainPerformanceEntries();

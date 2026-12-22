@@ -63,9 +63,21 @@ final class ManualPerformanceEntries {
 
   private init() {}
 
+  private var enabled = false
+
+  func setEnabled(_ value: Bool) {
+    lock.lock()
+    defer { lock.unlock() }
+    enabled = value
+    if !value {
+      marks.removeAll()
+      entries.removeAll()
+    }
+  }
+
   func mark(name: String, atMs: Double = Date().timeIntervalSince1970 * 1000) {
     lock.lock()
-    marks[name] = atMs
+    if enabled { marks[name] = atMs }
     lock.unlock()
   }
 
@@ -99,10 +111,13 @@ final class ManualPerformanceEntries {
     return true
   }
 
-  func record(entry: MargeloAnalyticsPerformanceEntry) {
+  @discardableResult
+  func record(entry: MargeloAnalyticsPerformanceEntry) -> Bool {
     lock.lock()
+    defer { lock.unlock() }
+    guard enabled else { return false }
     entries.append(entry)
-    lock.unlock()
+    return true
   }
 
   func drainEntries() -> [MargeloAnalyticsPerformanceEntry] {

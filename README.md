@@ -15,6 +15,8 @@ Performance analytics SDK suite for React Native, Nitro UI, native Android, and 
 
 ## Nitro UI example
 
+For iOS, name the checkout directory `performance-analytics` so Xcode matches the local SDK to its Swift package dependency.
+
 With Bun and the iOS or Android toolchain installed, run the following from the repository root.
 
 ```sh
@@ -68,6 +70,20 @@ performance measures automatically:
 Tap and scroll collection is off by default on all platforms. To opt in,
 set `enableTouchTracking: true` at initialization. This records the gesture,
 view class and identifier, and scroll direction where applicable.
+
+### Withdrawing consent
+
+Persist the user's decision in the app. Where consent is required, call
+`init` only after opt-in. Call `PerformanceAnalytics.withdrawConsent()` when
+the user opts out, including at startup if a previous run left queued data.
+This stops production sampling and retries, requests cancellation of uploads
+and clears unsent data. An upload already received by the server requires
+separate server-side deletion. Call `init` again only after renewed consent.
+
+Native callers use `CallstackPerformanceAnalytics.shared.withdrawConsent()`
+on iOS and `CallstackPerformanceAnalytics.withdrawConsent(context)` on Android.
+This API applies to the production SDK. Keep the separately compiled local
+regression lab out of distributed builds.
 
 ### First contentful paint and custom draw markers
 

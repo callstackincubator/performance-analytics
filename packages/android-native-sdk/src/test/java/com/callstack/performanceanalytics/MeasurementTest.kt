@@ -25,10 +25,33 @@ class MeasurementTest {
   }
 
   @Test
+  fun withdrawalClearsMarksAndRejectsRecordsUntilReenabled() {
+    val duration = MetricValue(12.0, "ms")
+    val metrics = mapOf("duration" to duration)
+    ManualPerformanceEntries.setEnabled(true)
+    try {
+      CallstackPerformanceAnalytics.mark("start")
+      val first = CallstackPerformanceAnalytics.record("first", metrics)
+      assertTrue(first)
+      ManualPerformanceEntries.setEnabled(false)
+      val late = CallstackPerformanceAnalytics.record("late", metrics)
+      assertFalse(late)
+      ManualPerformanceEntries.setEnabled(true)
+      val measured = ManualPerformanceEntries.measure("elapsed", "start", null)
+      assertFalse(measured)
+      val entries = ManualPerformanceEntries.drainAsSamples(1000)
+      assertTrue(entries.isEmpty())
+    } finally {
+      ManualPerformanceEntries.setEnabled(false)
+    }
+  }
+
+  @Test
   fun measurementKeepsItsOwnTimeAndRejectsInvalidFields() {
     val ready = MetricValue(420.5, "ms")
     val metrics = mapOf("readyMs" to ready)
     val dimensions = mapOf("source" to "push")
+    ManualPerformanceEntries.setEnabled(true)
     val accepted = CallstackPerformanceAnalytics.record("chat.sync", metrics, dimensions, MetricOutcome.SUCCESS)
     assertTrue(accepted)
     val reserved = mapOf("unit.readyMs" to "s")
@@ -41,6 +64,7 @@ class MeasurementTest {
 
     val later = System.currentTimeMillis() + 10000
     val entries = ManualPerformanceEntries.drainAsSamples(later)
+    ManualPerformanceEntries.setEnabled(false)
     val sample = entries.single()
     assertEquals("performance", sample.type)
     assertEquals("metric", sample.dimensions["entryType"])

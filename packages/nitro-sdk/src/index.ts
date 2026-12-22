@@ -42,6 +42,10 @@ export const PerformanceAnalytics = {
     );
   },
 
+  withdrawConsent(): void {
+    native.withdrawConsent();
+  },
+
   flushNow(): void {
     native.flushNow();
   },

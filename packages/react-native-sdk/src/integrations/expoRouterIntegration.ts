@@ -1,3 +1,5 @@
+import { navigationSession } from '../screenNavigation';
+
 const PREFETCH_MEASURE_NAME = 'app.navigation.prefetch';
 const MISSING_PERFORMANCE_API_ERROR =
   'Expo Router integration requires the Web Performance API (React Native 0.84+)';
@@ -194,6 +196,8 @@ export function wrapExpoRouter<T extends ExpoRouter | null | undefined>(
   log('Wrapping Expo Router prefetch');
 
   wrappedRouter.prefetch = ((href: ExpoRouterHref): unknown => {
+    const session = navigationSession;
+    if (!session) return originalPrefetch(href);
     const routeName = deriveRouteName(href);
     const start = performanceApi.now();
 
@@ -202,6 +206,7 @@ export function wrapExpoRouter<T extends ExpoRouter | null | undefined>(
     });
 
     const emitMeasure = (): void => {
+      if (session !== navigationSession) return;
       const end = performanceApi.now();
       const durationMs = end - start;
       const detail = buildDetail(

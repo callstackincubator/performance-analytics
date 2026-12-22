@@ -55,7 +55,8 @@ function closingDestination(
 /** One transition may have both a parent and a nested screen appearing. Wait for both. */
 export function navigationFrames(
   getState: () => NavigationState | undefined,
-  markers: typeof screenNavigation
+  markers: typeof screenNavigation,
+  canTrack: () => boolean
 ) {
   let focused: Route | undefined;
   let previous: Route | undefined;
@@ -99,6 +100,7 @@ export function navigationFrames(
 
   function screenListeners({ route }: { route: Route }) {
     function start(event: TransitionEvent) {
+      if (!canTrack()) return;
       const root = getState();
       if (event.data?.closing) {
         if (active) return;
@@ -165,6 +167,7 @@ export function navigationFrames(
     }
 
     function end(event: TransitionEvent) {
+      if (!canTrack()) return;
       if (event.data?.closing) {
         if (
           active?.closing === route.key &&
@@ -198,6 +201,7 @@ export function navigationFrames(
     }
 
     function cancel() {
+      if (!canTrack()) return;
       if (active && route.key === active.source) {
         settledKey = active.source;
         active.handle.cancel();

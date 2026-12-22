@@ -54,6 +54,7 @@ export interface Spec extends TurboModule {
     transition: string
   ): void;
   finishFrameTransition(transition: string, outcome: string): void;
+  withdrawConsent(): void;
   flushNow(): void;
   readStoredPayloadFilesForDebug(): Promise<{
     current: Array<{

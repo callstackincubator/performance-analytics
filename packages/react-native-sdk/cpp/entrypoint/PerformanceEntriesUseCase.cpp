@@ -127,7 +127,12 @@ void PerformanceEntriesUseCase::bufferMeasureEntry(
     const facebook::react::PerformanceMeasure& entry,
     const std::optional<facebook::react::UserTimingDetailProvider>& detailProvider) {
   try {
-    if (isDevToolsMeasure(detailProvider)) {
+    std::shared_ptr<facebook::react::PerformanceObserver> activeObserver;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      activeObserver = observer_;
+    }
+    if (activeObserver == nullptr || isDevToolsMeasure(detailProvider)) {
       return;
     }
     PerformanceEntryRecord record;
@@ -137,7 +142,9 @@ void PerformanceEntriesUseCase::bufferMeasureEntry(
     record.durationMs = entry.duration.toDOMHighResTimeStamp();
 
     std::lock_guard<std::mutex> lock(mutex_);
-    pushBufferedEntryLocked(std::move(record));
+    if (activeObserver == observer_) {
+      pushBufferedEntryLocked(std::move(record));
+    }
   } catch (const std::exception& error) {
     utils::logException("Failed to buffer RN performance measure entry", error);
   } catch (...) {
@@ -160,8 +167,7 @@ void PerformanceEntriesUseCase::bufferObserverRecords() {
 
   for (const auto& record : records) {
 #if MARGELO_ANALYTICS_SDK_HAS_RN_PERFORMANCE_MEASURE_DETAILS
-    if (measureEntryListener_ != nullptr &&
-        std::holds_alternative<facebook::react::PerformanceMeasure>(record)) {
+    if (std::holds_alternative<facebook::react::PerformanceMeasure>(record)) {
       // The measure listener filters DevTools entries before buffering.
       continue;
     }
@@ -174,6 +180,10 @@ void PerformanceEntriesUseCase::bufferObserverRecords() {
 void PerformanceEntriesUseCase::install() {
 #if MARGELO_ANALYTICS_SDK_HAS_RN_PERFORMANCE_TIMELINE
   try {
+    std::lock_guard<std::mutex> lifecycle(lifecycleMutex_);
+    if (observer_ != nullptr) {
+      return;
+    }
     auto reporter = facebook::react::PerformanceEntryReporter::getInstance();
     auto observer = facebook::react::PerformanceObserver::create(
         reporter->getObserverRegistry(),
@@ -187,36 +197,21 @@ void PerformanceEntriesUseCase::install() {
           }
         });
 #if MARGELO_ANALYTICS_SDK_HAS_RN_PERFORMANCE_MEASURE_DETAILS
-    auto nextMeasureEntryListener = std::make_unique<MeasureEntryListener>(*this);
-    std::unique_ptr<facebook::react::PerformanceEntryReporterEventListener>
-        previousMeasureEntryListener;
-    facebook::react::PerformanceEntryReporterEventListener* nextMeasureEntryListenerRaw = nullptr;
+    // RN can call a copied listener pointer after unregistering it. Keep it alive across opt-outs.
+    if (measureEntryListener_ == nullptr) {
+      measureEntryListener_ = std::make_unique<MeasureEntryListener>(*this);
+    }
 #endif
-
     {
       std::lock_guard<std::mutex> lock(mutex_);
-      if (observer_ != nullptr) {
-        observer_->disconnect();
-      }
-#if MARGELO_ANALYTICS_SDK_HAS_RN_PERFORMANCE_MEASURE_DETAILS
-      previousMeasureEntryListener = std::move(measureEntryListener_);
-      measureEntryListener_ = std::move(nextMeasureEntryListener);
-      nextMeasureEntryListenerRaw = measureEntryListener_.get();
-#endif
       observer_ = observer;
     }
-
 #if MARGELO_ANALYTICS_SDK_HAS_RN_PERFORMANCE_MEASURE_DETAILS
-    if (previousMeasureEntryListener != nullptr) {
-      reporter->removeEventListener(previousMeasureEntryListener.get());
-    }
-    if (nextMeasureEntryListenerRaw != nullptr) {
-      reporter->addEventListener(nextMeasureEntryListenerRaw);
-    }
+    reporter->addEventListener(measureEntryListener_.get());
 #endif
 
     const facebook::react::PerformanceObserverObserveSingleOptions bufferedObserveOptions{
-        .buffered = true,
+        .buffered = false,
         .durationThreshold = facebook::react::HighResDuration::zero()};
     observer->observe(facebook::react::PerformanceEntryType::MARK, bufferedObserveOptions);
 #if !MARGELO_ANALYTICS_SDK_HAS_RN_PERFORMANCE_MEASURE_DETAILS
@@ -230,6 +225,26 @@ void PerformanceEntriesUseCase::install() {
   } catch (...) {
     utils::logUnknownException("Failed to install RN performance observer");
   }
+#endif
+}
+
+void PerformanceEntriesUseCase::stop() {
+#if MARGELO_ANALYTICS_SDK_HAS_RN_PERFORMANCE_TIMELINE
+  std::lock_guard<std::mutex> lifecycle(lifecycleMutex_);
+  std::shared_ptr<facebook::react::PerformanceObserver> observer;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    observer = std::move(observer_);
+    bufferedEntries_.clear();
+  }
+  if (observer == nullptr) {
+    return;
+  }
+  observer->disconnect();
+#if MARGELO_ANALYTICS_SDK_HAS_RN_PERFORMANCE_MEASURE_DETAILS
+  auto reporter = facebook::react::PerformanceEntryReporter::getInstance();
+  reporter->removeEventListener(measureEntryListener_.get());
+#endif
 #endif
 }
 

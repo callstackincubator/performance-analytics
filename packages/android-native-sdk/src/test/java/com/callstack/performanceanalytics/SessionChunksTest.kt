@@ -125,4 +125,25 @@ class SessionChunksTest {
       server.shutdown()
     }
   }
+
+  @Test
+  fun withdrawalClearsPendingCheckpointsAndInMemorySamples() {
+    val store = DataStore(folder.root)
+    val first = sample(100)
+    store.addSamples(first)
+    store.flushCurrentSessionToDisk("session", device, seal = true)
+    store.addSamples(first)
+    store.flushCurrentSessionToDisk("session", device)
+    val before = store.readStoredPayloadFilesForDebug()
+    assertEquals(1, before.pending.size)
+    assertEquals(1, before.current.size)
+    store.discard()
+    store.discard()
+    val restarted = DataStore(folder.root)
+    val after = restarted.readStoredPayloadFilesForDebug()
+    assertEquals(0, after.pending.size)
+    assertEquals(0, after.current.size)
+    val stale = store.flushCurrentSessionToDisk("session", device)
+    assertNull(stale)
+  }
 }

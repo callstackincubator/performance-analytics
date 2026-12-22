@@ -14,5 +14,6 @@ export declare class PerformanceAnalytics extends HybridObject {
     autoInjectFCP: boolean,
     enableTouchTracking: boolean
   ): void;
+  withdrawConsent(): void;
   flushNow(): void;
 }

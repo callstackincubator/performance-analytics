@@ -3,7 +3,7 @@ import { Keyboard, type KeyboardEvent } from 'react-native';
 const KEYBOARD_SHOW_MEASURE_NAME = 'app.keyboard.show';
 const KEYBOARD_HIDE_MEASURE_NAME = 'app.keyboard.hide';
 
-let didInstallKeyboardPerformanceTracking = false;
+const subscriptions: { remove(): void }[] = [];
 
 type KeyboardTransitionEventName = 'keyboardDidShow' | 'keyboardDidHide';
 
@@ -57,13 +57,13 @@ function emitKeyboardMeasure(
 }
 
 export function installKeyboardPerformanceTracking(): void {
-  if (didInstallKeyboardPerformanceTracking) {
+  if (subscriptions.length > 0) {
     return;
   }
 
   let keyboardVisible = Keyboard.isVisible();
 
-  Keyboard.addListener('keyboardDidShow', (event) => {
+  const showSubscription = Keyboard.addListener('keyboardDidShow', (event) => {
     if (keyboardVisible) {
       return;
     }
@@ -71,8 +71,9 @@ export function installKeyboardPerformanceTracking(): void {
     keyboardVisible = true;
     emitKeyboardMeasure(KEYBOARD_SHOW_MEASURE_NAME, 'keyboardDidShow', event);
   });
+  subscriptions.push(showSubscription);
 
-  Keyboard.addListener('keyboardDidHide', (event) => {
+  const hideSubscription = Keyboard.addListener('keyboardDidHide', (event) => {
     if (!keyboardVisible) {
       return;
     }
@@ -80,6 +81,10 @@ export function installKeyboardPerformanceTracking(): void {
     keyboardVisible = false;
     emitKeyboardMeasure(KEYBOARD_HIDE_MEASURE_NAME, 'keyboardDidHide', event);
   });
+  subscriptions.push(hideSubscription);
+}
 
-  didInstallKeyboardPerformanceTracking = true;
+export function uninstallKeyboardPerformanceTracking(): void {
+  for (const subscription of subscriptions) subscription.remove();
+  subscriptions.length = 0;
 }

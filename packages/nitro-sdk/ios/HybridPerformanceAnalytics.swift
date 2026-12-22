@@ -13,6 +13,10 @@ final class HybridPerformanceAnalytics: HybridPerformanceAnalyticsSpec {
               enableTouchTracking: enableTouchTracking)
   }
 
+  func withdrawConsent() throws {
+    sdk.withdrawConsent()
+  }
+
   func flushNow() throws {
     sdk.flushNow()
   }

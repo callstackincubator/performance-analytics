@@ -2,14 +2,14 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { createMeasurements } from '../src/measurements.ts';
 
-function setup() {
+function setup(isEnabled = () => true) {
   const events = [];
   const sdk = {
     recordMetric(name, timestampMs, values, labels) {
       events.push({ name, timestampMs, values: { ...values }, labels });
     },
   };
-  const { record, onRender } = createMeasurements(sdk);
+  const { record, onRender } = createMeasurements(sdk, isEnabled);
   return { events, record, onRender };
 }
 
@@ -33,10 +33,10 @@ test('one event carries its values, units, labels and outcome together', () => {
   assert.ok(event.timestampMs >= start && event.timestampMs <= end);
   assert.deepEqual(event.values, { callMs: 123.5, videoStallsCount: 0 });
   assert.deepEqual(event.labels, {
-    direction: 'incoming',
+    'direction': 'incoming',
     'unit.callMs': 'ms',
     'unit.videoStallsCount': 'count',
-    outcome: 'failure',
+    'outcome': 'failure',
   });
 });
 
@@ -77,10 +77,25 @@ test('the React profiler keeps commits separate and reports render time', () => 
   const update = events[1];
   assert.equal(update.name, 'react.render');
   assert.deepEqual(update.labels, {
-    component: 'Chat',
-    phase: 'update',
+    'component': 'Chat',
+    'phase': 'update',
     'unit.actualDurationMs': 'ms',
     'unit.baseDurationMs': 'ms',
   });
   assert.deepEqual(update.values, { actualDurationMs: 2, baseDurationMs: 9 });
+});
+
+test('withdrawal also stops profiler measurements until consent returns', () => {
+  let enabled = true;
+  const { events, record, onRender } = setup(() => enabled);
+  const event = { metrics: { ready: { value: 1, unit: 'ms' } } };
+  record('before', event);
+  enabled = false;
+  const accepted = record('during', event);
+  onRender('Chat', 'mount', 8, 8, 100, 120);
+  enabled = true;
+  record('after', event);
+  const names = events.map((entry) => entry.name);
+  assert.equal(accepted, false);
+  assert.deepEqual(names, ['before', 'after']);
 });

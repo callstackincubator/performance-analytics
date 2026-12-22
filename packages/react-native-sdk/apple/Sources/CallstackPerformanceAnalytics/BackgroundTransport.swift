@@ -35,11 +35,25 @@ final class BackgroundTransport {
   private let queue = DispatchQueue(label: "com.margeloanalyticssdk.backgroundtransport")
   private let uploadQueue = DispatchQueue(label: "com.margeloanalyticssdk.upload", qos: .utility)
   private var didRegisterTask = false
+  private var activeTask: URLSessionDataTask?
   private var registeredDataStore: DataStore?
   private var registeredHost: URL?
   private var registeredApiKey: String?
 
   private init() {}
+
+  func cancelUploads() {
+    queue.sync {
+      registeredDataStore = nil
+      registeredHost = nil
+      registeredApiKey = nil
+      activeTask?.cancel()
+      activeTask = nil
+      #if os(iOS)
+      BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskIdentifier)
+      #endif
+    }
+  }
 
   func preRegisterTaskIfNeeded() {
     AnalyticsLogger.d("Pre-registering background upload task if needed.")
@@ -87,7 +101,8 @@ final class BackgroundTransport {
 
   func scheduleBackgroundUpload() {
     #if os(iOS)
-    if #available(iOS 13.0, *) {
+    queue.sync {
+      guard registeredDataStore != nil else { return }
       let request = BGAppRefreshTaskRequest(identifier: taskIdentifier)
       request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
       do {
@@ -122,7 +137,7 @@ final class BackgroundTransport {
       }
       let name = file.deletingPathExtension().lastPathComponent
       let chunkId = name.hasPrefix("chunk-") ? String(name.dropFirst("chunk-".count)) : nil
-      let sent = sendPayload(payloadData, host: host, apiKey: apiKey, chunkId: chunkId)
+      let sent = sendPayload(payloadData, store: dataStore, host: host, apiKey: apiKey, chunkId: chunkId)
       if !sent {
         AnalyticsLogger.w("Upload failed for payload file: \(file.lastPathComponent)")
         return false
@@ -173,7 +188,7 @@ final class BackgroundTransport {
     return acknowledgment?.chunkId == chunkId
   }
 
-  private func sendPayload(_ payload: Data, host: URL, apiKey: String, chunkId: String?) -> Bool {
+  private func sendPayload(_ payload: Data, store: DataStore, host: URL, apiKey: String, chunkId: String?) -> Bool {
     let route = chunkId == nil ? "api/v1/sessions" : "api/v1/sessions/chunks"
     let endpoint = host.appendingPathComponent(route)
     guard let compressedPayload = gzipCompress(payload) else {
@@ -206,7 +221,14 @@ final class BackgroundTransport {
       }
       semaphore.signal()
     }
-    task.resume()
+    let started = queue.sync {
+      guard registeredDataStore === store else { return false }
+      activeTask = task
+      task.resume()
+      return true
+    }
+    guard started else { return false }
+    defer { queue.sync { activeTask = nil } }
 
     let waitResult = semaphore.wait(timeout: .now() + 10)
     if waitResult == .timedOut {

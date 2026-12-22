@@ -13,6 +13,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		B85AAA03305B23CA002C8DF6 /* performance-analytics */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "performance-analytics"; path = "../../.."; sourceTree = "<group>"; };
 		B8A55E023070000000000002 /* NitroUIFramework.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = NitroUIFramework.c; sourceTree = DERIVED_FILE_DIR; };
 		B8A55E023070000000000001 /* NitroUIImages.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = NitroUIImages.xcassets; sourceTree = DERIVED_FILE_DIR; };
 		AABBCCDD0000000000000001 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "../.nitro/NitroUI.xcconfig"; sourceTree = "<group>"; };
@@ -54,6 +55,7 @@
 			isa = PBXGroup;
 			children = (
 				B8A55E023070000000000002 /* NitroUIFramework.c */,
+				B85AAA03305B23CA002C8DF6 /* performance-analytics */,
 				B8A55E023070000000000001 /* NitroUIImages.xcassets */,
 				B85AA9EA305B1D50002C8DF6 /* NitroUI */,
 				B85AA9E9305B1D50002C8DF6 /* Products */,
