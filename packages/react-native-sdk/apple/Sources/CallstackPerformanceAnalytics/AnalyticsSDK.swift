@@ -552,6 +552,7 @@ final class AnalyticsSDK: NSObject {
 
     var dimensions: [String: String] = [:]
     appendAppStartTimeMetrics(&startupTimingMetrics, dimensions: &dimensions)
+    StartupTiming.makeProcessRelative(&startupTimingMetrics, origin: StartupTiming.processStartUptimeMs)
 
     dataStore.addSample(
       type: "startup",
@@ -631,6 +632,7 @@ final class AnalyticsSDK: NSObject {
       addMetricIfPresent(from: rawEntry, sourceKey: "encodedBodySizeBytes", metricKey: "performanceEncodedBodySizeBytes", metrics: &metrics)
       addMetricIfPresent(from: rawEntry, sourceKey: "decodedBodySizeBytes", metricKey: "performanceDecodedBodySizeBytes", metrics: &metrics)
 
+      StartupTiming.makeProcessRelative(&metrics, origin: StartupTiming.processStartUptimeMs)
       let dimensions: [String: String] = [
         "entryType": entryType,
         "entryName": entryName,

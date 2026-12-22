@@ -55,6 +55,28 @@ enum StartupTiming {
     return AppStartInfo(startUptimeMs: processStartUptimeMs, startType: .cold)
   }
 
+  // Keep the relative timeline intact without uploading time since device boot.
+  static func makeProcessRelative(_ metrics: inout [String: Double], origin: Double?) {
+    for key in metrics.keys where uptimeKeys.contains(key) {
+      guard let time = metrics[key], let origin, time >= origin else {
+        metrics.removeValue(forKey: key)
+        continue
+      }
+      metrics[key] = time - origin
+    }
+  }
+
+  private static let uptimeKeys: Set<String> = [
+    "appStartTimeStartUptimeMs", "appStartTimeEndUptimeMs",
+    "reactNativeStartupStartTimeMs", "reactNativeStartupEndTimeMs",
+    "reactNativeStartupInitializeRuntimeStartTimeMs",
+    "reactNativeStartupExecuteJavaScriptBundleEntryPointStartTimeMs",
+    "performanceStartTimeMs", "performanceProcessingStartTimeMs", "performanceProcessingEndTimeMs",
+    "performanceTaskEndTimeMs", "performanceFetchStartTimeMs", "performanceRequestStartTimeMs",
+    "performanceConnectStartTimeMs", "performanceConnectEndTimeMs",
+    "performanceResponseStartTimeMs", "performanceResponseEndTimeMs",
+  ]
+
   static func capture() {
     if isPrewarmed { _ = activationObserver }
     _ = processStartUptimeMs

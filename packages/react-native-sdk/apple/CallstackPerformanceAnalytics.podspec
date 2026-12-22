@@ -24,6 +24,10 @@ Pod::Spec.new do |s|
     "ObjC/**/*.{h,m,mm}"
   ]
 
+  s.resource_bundles = {
+    "CallstackPerformanceAnalytics_Privacy" => ["Sources/CallstackPerformanceAnalytics/PrivacyInfo.xcprivacy"]
+  }
+
   s.public_header_files = [
     "ObjC/include/CallstackPerformanceAnalytics/CallstackPerformanceAnalyticsObjC.h",
     "ObjC/include/CallstackPerformanceAnalytics/MargeloMeasurementViewObjC.h"
