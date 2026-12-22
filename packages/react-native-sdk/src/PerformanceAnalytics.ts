@@ -14,8 +14,9 @@ export const PerformanceAnalytics = {
   /** Configure the instance and begin recording this app process's session. */
   init(config: AnalyticsConfig): void {
     const host = new URL(config.host);
-    if (host.protocol !== 'https:' && host.protocol !== 'http:') {
-      throw new Error('The SDK host must use HTTP or HTTPS.');
+    const debugHttp = __DEV__ && host.protocol === 'http:';
+    if (host.protocol !== 'https:' && !debugHttp) {
+      throw new Error('The SDK host must use HTTPS outside development.');
     }
     if (host.username || host.password || host.search || host.hash) {
       throw new Error(
