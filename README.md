@@ -15,6 +15,8 @@ Performance analytics SDK suite for React Native, Nitro UI, native Android, and 
 
 ## Nitro UI example
 
+For iOS, name the checkout directory `performance-analytics` so Xcode matches the local SDK to its Swift package dependency.
+
 With Bun and the iOS or Android toolchain installed, run the following from the repository root.
 
 ```sh
