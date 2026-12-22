@@ -13,7 +13,7 @@ export type AnalyticsConfig = {
   enableBackgroundSampling?: boolean;
   /** Measure the React root's first contentful paint automatically. @default true */
   autoInjectFCP?: boolean;
-  /** Record touch interactions automatically. @default true */
+  /** Record taps and scrolling with view identifiers. @default false */
   enableTouchTracking?: boolean;
   /**
    * Local-only lab mode options for `callstack regression`. Honored only in builds compiled with the `CALLSTACK_REGRESSION_LAB`

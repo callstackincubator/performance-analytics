@@ -179,7 +179,7 @@ final class AnalyticsSDK: NSObject {
     }
   }
 
-  func setup(host: URL, apiKey: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool, autoInjectFCP: Bool = true, enableTouchTracking: Bool = true) {
+  func setup(host: URL, apiKey: String, sampleIntervalMs: Double, enableBackgroundSampling: Bool, autoInjectFCP: Bool = true, enableTouchTracking: Bool = false) {
     queue.async {
       self.autoInjectFCP = autoInjectFCP
       if let lab = LabMode.resolve(overrides: self.labOverrides) {
@@ -214,10 +214,8 @@ final class AnalyticsSDK: NSObject {
       if autoInjectFCP {
         self.observeNativeFCPIfNeeded()
       }
-      if enableTouchTracking {
-        DispatchQueue.main.async {
-          TouchTracker.shared.install()
-        }
+      DispatchQueue.main.async {
+        TouchTracker.shared.setEnabled(enableTouchTracking)
       }
     }
   }

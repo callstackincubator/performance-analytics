@@ -38,7 +38,7 @@ export const PerformanceAnalytics = {
       interval,
       config.enableBackgroundSampling ?? false,
       config.autoInjectFCP ?? true,
-      config.enableTouchTracking ?? true
+      config.enableTouchTracking ?? false
     );
   },
 

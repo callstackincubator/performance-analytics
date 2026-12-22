@@ -19,7 +19,7 @@ PerformanceAnalytics.flushNow();
 Call `init` before mounting your root to include startup in the recording.
 The default sampling interval is 10 seconds. Use `sampleIntervalMs`,
 `enableBackgroundSampling` (default false), `autoInjectFCP` (default true)
-and `enableTouchTracking` (default true) to configure native collection.
+and `enableTouchTracking` (default false) to configure native collection.
 The SDK queues new samples for upload every 60 seconds and on backgrounding.
 Call `flushNow()` to queue them immediately. The server must support
 [incremental uploads](../../README.md#incremental-uploads).

@@ -30,7 +30,7 @@ export const PerformanceAnalytics = {
     const sampleIntervalMs = config.sampleIntervalMs ?? 10_000;
     const enableBackgroundSampling = config.enableBackgroundSampling ?? false;
     const autoInjectFCP = config.autoInjectFCP ?? true;
-    const enableTouchTracking = config.enableTouchTracking ?? true;
+    const enableTouchTracking = config.enableTouchTracking ?? false;
 
     if (config.lab) {
       MargeloAnalyticsSdk.configureLab(config.lab.sampleIntervalMs ?? null);
