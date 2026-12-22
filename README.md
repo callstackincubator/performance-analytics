@@ -65,6 +65,10 @@ performance measures automatically:
 - `app.keyboard.show`
 - `app.keyboard.hide`
 
+Tap and scroll collection is off by default on all platforms. To opt in,
+set `enableTouchTracking: true` at initialization. This records the gesture,
+view class and identifier, and scroll direction where applicable.
+
 ### First contentful paint and custom draw markers
 
 By default, the SDK records `app.fcp` once per app process. Call
@@ -143,6 +147,18 @@ uploaded sessions retain their original names.
 This replaces `autoInjectTTI`, `TTIMeasurementView`, and the automatic
 `margelo.tti` entry. Apps can define their own interactive or content-ready
 milestones using the callback.
+
+### Choosing measurement labels
+
+The SDK observes React Native performance marks and measures, including those
+created by other libraries. It sends their names and timings and omits the
+`detail` object. Use static names such as `checkout.submit` and keep account
+IDs, URLs, tokens and message text out of names, screen labels and view IDs.
+Android touch events never use accessibility descriptions as identifiers.
+
+Use `PerformanceAnalytics.record` for intentional custom measurements.
+The SDK sends the dimensions you provide. Select safe values such as
+`{ source: 'push' }` in your app before calling it.
 
 ### Frames and screen navigation
 
@@ -437,6 +453,10 @@ cd ../performance-saas
 bun install
 bun dev
 ```
+
+Production uploads require HTTPS. Configure the final instance URL directly
+because the SDK does not follow redirects. Debug builds can use HTTP for local
+development if the app's network security settings allow it.
 
 For a local instance, use `http://localhost:3000` as the host. On Android, forward
 the device's port to the computer with `adb -s <serial> reverse tcp:3000 tcp:3000`.

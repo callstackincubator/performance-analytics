@@ -1,7 +1,6 @@
 #pragma once
 
 #include <ReactCommon/CallInvoker.h>
-#include <folly/dynamic.h>
 #include <jsi/jsi.h>
 
 #include <functional>
@@ -22,7 +21,6 @@ struct PerformanceEntryRecord {
   std::string entryType;
   double startTimeMs = 0.0;
   double durationMs = 0.0;
-  std::optional<folly::dynamic> detail = std::nullopt;
   std::optional<double> processingStartMs = std::nullopt;
   std::optional<double> processingEndMs = std::nullopt;
   std::optional<double> taskEndTimeMs = std::nullopt;

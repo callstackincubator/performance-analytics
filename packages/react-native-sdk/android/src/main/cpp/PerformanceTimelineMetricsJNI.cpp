@@ -23,10 +23,6 @@ folly::dynamic serializePerformanceEntry(
   result["startTimeMs"] = entry.startTimeMs;
   result["durationMs"] = entry.durationMs;
 
-  if (entry.detail.has_value()) {
-    result["detail"] = *entry.detail;
-  }
-
   auto putOptionalDouble =
       [&result](const char* key, const std::optional<double>& value) {
         if (value.has_value()) {

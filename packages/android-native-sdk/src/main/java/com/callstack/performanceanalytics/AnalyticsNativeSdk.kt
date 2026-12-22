@@ -157,7 +157,7 @@ object AnalyticsNativeSdk {
     sampleIntervalMs: Long,
     enableBackgroundSampling: Boolean,
     autoInjectFCP: Boolean = true,
-    enableTouchTracking: Boolean = true
+    enableTouchTracking: Boolean = false
   ) {
     synchronized(lock) {
       val appContext = context.applicationContext
@@ -168,6 +168,11 @@ object AnalyticsNativeSdk {
         // Keep production credentials, the session store and its sampler out of a lab process.
         if (labSink == null) labSink = LabSink(lab, appContext).also { it.start() }
         return@synchronized
+      }
+      val allowed = BackgroundTransport.allowsHost(host, appContext.applicationInfo.flags)
+      if (!allowed) {
+        AnalyticsLogger.e("Invalid SDK host. Production builds require HTTPS.")
+        return
       }
       this.host = host
       this.apiKey = apiKey
@@ -204,6 +209,8 @@ object AnalyticsNativeSdk {
       AutoLifecycleCallbacks.currentActivity?.get()?.let {
         TouchTracker.installOnActivity(it)
       }
+    } else {
+      TouchTracker.disable()
     }
   }
 

@@ -4,7 +4,31 @@ import zlib
 import BackgroundTasks
 #endif
 
+private final class UploadDelegate: NSObject, URLSessionTaskDelegate {
+  func urlSession(_ session: URLSession, task: URLSessionTask,
+                  willPerformHTTPRedirection response: HTTPURLResponse,
+                  newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+    completionHandler(nil)
+  }
+}
+
 final class BackgroundTransport {
+  private let delegate = UploadDelegate()
+  private lazy var session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
+
+  #if DEBUG
+  static let debugBuild = true
+  #else
+  static let debugBuild = false
+  #endif
+
+  static func allowsHost(_ url: URL, debug: Bool = debugBuild) -> Bool {
+    guard let host = url.host, !host.isEmpty, url.user == nil, url.password == nil,
+          url.query == nil, url.fragment == nil else { return false }
+    let scheme = url.scheme?.lowercased()
+    return scheme == "https" || (debug && scheme == "http")
+  }
+
   static let shared = BackgroundTransport()
 
   private let taskIdentifier = "com.margeloanalyticssdk.upload"
@@ -171,7 +195,7 @@ final class BackgroundTransport {
 
     let semaphore = DispatchSemaphore(value: 0)
     var isSuccess = false
-    let task = URLSession.shared.dataTask(with: request) { body, response, error in
+    let task = session.dataTask(with: request) { body, response, error in
       if let error {
         AnalyticsLogger.w("Upload request failed.", error: error)
       } else if let response = response as? HTTPURLResponse {

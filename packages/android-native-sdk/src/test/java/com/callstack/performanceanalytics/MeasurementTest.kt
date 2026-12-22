@@ -7,6 +7,14 @@ import org.junit.Test
 
 class MeasurementTest {
   @Test
+  fun touchTrackingRequiresOptIn() {
+    val defaults = AnalyticsNativeConfig("https://example.com", "project")
+    val optedIn = defaults.copy(enableTouchTracking = true)
+    assertEquals(false, defaults.enableTouchTracking)
+    assertEquals(true, optedIn.enableTouchTracking)
+  }
+
+  @Test
   fun labPreservesMetricsAndDimensionsWithTheSameName() {
     val entry = PerformanceEntry("react.render", "metric", 1.0, 0.0,
       mapOf("duration" to 2.5), mapOf("duration" to "short", "unit.duration" to "ms"))

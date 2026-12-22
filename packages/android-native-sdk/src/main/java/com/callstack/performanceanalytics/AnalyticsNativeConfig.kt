@@ -6,5 +6,5 @@ data class AnalyticsNativeConfig(
   val sampleIntervalMs: Long = 10_000L,
   val enableBackgroundSampling: Boolean = false,
   val autoInjectFCP: Boolean = true,
-  val enableTouchTracking: Boolean = true
+  val enableTouchTracking: Boolean = false
 )

@@ -159,6 +159,7 @@ internal class TouchGestureListener(
     viewInfo: TouchedViewInfo,
     direction: String?
   ) {
+    if (!TouchTracker.enabled) return
     val now = System.currentTimeMillis()
 
     // Scroll deduplication: if the same view, same direction, and less than
