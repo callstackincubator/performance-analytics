@@ -19,6 +19,7 @@ let package = Package(
     .target(
       name: "CallstackPerformanceAnalytics",
       path: "apple/Sources/CallstackPerformanceAnalytics",
+      resources: [.copy("PrivacyInfo.xcprivacy")],
       linkerSettings: [.linkedLibrary("z")]
     ),
     .target(

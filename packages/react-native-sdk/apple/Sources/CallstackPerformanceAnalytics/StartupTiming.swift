@@ -55,6 +55,42 @@ enum StartupTiming {
     return AppStartInfo(startUptimeMs: processStartUptimeMs, startType: .cold)
   }
 
+  // Keep the relative timeline intact without uploading time since device boot.
+  static func makeProcessRelative(_ metrics: inout [String: Double], origin: Double?) {
+    let hasRuntimeStart = metrics["performanceStartTimeMs"] != nil
+    for key in metrics.keys where uptimeKeys.contains(key) {
+      guard let time = metrics[key], let origin else {
+        metrics.removeValue(forKey: key)
+        continue
+      }
+      // React Native rounds marks to nanoseconds, including the process start mark itself.
+      let elapsedMs = time - origin
+      let oneNanosecondMs = 0.000001
+      if abs(elapsedMs) < oneNanosecondMs {
+        metrics[key] = 0
+      } else if elapsedMs > 0 {
+        metrics[key] = elapsedMs
+      } else {
+        metrics.removeValue(forKey: key)
+      }
+    }
+    // A React Native measure with no explicit start uses zero and can put uptime in its duration.
+    if hasRuntimeStart && metrics["performanceStartTimeMs"] == nil {
+      metrics.removeValue(forKey: "performanceDurationMs")
+    }
+  }
+
+  private static let uptimeKeys: Set<String> = [
+    "appStartTimeStartUptimeMs", "appStartTimeEndUptimeMs",
+    "reactNativeStartupStartTimeMs", "reactNativeStartupEndTimeMs",
+    "reactNativeStartupInitializeRuntimeStartTimeMs",
+    "reactNativeStartupExecuteJavaScriptBundleEntryPointStartTimeMs",
+    "performanceStartTimeMs", "performanceProcessingStartTimeMs", "performanceProcessingEndTimeMs",
+    "performanceTaskEndTimeMs", "performanceFetchStartTimeMs", "performanceRequestStartTimeMs",
+    "performanceConnectStartTimeMs", "performanceConnectEndTimeMs",
+    "performanceResponseStartTimeMs", "performanceResponseEndTimeMs",
+  ]
+
   static func capture() {
     if isPrewarmed { _ = activationObserver }
     _ = processStartUptimeMs
