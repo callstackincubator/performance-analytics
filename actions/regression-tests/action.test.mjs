@@ -125,6 +125,7 @@ function runAction({
   inputs = {},
   isFork = false,
   before: pushedFrom = '',
+  runnerOs,
 }) {
   const temp = mkdtempSync(join(root, 'run-'));
   const checkout = join(temp, 'checkout');
@@ -148,6 +149,7 @@ function runAction({
     GITHUB_EVENT_NAME: event,
     GITHUB_SHA: sha,
     RUNNER_TEMP: temp,
+    ...(runnerOs && { RUNNER_OS: runnerOs }),
   };
 
   let log = '';
@@ -314,7 +316,7 @@ test('keeping the commitâ€™s build on the default branch removes only this repos
   assert.equal(existsSync(other), true);
 });
 
-test('the action tests android, and stops before building for a platform it canâ€™t test yet', () => {
+test('the action tests android, and stops before building for a platform it doesnâ€™t know', () => {
   const android = runAction({
     event: 'pull_request',
     sha: commits.merge,
@@ -322,7 +324,7 @@ test('the action tests android, and stops before building for a platform it canâ
   });
   assert.equal(android.npx.length, 2);
 
-  for (const platform of ['ios', 'Android', '']) {
+  for (const platform of ['iphone', 'Android', '']) {
     const other = runAction({
       event: 'pull_request',
       sha: commits.merge,
@@ -332,10 +334,45 @@ test('the action tests android, and stops before building for a platform it canâ
     assert.deepEqual([other.npx, other.ccache], [[], []]);
     assert.ok(
       other.log.includes(
-        `::error::platform is "${platform}". Only android can be tested for now.`
+        `::error::platform is "${platform}". It has to be android or ios.`
       )
     );
   }
+});
+
+test('on iOS the action packs for an iPhone, without Gradle or ccache, and keeps its base builds apart', () => {
+  const ios = {
+    event: 'pull_request',
+    sha: commits.merge,
+    inputs: { ...withKey, platform: 'ios', tests: 'feed' },
+  };
+  const run = runAction({ ...ios, runnerOs: 'macOS' });
+  assert.equal(run.exitCode, 0);
+  assert.deepEqual(run.npx, [
+    `--no-install callstack regression pack ios feed --base ${commits.base} --out $TEMP/regression-testing`,
+    '--yes @callstack/cli@latest regression run $TEMP/regression-testing --json $TEMP/regression-testing/result.json --comment',
+  ]);
+  assert.deepEqual(run.ccache, []);
+  const gradle = steps.find(({ uses }) => uses?.startsWith('gradle/'));
+  assert.equal(gradle.if, 'steps.key.outputs.android');
+
+  const baseCaches = steps.flatMap((step) =>
+    [step.with?.key, step.with?.['restore-keys']].filter((key) =>
+      key?.startsWith('callstack-regression-base')
+    )
+  );
+  assert.equal(baseCaches.length, 3);
+  for (const key of baseCaches) {
+    assert.match(
+      key,
+      /^callstack-regression-base-\$\{\{ inputs\.platform \}\}-/
+    );
+  }
+
+  const linux = runAction({ ...ios, runnerOs: 'Linux' });
+  assert.equal(linux.exitCode, 1);
+  assert.deepEqual(linux.npx, []);
+  assert.match(linux.log, /run the job on a macOS runner/);
 });
 
 test('a cancelled job stops the run its CLI started, and does nothing without one', () => {

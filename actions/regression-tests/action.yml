@@ -1,12 +1,12 @@
 name: Callstack regression testing
-description: Compares a pull request's app with its base on a real Android phone, and comments with the result.
+description: Compares a pull request's app with its base on a real phone, Android or iPhone, and comments with the result.
 
 inputs:
   api-key:
     description: The project's CLI key, from its Settings on the platform.
     required: true
   platform:
-    description: Platform to build and compare the app on. Only android for now.
+    description: Platform to build and compare the app on, android or ios. iOS needs a macOS runner that can sign the app's Release build.
     default: android
   working-directory:
     description: Folder of the app, with its e2e.config.ts. Its dependencies have to be installed.
@@ -58,11 +58,22 @@ runs:
             echo "::error::timeout-minutes is \"$TIMEOUT_MINUTES\". It has to be a whole number of minutes, above 0."
             exit 1
           fi
-          if [ "$PLATFORM" != android ]; then
-            echo "::error::platform is \"$PLATFORM\". Only android can be tested for now."
-            exit 1
-          fi
+          case $PLATFORM in
+            android) ;;
+            ios)
+              if [ -n "${RUNNER_OS:-}" ] && [ "$RUNNER_OS" != macOS ]; then
+                echo "::error::platform is ios, which builds with Xcode: run the job on a macOS runner, like runs-on: macos-latest."
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::platform is \"$PLATFORM\". It has to be android or ios."
+              exit 1
+              ;;
+          esac
           echo "found=true" >> "$GITHUB_OUTPUT"
+          # The steps for one platform only, like Gradle's, run when this is set.
+          echo "$PLATFORM=true" >> "$GITHUB_OUTPUT"
           # The steps that take long, building and running on the device, all stop by then.
           echo "deadline=$(($(date +%s) + TIMEOUT_MINUTES * 60))" >> "$GITHUB_OUTPUT"
         elif [ "$IS_FORK" = true ]; then
@@ -108,13 +119,21 @@ runs:
         key=$(node -p 'require("node:crypto").createHash("sha256").update(process.argv[1]).digest("hex").slice(0, 8)' "$repo")
         echo "dir=$HOME/.callstack/regression/compare/$key/artifacts" >> "$GITHUB_OUTPUT"
 
+    # macOS has no timeout command, which deadline.sh keeps the action's timeout-minutes with: GNU coreutils has one.
+    - if: steps.key.outputs.ios
+      shell: bash
+      run: |
+        if ! command -v timeout > /dev/null && ! command -v gtimeout > /dev/null && [ "${RUNNER_OS:-}" = macOS ]; then
+          brew install --quiet coreutils
+        fi
+
     # Gradle's downloads and its own install, from run to run. Runs on the default branch save them and the others
     # only read them, so a pull request starts from its base branch's.
-    - if: steps.key.outputs.found
+    - if: steps.key.outputs.android
       uses: gradle/actions/setup-gradle@v6
 
     # Times every task of the builds: the slowest end each build log, and all of them are kept beside it.
-    - if: steps.key.outputs.found
+    - if: steps.key.outputs.android
       shell: bash
       run: |
         mkdir -p ~/.gradle/init.d
@@ -123,8 +142,8 @@ runs:
     # ccache in front of every C and C++ compile. It goes in through the variables CMake (3.17 and later) and ndk-build
     # read, and through the PATH for builds that look for ccache themselves, so it works for any app whose native code
     # is built that way, whatever its framework. Like Gradle's, the cache is saved by runs on the default branch and
-    # read by the others.
-    - if: steps.key.outputs.found
+    # read by the others. iOS builds don't go through it: Xcode compiles without ccache unless the app sets it up.
+    - if: steps.key.outputs.android
       uses: actions/cache/restore@v6
       with:
         path: ${{ runner.temp }}/ccache
@@ -132,7 +151,7 @@ runs:
         restore-keys: callstack-regression-ccache-${{ runner.os }}-
 
     - id: ccache
-      if: steps.key.outputs.found
+      if: steps.key.outputs.android
       shell: bash
       env:
         CCACHE_DIR: ${{ runner.temp }}/ccache
@@ -188,6 +207,7 @@ runs:
         NDK_CCACHE: ${{ steps.ccache.outputs.path && 'ccache' }}
         DEFAULT_BRANCH: ${{ github.ref_name == github.event.repository.default_branch }}
         BUILDS: ${{ steps.builds.outputs.dir }}
+        PLATFORM: ${{ inputs.platform }}
       run: |
         # ccache-bin/ccache goes in front of the real one, for builds that find ccache themselves too.
         if [ -n "$CALLSTACK_CCACHE" ]; then PATH="$GITHUB_ACTION_PATH/ccache-bin:$PATH"; fi
@@ -200,7 +220,10 @@ runs:
         builds() { ls -d "$BUILDS"/* 2> /dev/null | grep -v -e '/head-' -e "/${GITHUB_SHA:0:9}-" || true; }
         before=$(builds)
         read -ra tests <<< "$TESTS"
-        bash "$GITHUB_ACTION_PATH/deadline.sh" npx --no-install callstack regression pack ${tests[@]+"${tests[@]}"} ${BASE:+--base "$BASE"} ${cache_head[@]+"${cache_head[@]}"} --out "$RUNNER_TEMP/regression-testing"
+        # Android is what pack makes by default, also in a CLI from before iOS.
+        platform=()
+        if [ "$PLATFORM" != android ]; then platform=("$PLATFORM"); fi
+        bash "$GITHUB_ACTION_PATH/deadline.sh" npx --no-install callstack regression pack ${platform[@]+"${platform[@]}"} ${tests[@]+"${tests[@]}"} ${BASE:+--base "$BASE"} ${cache_head[@]+"${cache_head[@]}"} --out "$RUNNER_TEMP/regression-testing"
         if [ "$(builds)" != "$before" ]; then echo "base-built=true" >> "$GITHUB_OUTPUT"; fi
         if [ ${#cache_head[@]} -gt 0 ] && compgen -G "$BUILDS/${GITHUB_SHA:0:9}-*" > /dev/null; then
           echo "head-cached=true" >> "$GITHUB_OUTPUT"

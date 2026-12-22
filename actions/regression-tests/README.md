@@ -1,7 +1,7 @@
 # Callstack regression testing
 
 Builds the app before and after a pull request, has the Callstack platform compare the two on a real
-Android phone, and keeps one comment on the pull request up to date with the result.
+phone, Android or iPhone, and keeps one comment on the pull request up to date with the result.
 
 ## Usage
 
@@ -39,7 +39,7 @@ jobs:
         with:
           # Required. The project's CLI key, from its Settings on the platform.
           api-key: ${{ secrets.CALLSTACK_API_KEY }}
-          # Optional. Platform to build and compare the app on. Only android for now.
+          # Optional. Platform to build and compare the app on, android or ios. See iOS below.
           platform: android
           # Optional. Folder of the app, with its e2e.config.ts.
           working-directory: .
@@ -69,17 +69,46 @@ Every input but `api-key` is shown with its default, so leave out the ones you d
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `callstack regression` | Set it up in the app with `npx @callstack/cli regression init`. The app's startup is always compared, beside its own perf tests, so no test is needed to start. |
 | Installed dependencies | The apps are built with the project's own `@callstack/cli`, so install the dependencies (`npm ci` or your package manager's) before the action.        |
-| Node and Java          | Node 24 and Java 17, set up before the action, to build the Android app.                                                                                  |
+| Node and Java          | Node 24, and Java 17 to build the Android app, set up before the action.                                                                                  |
 | `CALLSTACK_API_KEY`    | The project's CLI key, from its **Settings** on the platform, saved as a repository secret.                                                               |
 | `permissions`          | `contents: read`, and `pull-requests: write` for the comment.                                                                                             |
-| Runner                 | `ubuntu-latest` or a macOS runner.                                                                                                                        |
+| Runner                 | `ubuntu-latest` or a macOS runner. iOS needs macOS.                                                                                                              |
+
+## iOS
+
+With `platform: ios`, the action builds both apps with Xcode for any iPhone, so the job runs on a macOS
+runner:
+
+```yaml
+jobs:
+  compare-ios:
+    runs-on: macos-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci
+      # Install the signing certificate and the provisioning profile the Release build uses here.
+      - uses: callstack/regression-tests-action@main
+        with:
+          api-key: ${{ secrets.CALLSTACK_API_KEY }}
+          platform: ios
+```
+
+The builds are installed on the platform's iPhone as they are signed, so the runner has to be able to sign
+the app's Release build, and its provisioning profile (development or ad hoc) has to list that iPhone. The
+app is built with `xcodebuild` on the Xcode project in `ios/`, through its CocoaPods workspace when it has
+a Podfile. Each platform keeps its base builds in a cache of its own, so a workflow can compare on both.
+Gradle and ccache are only set up for Android.
 
 ## Inputs
 
 | Input               | Required or optional | Default                          | Description                                                                                                                                             |
 | ------------------- | -------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `api-key`           | **Required**         |                                  | The project's CLI key, from its **Settings** on the platform. Pass it from a secret.                                                                    |
-| `platform`          | Optional             | `android`                        | Platform to build and compare the app on. Only `android` for now. Any other value fails the job before anything is built.                               |
+| `platform`          | Optional             | `android`                        | Platform to build and compare the app on, `android` or `ios`. Any other value fails the job before anything is built. See [iOS](#ios).                  |
 | `working-directory` | Optional             | `.`                              | Folder of the app, with its `e2e.config.ts`. Its dependencies have to be installed.                                                                     |
 | `base`              | Optional             | the pull request's base          | Branch, tag or commit to compare with. By default, the commit the pull request merges into, or the commit before a push.                                |
 | `tests`             | Optional             | every test                       | Only run the tests whose file name or title contains one of these words, separated by spaces and ignoring case. A full file name runs just that file. |
