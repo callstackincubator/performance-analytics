@@ -1,4 +1,4 @@
-import { screenNavigation } from '../screenNavigation';
+import { navigationSession, screenNavigation } from '../screenNavigation';
 import { navigationFrames } from './navigationFrames';
 import type { NavigationContainerRef, NavigationRoute } from './types';
 
@@ -138,10 +138,23 @@ export function reactNavigationIntegration(
   let previousRoute: RouteIdentity | null = null;
   let hasTrackedRoute = false;
 
+  let session = navigationSession;
+
+  function canTrack(): boolean {
+    if (session !== navigationSession) {
+      frames.reset();
+      previousRoute = null;
+      hasTrackedRoute = false;
+      session = navigationSession;
+    }
+    return session !== undefined;
+  }
+
   const frames = navigationFrames(
     () =>
       registeredContainer?.getRootState?.() ?? registeredContainer?.getState(),
-    screenNavigation
+    screenNavigation,
+    canTrack
   );
 
   return {
@@ -179,6 +192,7 @@ export function reactNavigationIntegration(
       log('Registered navigation container');
 
       const trackRouteChange = (): void => {
+        if (!canTrack()) return;
         const currentRoute = toRouteIdentity(
           getCurrentRoute(navigationContainer)
         );

@@ -5,6 +5,7 @@ import {
 } from './internals/installAutoLifecycleKeyboardTracking';
 import { getAppStartType } from './internals/startupMarks';
 import { installLabEvents } from './internals/labEvents';
+import { configureNavigation } from './screenNavigation';
 import { createMeasurements } from './measurements';
 import type { AnalyticsConfig } from './AnalyticsConfig';
 import type { DebugStoredPayloadFiles } from './types';
@@ -53,6 +54,7 @@ export const PerformanceAnalytics = {
       enableTouchTracking
     );
     enabled = true;
+    configureNavigation(MargeloAnalyticsSdk);
     installAutoLifecycleKeyboardTracking();
     getAppStartType();
     installLabEvents();
@@ -61,6 +63,7 @@ export const PerformanceAnalytics = {
   /** Stop production collection and discard unsent data. Call init again only after opt-in. */
   withdrawConsent(): void {
     enabled = false;
+    configureNavigation(undefined);
     uninstallAutoLifecycleKeyboardTracking();
     MargeloAnalyticsSdk.withdrawConsent();
   },
