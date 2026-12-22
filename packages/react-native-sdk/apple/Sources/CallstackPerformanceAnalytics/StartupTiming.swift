@@ -58,11 +58,20 @@ enum StartupTiming {
   // Keep the relative timeline intact without uploading time since device boot.
   static func makeProcessRelative(_ metrics: inout [String: Double], origin: Double?) {
     for key in metrics.keys where uptimeKeys.contains(key) {
-      guard let time = metrics[key], let origin, time >= origin else {
+      guard let time = metrics[key], let origin else {
         metrics.removeValue(forKey: key)
         continue
       }
-      metrics[key] = time - origin
+      // React Native rounds marks to nanoseconds, including the process start mark itself.
+      let elapsedMs = time - origin
+      let oneNanosecondMs = 0.000001
+      if abs(elapsedMs) < oneNanosecondMs {
+        metrics[key] = 0
+      } else if elapsedMs > 0 {
+        metrics[key] = elapsedMs
+      } else {
+        metrics.removeValue(forKey: key)
+      }
     }
   }
 
