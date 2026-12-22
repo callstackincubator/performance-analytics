@@ -57,6 +57,7 @@ enum StartupTiming {
 
   // Keep the relative timeline intact without uploading time since device boot.
   static func makeProcessRelative(_ metrics: inout [String: Double], origin: Double?) {
+    let hasRuntimeStart = metrics["performanceStartTimeMs"] != nil
     for key in metrics.keys where uptimeKeys.contains(key) {
       guard let time = metrics[key], let origin else {
         metrics.removeValue(forKey: key)
@@ -72,6 +73,10 @@ enum StartupTiming {
       } else {
         metrics.removeValue(forKey: key)
       }
+    }
+    // A React Native measure with no explicit start uses zero and can put uptime in its duration.
+    if hasRuntimeStart && metrics["performanceStartTimeMs"] == nil {
+      metrics.removeValue(forKey: "performanceDurationMs")
     }
   }
 

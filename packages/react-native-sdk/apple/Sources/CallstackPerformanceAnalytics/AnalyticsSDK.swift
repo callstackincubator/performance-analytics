@@ -631,6 +631,7 @@ final class AnalyticsSDK: NSObject {
       addMetricIfPresent(from: rawEntry, sourceKey: "decodedBodySizeBytes", metricKey: "performanceDecodedBodySizeBytes", metrics: &metrics)
 
       StartupTiming.makeProcessRelative(&metrics, origin: StartupTiming.processStartUptimeMs)
+      guard metrics["performanceStartTimeMs"] != nil else { continue }
       let dimensions: [String: String] = [
         "entryType": entryType,
         "entryName": entryName,

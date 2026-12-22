@@ -168,8 +168,21 @@ final class DataStore {
       guard var payload = json as? [String: Any], var device = payload["device"] as? [String: Any] else {
         return nil
       }
-      device.removeValue(forKey: "deviceId")
+      guard device.removeValue(forKey: "deviceId") != nil else { return data }
       payload["device"] = device
+      // Files from before the identifier removal also used the previous process's boot clock.
+      if var samples = payload["samples"] as? [[String: Any]] {
+        for index in samples.indices {
+          let type = samples[index]["type"] as? String
+          guard type == "startup" || type == "performance",
+                var metrics = samples[index]["metrics"] as? [String: Double] else { continue }
+          // Manual measurements use Unix milliseconds.
+          if let start = metrics["performanceStartTimeMs"], start >= 1_000_000_000_000 { continue }
+          StartupTiming.makeProcessRelative(&metrics, origin: nil)
+          samples[index]["metrics"] = metrics
+        }
+        payload["samples"] = samples
+      }
       return try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
     } catch {
       AnalyticsLogger.w("Failed to read payload file: \(fileURL.path)", error: error)

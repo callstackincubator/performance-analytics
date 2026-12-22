@@ -22,6 +22,40 @@ final class PrivacyManifestTests: XCTestCase {
     XCTAssertNil(metrics["performanceProcessingStartTimeMs"])
   }
 
+  func testMeasureFromZeroCannotSendUptimeAsDuration() {
+    var metrics = ["performanceStartTimeMs": 0.0, "performanceDurationMs": 96000.0]
+    StartupTiming.makeProcessRelative(&metrics, origin: 90000)
+    XCTAssertTrue(metrics.isEmpty)
+  }
+
+  func testQueuedBootTimesAreRemovedWithoutChangingManualMetrics() throws {
+    let temporary = FileManager.default.temporaryDirectory
+    let name = UUID().uuidString
+    let directory = temporary.appendingPathComponent(name)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = DataStore(directory: directory)
+    let file = directory.appendingPathComponent("queued.json")
+    let old = """
+    {"device":{"deviceId":"vendor"},"samples":[
+      {"type":"startup","metrics":{"reactNativeStartupStartTimeMs":90000,"appStartTimeMs":45}},
+      {"type":"performance","metrics":{"performanceStartTimeMs":0,"performanceDurationMs":96000}},
+      {"type":"performance","metrics":{"performanceStartTimeMs":1700000000000,"performanceDurationMs":7}}
+    ]}
+    """
+    try old.write(to: file, atomically: true, encoding: .utf8)
+    let body = store.readPayload(from: file)
+    let data = try XCTUnwrap(body)
+    let json = try JSONSerialization.jsonObject(with: data)
+    let payload = try XCTUnwrap(json as? [String: Any])
+    let samples = try XCTUnwrap(payload["samples"] as? [[String: Any]])
+    let metrics = samples.compactMap { $0["metrics"] as? [String: Double] }
+    XCTAssertEqual(metrics, [
+      ["appStartTimeMs": 45],
+      [:],
+      ["performanceStartTimeMs": 1700000000000, "performanceDurationMs": 7]
+    ])
+  }
+
   func testTimelinePreservesIntervalsWithoutBootTime() {
     var metrics: [String: Double] = [
       "appStartTimeStartUptimeMs": 9000,
@@ -35,6 +69,6 @@ final class PrivacyManifestTests: XCTestCase {
     XCTAssertEqual(metrics["performanceStartTimeMs"], 110)
     XCTAssertEqual(metrics["performanceDurationMs"], 4)
     StartupTiming.makeProcessRelative(&metrics, origin: nil)
-    XCTAssertEqual(metrics, ["performanceDurationMs": 4])
+    XCTAssertTrue(metrics.isEmpty)
   }
 }
