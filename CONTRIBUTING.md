@@ -13,6 +13,7 @@ This project is a monorepo managed using [Yarn workspaces](https://yarnpkg.com/f
 - Native iOS SDK package in `packages/react-native-sdk/apple`.
 - Shared C++ components in `packages/core-cpp`.
 - Example app in `apps/example-react-native/`.
+- Regression testing GitHub Action in `actions/regression-tests`. Test it with `node --test actions/regression-tests/action.test.mjs`.
 
 To get started with the project, make sure you have the correct version of [Node.js](https://nodejs.org/) installed. See the [`.nvmrc`](./.nvmrc) file for the version used in this project.
 

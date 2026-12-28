@@ -14,6 +14,7 @@ See the [privacy and store disclosure guide](PRIVACY.md) before integrating the 
 - `apps/example-expo`: Example Expo development app
 - `packages/nitro-sdk`: Nitro UI adapter (`@callstack/nitro-performance-analytics`)
 - `apps/example-nitro-ui`: Nitro UI example for iOS and Android
+- `actions/regression-tests`: [GitHub Action](actions/regression-tests/README.md) that compares a pull request's app with its base on a real phone, Android or iPhone
 
 ## Nitro UI example
 
