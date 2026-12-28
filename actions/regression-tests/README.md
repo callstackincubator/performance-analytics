@@ -35,7 +35,7 @@ jobs:
           distribution: temurin
           java-version: 17
       - run: npm ci
-      - uses: callstack/regression-tests-action@main
+      - uses: callstackincubator/performance-analytics/actions/regression-tests@main
         with:
           # Required. The project's CLI key, from its Settings on the platform.
           api-key: ${{ secrets.CALLSTACK_API_KEY }}
@@ -76,6 +76,10 @@ Every input but `api-key` is shown with its default, so leave out the ones you d
 
 ## iOS
 
+> [!NOTE]
+> iOS doesn't work yet. It needs a release of `@callstack/cli` that can pack iOS tests. With 0.2.1, the job
+> fails with `only Android tests can be packed for now`.
+
 With `platform: ios`, the action builds both apps with Xcode for any iPhone, so the job runs on a macOS
 runner:
 
@@ -91,7 +95,7 @@ jobs:
           node-version: 24
       - run: npm ci
       # Install the signing certificate and the provisioning profile the Release build uses here.
-      - uses: callstack/regression-tests-action@main
+      - uses: callstackincubator/performance-analytics/actions/regression-tests@main
         with:
           api-key: ${{ secrets.CALLSTACK_API_KEY }}
           platform: ios
@@ -135,6 +139,10 @@ Gradle and ccache are only set up for Android.
 
 When the job is cancelled or times out, the run on the platform stops too and gives its device back. A run
 can also be stopped from its page on the dashboard.
+
+> [!NOTE]
+> Stopping a run doesn't work yet. It needs a release of `@callstack/cli` with `regression stop`, which 0.2.1
+> doesn't have. Until then, the run goes on until it finishes.
 
 ## Caching
 
