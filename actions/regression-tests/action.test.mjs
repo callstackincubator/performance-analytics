@@ -126,6 +126,7 @@ function runAction({
   isFork = false,
   before: pushedFrom = '',
   runnerOs,
+  identityToken,
 }) {
   const temp = mkdtempSync(join(root, 'run-'));
   const checkout = join(temp, 'checkout');
@@ -137,8 +138,8 @@ function runAction({
   const outputs = {};
   const values = {
     'github.event.before': pushedFrom,
+    'github.event.merge_group.base_sha': commits.base,
     'github.event.pull_request.head.repo.fork == true': String(isFork),
-    'github.token': 'gh-token',
     'runner.temp': temp,
   };
   for (const [name, input] of Object.entries(action.inputs)) {
@@ -149,6 +150,8 @@ function runAction({
     GITHUB_EVENT_NAME: event,
     GITHUB_SHA: sha,
     RUNNER_TEMP: temp,
+    ACTIONS_ID_TOKEN_REQUEST_TOKEN: identityToken ?? 'token',
+    ACTIONS_ID_TOKEN_REQUEST_URL: 'https://actions.example/identity',
     ...(runnerOs && { RUNNER_OS: runnerOs }),
   };
 
@@ -176,6 +179,8 @@ function runAction({
 }
 
 const withKey = { 'api-key': 'key' };
+const submitCheck =
+  '--yes @callstack/cli@latest regression run $TEMP/regression-testing --json $TEMP/regression-testing/result.json --github-check --keep-days 0';
 
 test('the action compares with the commit a pull request merges into, or the one before a push', () => {
   const pull = runAction({
@@ -186,7 +191,7 @@ test('the action compares with the commit a pull request merges into, or the one
   assert.equal(pull.log, '');
   assert.deepEqual(pull.npx, [
     `--no-install callstack regression pack --base ${commits.base} --out $TEMP/regression-testing`,
-    '--yes @callstack/cli@latest regression run $TEMP/regression-testing --json $TEMP/regression-testing/result.json --comment',
+    submitCheck,
   ]);
 
   const push = runAction({
@@ -196,7 +201,6 @@ test('the action compares with the commit a pull request merges into, or the one
     inputs: {
       ...withKey,
       'tests': 'feed checkout',
-      'comment': 'false',
       'keep-days': '7',
     },
   });
@@ -205,7 +209,7 @@ test('the action compares with the commit a pull request merges into, or the one
     `--no-install callstack regression pack feed checkout --base ${commits.head} --out $TEMP/regression-testing`
   );
   assert.doesNotMatch(push.npx[1], /--comment/);
-  assert.match(push.npx[1], /--keep-days 7$/);
+  assert.match(push.npx[1], /--github-check --keep-days 7$/);
 
   // A branch's first push has nothing before it, so `callstack regression` picks the base.
   const first = runAction({
@@ -350,7 +354,7 @@ test('on iOS the action packs for an iPhone, without Gradle or ccache, and keeps
   assert.equal(run.exitCode, 0);
   assert.deepEqual(run.npx, [
     `--no-install callstack regression pack ios feed --base ${commits.base} --out $TEMP/regression-testing`,
-    '--yes @callstack/cli@latest regression run $TEMP/regression-testing --json $TEMP/regression-testing/result.json --comment',
+    submitCheck,
   ]);
   assert.deepEqual(run.ccache, []);
   const gradle = steps.find(({ uses }) => uses?.startsWith('gradle/'));
@@ -394,4 +398,44 @@ test('a cancelled job stops the run its CLI started, and does nothing without on
     readFileSync(asked, 'utf8').trim(),
     `--yes @callstack/cli@0.3.0 regression stop ${folder}`
   );
+});
+
+test('merge queues compare the group with its base and submit a check', () => {
+  const run = runAction({
+    event: 'merge_group',
+    sha: commits.merge,
+    inputs: withKey,
+  });
+  assert.equal(run.exitCode, 0, run.log);
+  assert.deepEqual(run.npx, [
+    `--no-install callstack regression pack --base ${commits.base} --out $TEMP/regression-testing`,
+    submitCheck,
+  ]);
+});
+
+test('the workflow names the submission job separately from the device result', () => {
+  const readme = readFileSync(join(actionDir, 'README.md'), 'utf8');
+  const workflow = parse(readme.split('```yaml\n')[1].split('```')[0]);
+  assert.equal(action.name, 'Callstack Regression Testing');
+  assert.equal(workflow.name, action.name);
+  assert.equal(workflow.jobs.submit.name, 'Build and submit');
+  assert.equal(workflow.permissions['id-token'], 'write');
+});
+
+test('the Action has no waiting or PR comment inputs', () => {
+  for (const input of ['wait', 'comment', 'github-token']) {
+    assert.equal(Object.hasOwn(action.inputs, input), false);
+  }
+});
+
+test('missing workflow identity fails before building', () => {
+  const run = runAction({
+    event: 'pull_request',
+    sha: commits.merge,
+    inputs: withKey,
+    identityToken: '',
+  });
+  assert.equal(run.exitCode, 1);
+  assert.deepEqual([run.npx, run.ccache], [[], []]);
+  assert.match(run.log, /id-token write/);
 });
