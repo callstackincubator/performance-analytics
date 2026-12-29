@@ -1,5 +1,5 @@
 name: Callstack regression testing
-description: Compares a pull request's app with its base on a real phone, Android or iPhone, and comments with the result.
+description: Submits a comparison on a real phone. The Callstack GitHub App reports the result on the tested commit.
 
 inputs:
   api-key:
@@ -17,12 +17,6 @@ inputs:
   tests:
     description: Only run tests whose file name or title contains one of these words, ignoring case. A full file name runs just that file. Runs every test by default.
     default: ""
-  wait:
-    description: Wait for the result. Set to false to submit a GitHub App check and exit. Needs id-token write.
-    default: "true"
-  comment:
-    description: When waiting, keep a comment with the result on the pull request. Needs `permissions` `pull-requests` `write`.
-    default: "true"
   keep-days:
     description: Days to keep the app and tests after the run, so it can run again from the dashboard. By default they're deleted once it's over.
     default: "0"
@@ -32,16 +26,13 @@ inputs:
   cli-version:
     description: Version of @callstack/cli to use.
     default: latest
-  github-token:
-    description: Token to comment with.
-    default: ${{ github.token }}
   timeout-minutes:
-    description: Minutes the action may take in all, from building the apps to the result. It fails once they're up.
+    description: Minutes allowed for building and submitting the apps.
     default: "60"
 
 outputs:
   result:
-    description: Path of the result as JSON, or the submission report when wait is false.
+    description: Path to the submission report JSON. The GitHub App publishes the verdict separately.
     value: ${{ steps.run.outputs.result }}
 
 runs:
@@ -55,19 +46,14 @@ runs:
         IS_FORK: ${{ github.event.pull_request.head.repo.fork == true }}
         TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
         PLATFORM: ${{ inputs.platform }}
-        WAIT: ${{ inputs.wait }}
       run: |
         if [ -n "$API_KEY" ]; then
-          if [ "$WAIT" != true ] && [ "$WAIT" != false ]; then
-            echo "::error::wait must be true or false."
-            exit 1
-          fi
           if ! [[ $TIMEOUT_MINUTES =~ ^[1-9][0-9]*$ ]]; then
             echo "::error::timeout-minutes is \"$TIMEOUT_MINUTES\". It has to be a whole number of minutes, above 0."
             exit 1
           fi
-          if [ "$WAIT" = false ] && [ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
-            echo "::error::wait=false needs id-token write permission on this job."
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ] || [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+            echo "::error::Regression testing needs id-token write permission on this job."
             exit 1
           fi
           case $PLATFORM in
@@ -86,7 +72,7 @@ runs:
           echo "found=true" >> "$GITHUB_OUTPUT"
           # The steps for one platform only, like Gradle's, run when this is set.
           echo "$PLATFORM=true" >> "$GITHUB_OUTPUT"
-          # The steps that take long, building and running on the device, all stop by then.
+          # One deadline covers building and submitting both apps.
           echo "deadline=$(($(date +%s) + TIMEOUT_MINUTES * 60))" >> "$GITHUB_OUTPUT"
         elif [ "$IS_FORK" = true ]; then
           echo "::warning title=Regression testing skipped::Pull requests from forks can't read the project's CLI key."
@@ -298,28 +284,15 @@ runs:
         CALLSTACK_API_KEY: ${{ inputs.api-key }}
         CALLSTACK_HOST: ${{ inputs.host }}
         CLI_VERSION: ${{ inputs.cli-version }}
-        COMMENT: ${{ inputs.comment }}
-        WAIT: ${{ inputs.wait }}
         KEEP_DAYS: ${{ inputs.keep-days }}
-        GITHUB_TOKEN: ${{ inputs.github-token }}
         DEADLINE: ${{ steps.key.outputs.deadline }}
         TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
       run: |
         result="$RUNNER_TEMP/regression-testing/result.json"
         echo "result=$result" >> "$GITHUB_OUTPUT"
-        options=()
-        if [ "$WAIT" = false ]; then
-          options+=(--github-check)
-        elif [ "$COMMENT" = true ]; then
-          options+=(--comment)
-        fi
-        # Only when asked for, so a CLI from before the option still runs.
-        if [ "${KEEP_DAYS:-0}" != 0 ]; then options+=(--keep-days "$KEEP_DAYS"); fi
-        bash "$GITHUB_ACTION_PATH/deadline.sh" npx --yes "@callstack/cli@$CLI_VERSION" regression run "$RUNNER_TEMP/regression-testing" --json "$result" ${options[@]+"${options[@]}"}
+        bash "$GITHUB_ACTION_PATH/deadline.sh" npx --yes "@callstack/cli@$CLI_VERSION" regression run "$RUNNER_TEMP/regression-testing" --json "$result" --github-check --keep-days "$KEEP_DAYS"
 
-    # A cancelled job's run would go on on its device, with nobody waiting for the result. GitHub signals
-    # only a step's shell before it kills the step, so the CLI can't stop it itself. Only a CLI that can
-    # stop a run notes the one it started.
+    # GitHub can terminate the shell before the CLI can cancel a submission in progress.
     - if: cancelled() && steps.key.outputs.found
       shell: bash
       env:

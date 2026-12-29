@@ -1,7 +1,8 @@
 # Callstack regression testing
 
-Builds the app before and after a pull request, has the Callstack platform compare the two on a real
-phone, Android or iPhone, and keeps one comment on the pull request up to date with the result.
+The Action builds both versions of your app, uploads them and exits once the platform accepts
+the run and creates a GitHub check. The Callstack GitHub App reports the result on the tested
+commit. The runner is free for other work while the platform waits for a phone and compares the builds.
 
 ## Usage
 
@@ -19,7 +20,7 @@ concurrency:
 
 permissions:
   contents: read
-  pull-requests: write
+  id-token: write
 
 jobs:
   compare:
@@ -47,18 +48,14 @@ jobs:
           base: ""
           # Optional. Only the tests whose file name or title contains one of these words, separated by spaces. Empty: every test.
           tests: ""
-          # Optional. Keep a comment with the result on the pull request.
-          comment: true
           # Optional. Days to keep the app and tests after the run, up to 30, to run it again from the dashboard.
           keep-days: 0
-          # Optional. Minutes the action may take in all. Keep the job's timeout-minutes above it.
+          # Optional. Minutes allowed for building and submitting the apps. Keep the job's timeout-minutes above it.
           timeout-minutes: 60
           # Optional. Platform URL, for a self-hosted instance.
           host: https://platform.callstack.com
-          # Optional. Version of @callstack/cli that sends the apps and waits for the result.
+          # Optional. Version of @callstack/cli that submits the apps and registers the check.
           cli-version: latest
-          # Optional. Token to comment on the pull request with.
-          github-token: ${{ github.token }}
 ```
 
 Every input but `api-key` is shown with its default, so leave out the ones you don't change.
@@ -71,7 +68,9 @@ Every input but `api-key` is shown with its default, so leave out the ones you d
 | Installed dependencies | The apps are built with the project's own `@callstack/cli`, so install the dependencies (`npm ci` or your package manager's) before the action.        |
 | Node and Java          | Node 24, and Java 17 to build the Android app, set up before the action.                                                                                  |
 | `CALLSTACK_API_KEY`    | The project's CLI key, from its **Settings** on the platform, saved as a repository secret.                                                               |
-| `permissions`          | `contents: read`, and `pull-requests: write` for the comment.                                                                                             |
+| GitHub App             | Connect the Callstack GitHub App with Checks write access and link the project to this repository. |
+| `permissions`          | Use `contents: read` for checkout and `id-token: write` for GitHub to verify the workflow identity. |
+| Platform and CLI       | Both must support `--github-check`. Version 0.2.1 of `@callstack/cli` predates this option. |
 | Runner                 | `ubuntu-latest` or a macOS runner. iOS needs macOS.                                                                                                              |
 
 ## iOS
@@ -84,6 +83,10 @@ With `platform: ios`, the action builds both apps with Xcode for any iPhone, so 
 runner:
 
 ```yaml
+permissions:
+  contents: read
+  id-token: write
+
 jobs:
   compare-ios:
     runs-on: macos-latest
@@ -107,23 +110,21 @@ app is built with `xcodebuild` on the Xcode project in `ios/`, through its Cocoa
 a Podfile. Each platform keeps its base builds in a cache of its own, so a workflow can compare on both.
 Gradle and ccache are only set up for Android.
 
-## Release the runner after upload
+## Block merging on a regression
 
-When the platform and `@callstack/cli` support `--github-check`, set `wait: false` alongside
-`api-key`. Use the default checkout and give the job `contents: read` and `id-token: write`.
-Connect the Callstack GitHub App to the project repository with write access to checks.
+Use the default checkout so the check covers the exact commit GitHub tests. After the first
+successful run, require both of these checks in the rules for your target branch.
 
-The Action exits once the platform has registered a check and accepted the run. The App publishes
-the verdict on the tested commit. In this mode the check replaces the PR comment, and the JSON
-output describes submission. To stop a submitted run, use its dashboard page.
+- **compare** (or your job name) confirms the submission succeeded.
+- **Callstack Regression Testing / your-project (android)** reports the device verdict. Select the
+  actual project slug and platform and choose the Callstack App as the expected source.
 
-After the first successful check, require **Callstack Regression Testing / your-project (android)**
-in the branch rules. Use the actual project slug and platform, and select the Callstack App as
-the source. Keep the submission job required too. A green submission alone says nothing about
-the comparison. Rerun the workflow to replace the check.
+A successful submission alone allows merging before the comparison finishes. Requiring the App
+check keeps the merge blocked while the result is pending and if the comparison regresses,
+fails or is cancelled. Rerun the workflow to replace a check.
 
-For a merge queue, include the `merge_group` trigger. Forks that cannot read the CLI key
-cannot publish the required check.
+For a merge queue, include the `merge_group` trigger. Forks without the CLI key skip submission
+and cannot satisfy the required check.
 
 ## Inputs
 
@@ -134,34 +135,19 @@ cannot publish the required check.
 | `working-directory` | Optional             | `.`                              | Folder of the app, with its `e2e.config.ts`. Its dependencies have to be installed.                                                                     |
 | `base`              | Optional             | the pull request's base          | Branch, tag or commit to compare with. By default, the commit the pull request merges into, or the commit before a push.                                |
 | `tests`             | Optional             | every test                       | Only run the tests whose file name or title contains one of these words, separated by spaces and ignoring case. A full file name runs just that file. |
-| `wait`              | Optional             | `true`                           | Set to `false` to let the GitHub App report the result after the runner exits. |
-| `comment`           | Optional             | `true`                           | Keep a comment with the result on the pull request. Needs `pull-requests: write`.                                                                       |
 | `keep-days`         | Optional             | `0`                              | Days to keep the app and tests on the platform after the run, up to 30, so it can run again from the dashboard. With `0` they're deleted once it's over. |
-| `timeout-minutes`   | Optional             | `60`                             | Minutes the action may take in all, from building the apps to the result. It fails once they're up. Keep the job's own `timeout-minutes` above it.      |
+| `timeout-minutes`   | Optional             | `60`                             | Minutes allowed for building and submitting the apps. Keep the job's own `timeout-minutes` above it.      |
 | `host`              | Optional             | `https://platform.callstack.com` | Platform URL, for a self-hosted instance.                                                                                                               |
-| `cli-version`       | Optional             | `latest`                         | Version of `@callstack/cli` that sends the apps to the platform and waits for the result. The apps are built with the project's own version.            |
-| `github-token`      | Optional             | `${{ github.token }}`            | Token to comment on the pull request with.                                                                                                              |
+| `cli-version`       | Optional             | `latest`                         | Version of `@callstack/cli` that submits the comparison. The apps are built with the project's own version.            |
 
 ## Outputs
 
 | Output   | Description                                                                   |
 | -------- | ----------------------------------------------------------------------------- |
-| `result` | Path of the result as JSON, or the submission report with `wait: false`. |
+| `result` | Path to the submission report JSON, including the run URL. Read the final verdict in the GitHub check. |
 
-## Result when waiting
-
-| The job                   | When                                                                                                 |
-| ------------------------- | ---------------------------------------------------------------------------------------------------- |
-| passes                    | Nothing regressed. Metrics too noisy to judge are marked unclear in the comment.                     |
-| fails                     | A metric regressed, or there's no result. To only report, add `continue-on-error: true` to the step. |
-| is skipped with a warning | The pull request is from a fork, which can't read the key.                                           |
-
-When the job is cancelled or times out, the run on the platform stops too and gives its device back. A run
-can also be stopped from its page on the dashboard.
-
-> [!NOTE]
-> Stopping a run doesn't work yet. It needs a release of `@callstack/cli` with `regression stop`, which 0.2.1
-> doesn't have. Until then, the run goes on until it finishes.
+The job fails if the platform cannot register the check or accept the run. After submission,
+stop the run from its dashboard page. The Action timeout only covers building and submitting.
 
 ## Caching
 
@@ -181,8 +167,7 @@ task is timed: the slowest end each build log, and `gradle-tasks-*.txt` beside i
 
 ## Run it from your terminal
 
-The action runs `callstack regression pack`, then `callstack regression run`. To run the same comparison
-without CI:
+The Action uses `callstack regression run --github-check`. To wait for the verdict locally, run the CLI without that flag.
 
 ```sh
 npx @callstack/cli login
