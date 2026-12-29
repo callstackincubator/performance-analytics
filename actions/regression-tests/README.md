@@ -107,6 +107,24 @@ app is built with `xcodebuild` on the Xcode project in `ios/`, through its Cocoa
 a Podfile. Each platform keeps its base builds in a cache of its own, so a workflow can compare on both.
 Gradle and ccache are only set up for Android.
 
+## Release the runner after upload
+
+When the platform and `@callstack/cli` support `--github-check`, set `wait: false` alongside
+`api-key`. Use the default checkout and give the job `contents: read` and `id-token: write`.
+Connect the Callstack GitHub App to the project repository with write access to checks.
+
+The Action exits once the platform has registered a check and accepted the run. The App publishes
+the verdict on the tested commit. In this mode the check replaces the PR comment, and the JSON
+output describes submission. To stop a submitted run, use its dashboard page.
+
+After the first successful check, require **Callstack Regression Testing / your-project (android)**
+in the branch rules. Use the actual project slug and platform, and select the Callstack App as
+the source. Keep the submission job required too. A green submission alone says nothing about
+the comparison. Rerun the workflow to replace the check.
+
+For a merge queue, include the `merge_group` trigger. Forks that cannot read the CLI key
+cannot publish the required check.
+
 ## Inputs
 
 | Input               | Required or optional | Default                          | Description                                                                                                                                             |
@@ -116,6 +134,7 @@ Gradle and ccache are only set up for Android.
 | `working-directory` | Optional             | `.`                              | Folder of the app, with its `e2e.config.ts`. Its dependencies have to be installed.                                                                     |
 | `base`              | Optional             | the pull request's base          | Branch, tag or commit to compare with. By default, the commit the pull request merges into, or the commit before a push.                                |
 | `tests`             | Optional             | every test                       | Only run the tests whose file name or title contains one of these words, separated by spaces and ignoring case. A full file name runs just that file. |
+| `wait`              | Optional             | `true`                           | Set to `false` to let the GitHub App report the result after the runner exits. |
 | `comment`           | Optional             | `true`                           | Keep a comment with the result on the pull request. Needs `pull-requests: write`.                                                                       |
 | `keep-days`         | Optional             | `0`                              | Days to keep the app and tests on the platform after the run, up to 30, so it can run again from the dashboard. With `0` they're deleted once it's over. |
 | `timeout-minutes`   | Optional             | `60`                             | Minutes the action may take in all, from building the apps to the result. It fails once they're up. Keep the job's own `timeout-minutes` above it.      |
@@ -127,9 +146,9 @@ Gradle and ccache are only set up for Android.
 
 | Output   | Description                                                                   |
 | -------- | ----------------------------------------------------------------------------- |
-| `result` | Path of the result as JSON. The file is missing when the run never finished. |
+| `result` | Path of the result as JSON, or the submission report with `wait: false`. |
 
-## Result
+## Result when waiting
 
 | The job                   | When                                                                                                 |
 | ------------------------- | ---------------------------------------------------------------------------------------------------- |
@@ -194,6 +213,7 @@ npx @callstack/cli regression run
 | `--comment`          | Optional             | off                                         | Keep a comment with the result on the pull request. Needs GitHub Actions and a `GITHUB_TOKEN` that can write pull requests. |
 | `--json <file>`      | Optional             |                                             | Write the result to a file.                                                                                   |
 | `--keep-days <days>` | Optional             | `0`                                         | Days to keep the app and tests after the run, up to 30, so it can run again from the dashboard.               |
+| `--github-check`     | Optional             | off                                         | Submit a GitHub App check and exit. Use without `--comment`. |
 | `--no-wait`          | Optional             | off                                         | Only start the run.                                                                                           |
 
-`run` exits with `0` when nothing regressed, `1` for a regression, and `2` when there's no result.
+When waiting, `run` exits with `0` when nothing regressed, `1` for a regression, and `2` when there's no result.

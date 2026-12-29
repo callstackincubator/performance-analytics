@@ -126,6 +126,7 @@ function runAction({
   isFork = false,
   before: pushedFrom = '',
   runnerOs,
+  identityToken,
 }) {
   const temp = mkdtempSync(join(root, 'run-'));
   const checkout = join(temp, 'checkout');
@@ -137,6 +138,7 @@ function runAction({
   const outputs = {};
   const values = {
     'github.event.before': pushedFrom,
+    'github.event.merge_group.base_sha': commits.base,
     'github.event.pull_request.head.repo.fork == true': String(isFork),
     'github.token': 'gh-token',
     'runner.temp': temp,
@@ -149,6 +151,7 @@ function runAction({
     GITHUB_EVENT_NAME: event,
     GITHUB_SHA: sha,
     RUNNER_TEMP: temp,
+    ACTIONS_ID_TOKEN_REQUEST_TOKEN: identityToken ?? '',
     ...(runnerOs && { RUNNER_OS: runnerOs }),
   };
 
@@ -394,4 +397,42 @@ test('a cancelled job stops the run its CLI started, and does nothing without on
     readFileSync(asked, 'utf8').trim(),
     `--yes @callstack/cli@0.3.0 regression stop ${folder}`
   );
+});
+
+test('wait: false submits a GitHub check without polling or leaving an unfinished PR comment', () => {
+  for (const event of ['pull_request', 'merge_group']) {
+    const run = runAction({
+      event,
+      sha: commits.merge,
+      inputs: { ...withKey, wait: 'false', 'keep-days': '7' },
+      identityToken: 'token',
+    });
+    assert.equal(run.exitCode, 0, run.log);
+    assert.deepEqual(run.npx, [
+      `--no-install callstack regression pack --base ${commits.base} --out $TEMP/regression-testing`,
+      '--yes @callstack/cli@latest regression run $TEMP/regression-testing --json $TEMP/regression-testing/result.json --github-check --keep-days 7',
+    ]);
+  }
+});
+
+test('an invalid wait input fails before building', () => {
+  const run = runAction({
+    event: 'pull_request',
+    sha: commits.merge,
+    inputs: { ...withKey, wait: 'no' },
+  });
+  assert.equal(run.exitCode, 1);
+  assert.deepEqual(run.npx, []);
+  assert.match(run.log, /wait must be true or false/);
+});
+
+test('asynchronous checks need a workflow identity before building', () => {
+  const run = runAction({
+    event: 'pull_request',
+    sha: commits.merge,
+    inputs: { ...withKey, wait: 'false' },
+  });
+  assert.equal(run.exitCode, 1);
+  assert.deepEqual(run.npx, []);
+  assert.match(run.log, /id-token write/);
 });

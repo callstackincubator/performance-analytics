@@ -17,8 +17,11 @@ inputs:
   tests:
     description: Only run tests whose file name or title contains one of these words, ignoring case. A full file name runs just that file. Runs every test by default.
     default: ""
+  wait:
+    description: Wait for the result. Set to false to submit a GitHub App check and exit. Needs id-token write.
+    default: "true"
   comment:
-    description: Keep a comment with the result on the pull request. Needs `permissions` `pull-requests` `write`.
+    description: When waiting, keep a comment with the result on the pull request. Needs `permissions` `pull-requests` `write`.
     default: "true"
   keep-days:
     description: Days to keep the app and tests after the run, so it can run again from the dashboard. By default they're deleted once it's over.
@@ -38,7 +41,7 @@ inputs:
 
 outputs:
   result:
-    description: Path of the result as JSON. It's missing when the run never finished.
+    description: Path of the result as JSON, or the submission report when wait is false.
     value: ${{ steps.run.outputs.result }}
 
 runs:
@@ -52,10 +55,19 @@ runs:
         IS_FORK: ${{ github.event.pull_request.head.repo.fork == true }}
         TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
         PLATFORM: ${{ inputs.platform }}
+        WAIT: ${{ inputs.wait }}
       run: |
         if [ -n "$API_KEY" ]; then
+          if [ "$WAIT" != true ] && [ "$WAIT" != false ]; then
+            echo "::error::wait must be true or false."
+            exit 1
+          fi
           if ! [[ $TIMEOUT_MINUTES =~ ^[1-9][0-9]*$ ]]; then
             echo "::error::timeout-minutes is \"$TIMEOUT_MINUTES\". It has to be a whole number of minutes, above 0."
+            exit 1
+          fi
+          if [ "$WAIT" = false ] && [ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
+            echo "::error::wait=false needs id-token write permission on this job."
             exit 1
           fi
           case $PLATFORM in
@@ -90,12 +102,15 @@ runs:
       env:
         BASE: ${{ inputs.base }}
         BEFORE: ${{ github.event.before }}
+        GROUP_BASE: ${{ github.event.merge_group.base_sha }}
       run: |
         head=$(git rev-parse HEAD)
         if [ -z "$BASE" ] && [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$head" = "$GITHUB_SHA" ]; then
           # actions/checkout leaves the pull request merged into its base branch, without that commit's parents.
           git rev-parse --quiet --verify "HEAD^1^{commit}" > /dev/null || git fetch --quiet --no-tags --depth=2 origin "$head"
           BASE=$(git rev-parse HEAD^1)
+        elif [ -z "$BASE" ] && [ "$GITHUB_EVENT_NAME" = merge_group ]; then
+          BASE=$GROUP_BASE
         elif [ -z "$BASE" ] && [ "$GITHUB_EVENT_NAME" = push ] && [ -n "${BEFORE//0/}" ]; then
           BASE=$BEFORE
         fi
@@ -284,6 +299,7 @@ runs:
         CALLSTACK_HOST: ${{ inputs.host }}
         CLI_VERSION: ${{ inputs.cli-version }}
         COMMENT: ${{ inputs.comment }}
+        WAIT: ${{ inputs.wait }}
         KEEP_DAYS: ${{ inputs.keep-days }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
         DEADLINE: ${{ steps.key.outputs.deadline }}
@@ -292,7 +308,11 @@ runs:
         result="$RUNNER_TEMP/regression-testing/result.json"
         echo "result=$result" >> "$GITHUB_OUTPUT"
         options=()
-        if [ "$COMMENT" = true ]; then options+=(--comment); fi
+        if [ "$WAIT" = false ]; then
+          options+=(--github-check)
+        elif [ "$COMMENT" = true ]; then
+          options+=(--comment)
+        fi
         # Only when asked for, so a CLI from before the option still runs.
         if [ "${KEEP_DAYS:-0}" != 0 ]; then options+=(--keep-days "$KEEP_DAYS"); fi
         bash "$GITHUB_ACTION_PATH/deadline.sh" npx --yes "@callstack/cli@$CLI_VERSION" regression run "$RUNNER_TEMP/regression-testing" --json "$result" ${options[@]+"${options[@]}"}
