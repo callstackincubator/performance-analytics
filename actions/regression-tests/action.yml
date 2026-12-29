@@ -1,4 +1,4 @@
-name: Callstack regression testing
+name: Callstack Regression Testing
 description: Submits a comparison on a real phone. The Callstack GitHub App reports the result on the tested commit.
 
 inputs:

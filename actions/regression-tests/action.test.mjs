@@ -413,6 +413,15 @@ test('merge queues compare the group with its base and submit a check', () => {
   ]);
 });
 
+test('the workflow names the submission job separately from the device result', () => {
+  const readme = readFileSync(join(actionDir, 'README.md'), 'utf8');
+  const workflow = parse(readme.split('```yaml\n')[1].split('```')[0]);
+  assert.equal(action.name, 'Callstack Regression Testing');
+  assert.equal(workflow.name, action.name);
+  assert.equal(workflow.jobs.submit.name, 'Build and submit');
+  assert.equal(workflow.permissions['id-token'], 'write');
+});
+
 test('the Action has no waiting or PR comment inputs', () => {
   for (const input of ['wait', 'comment', 'github-token']) {
     assert.equal(Object.hasOwn(action.inputs, input), false);

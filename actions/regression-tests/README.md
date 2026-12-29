@@ -7,7 +7,7 @@ commit. The runner is free for other work while the platform waits for a phone a
 ## Usage
 
 ```yaml
-name: Regression testing
+name: Callstack Regression Testing
 on:
   pull_request:
   push:
@@ -23,7 +23,8 @@ permissions:
   id-token: write
 
 jobs:
-  compare:
+  submit:
+    name: Build and submit
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
@@ -88,7 +89,8 @@ permissions:
   id-token: write
 
 jobs:
-  compare-ios:
+  submit-ios:
+    name: Build and submit (iOS)
     runs-on: macos-latest
     timeout-minutes: 360
     steps:
@@ -112,16 +114,20 @@ Gradle and ccache are only set up for Android.
 
 ## Block merging on a regression
 
-Use the default checkout so the check covers the exact commit GitHub tests. After the first
-successful run, require both of these checks in the rules for your target branch.
+Use the default checkout so the check covers the exact commit GitHub tests.
+Require both checks in the target branch rules after a successful test run.
 
-- **compare** (or your job name) confirms the submission succeeded.
-- **Callstack Regression Testing / your-project (android)** reports the device verdict. Select the
-  actual project slug and platform and choose the Callstack App as the expected source.
+- **Callstack Regression Testing / Build and submit** confirms the platform accepted the run.
+  In branch rules, select **Build and submit** from GitHub Actions.
+- **Callstack Regression Testing / Results for your-project (Android)** reports the device result.
+  Select the name with your project slug and platform, and choose the Callstack App as the source.
 
-A successful submission alone allows merging before the comparison finishes. Requiring the App
-check keeps the merge blocked while the result is pending and if the comparison regresses,
-fails or is cancelled. Rerun the workflow to replace a check.
+If you already require `compare` or an earlier App check, add the new requirements before removing
+the old ones. Update the workflow on open PRs so their latest commits get both checks.
+
+If you renamed the job or use the iOS example, select its exact job name for that platform.
+With both checks required, the PR stays blocked while the result is pending and if the comparison
+regresses, fails or is cancelled. Rerun the workflow to replace a check.
 
 For a merge queue, include the `merge_group` trigger. Forks without the CLI key skip submission
 and cannot satisfy the required check.
