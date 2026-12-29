@@ -150,10 +150,13 @@ and cannot satisfy the required check.
 
 | Output   | Description                                                                   |
 | -------- | ----------------------------------------------------------------------------- |
-| `result` | Path to the submission report JSON, including the run URL. Read the final verdict in the GitHub check. |
+| `result` | Path to the submission report JSON, including the run URL and `githubCheckId`. Read the final verdict in the GitHub check. |
 
-The job fails if the platform cannot register the check or accept the run. After submission,
-stop the run from its dashboard page. The Action timeout only covers building and submitting.
+The CLI sends the GitHub Actions identity token with the usual `POST /api/v1/regression-testing/runs/:id/start` request.
+If you self-host, upgrade all platform instances first. The CLI checks for support before uploading.
+If the start response lacks a valid check ID, the CLI requests a stop and fails the job.
+
+After submission, stop the run from its dashboard page. The Action timeout only covers building and submitting.
 
 ## Caching
 

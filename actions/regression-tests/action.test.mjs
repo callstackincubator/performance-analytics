@@ -428,6 +428,26 @@ test('the Action has no waiting or PR comment inputs', () => {
   }
 });
 
+test('a CLI failure to confirm the GitHub check fails the job without resubmitting', () => {
+  const temp = mkdtempSync(join(root, 'unconfirmed-'));
+  writeExecutable(
+    join(temp, 'npx'),
+    '#!/bin/bash\necho "$*" >> "$RUNNER_TEMP/calls"\nexit 2\n'
+  );
+  const step = stepOf((step) => step.id === 'run');
+  const github = {
+    PATH: [temp, join(root, 'bin'), process.env.PATH].join(delimiter),
+    RUNNER_TEMP: temp,
+  };
+  const fill = fillFrom({
+    'steps.key.outputs.deadline': Math.floor(Date.now() / 1000) + 60,
+  });
+  assert.equal(runStep(step, temp, github, fill).exitCode, 2);
+  const calls = readFileSync(join(temp, 'calls'), 'utf8').trim().split('\n');
+  assert.equal(calls.length, 1);
+  assert.match(calls[0], /--github-check/);
+});
+
 test('missing workflow identity fails before building', () => {
   const run = runAction({
     event: 'pull_request',
