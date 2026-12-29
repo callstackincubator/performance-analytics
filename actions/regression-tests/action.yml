@@ -32,7 +32,7 @@ inputs:
 
 outputs:
   result:
-    description: Path to the submission report JSON. The GitHub App publishes the verdict separately.
+    description: Path to the submission report JSON with the run URL and githubCheckId. The GitHub App publishes the verdict separately.
     value: ${{ steps.run.outputs.result }}
 
 runs:
