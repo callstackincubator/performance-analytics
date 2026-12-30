@@ -5,6 +5,11 @@ import type { E2EConfig } from 'e2e';
 export default {
   targets: [
     {
+      name: 'ios',
+      engine: mobile({ platform: 'ios' }),
+      app: { bundleId: 'com.example.performanceanalyticsexample' },
+    },
+    {
       name: 'android',
       engine: mobile({ platform: 'android' }),
       app: { bundleId: 'com.example.performanceanalyticsexample' },
