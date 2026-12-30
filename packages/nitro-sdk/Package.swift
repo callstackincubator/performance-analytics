@@ -17,6 +17,19 @@ let swiftSources = ["ios", "\(generated)/apple/swift"]
 let bridgeSources = ["c++", "\(name)-Swift-Cxx-Bridge.cpp", "\(name)Autolinking.cpp"]
 let cxxSources = ["\(generated)/shared/c++"]
 
+// Nitro copies the manifest and links the sources. Resolve the local SDK from the
+// source directory so SwiftPM's package name is independent of the worktree name.
+let analyticsDependency: Package.Dependency = {
+  let module = URL(fileURLWithPath: Context.packageDirectory)
+    .appendingPathComponent("ios").resolvingSymlinksInPath().deletingLastPathComponent()
+  if module.path.hasSuffix("/packages/nitro-sdk") {
+    let repo = module.deletingLastPathComponent().deletingLastPathComponent()
+    return .package(name: "performance-analytics", path: repo.path)
+  }
+  return .package(url: "https://github.com/callstackincubator/performance-analytics.git",
+                  exact: "0.4.0")
+}()
+
 // Bare-host integration. Nitrogen generates the bindings; this manifest owns the targets.
 let package = Package(
   name: name,
@@ -26,8 +39,7 @@ let package = Package(
   ],
   dependencies: [
     .package(path: "../nitro-core"),
-    .package(url: "https://github.com/callstackincubator/performance-analytics.git",
-             exact: "0.4.0")
+    analyticsDependency
   ],
   targets: [
     .target(
