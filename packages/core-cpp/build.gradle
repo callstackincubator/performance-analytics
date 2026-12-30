@@ -32,10 +32,7 @@ apply plugin: "signing"
 group = "com.callstack"
 version = (project.findProperty("MARGELO_ANALYTICS_VERSION") ?: "0.2.1").toString()
 
-def nativeArchitectures() {
-  def value = rootProject.getProperties().get("reactNativeArchitectures")
-  return value ? value.split(",") : ["armeabi-v7a", "x86", "x86_64", "arm64-v8a"]
-}
+apply from: "../../gradle/native-architectures.gradle"
 
 android {
   namespace "com.callstack.performanceanalytics.corecpp"
@@ -50,7 +47,6 @@ android {
       cmake {
         cppFlags "-frtti -fexceptions -Wall -Wextra -fstack-protector-all"
         arguments "-DANDROID_STL=c++_shared"
-        abiFilters(*nativeArchitectures())
       }
     }
   }

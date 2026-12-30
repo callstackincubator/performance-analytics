@@ -1,0 +1,4 @@
+String architectures = rootProject.findProperty("nitroUIAbis") ?: rootProject.findProperty("reactNativeArchitectures")
+String[] abis = architectures ? architectures.split(",") : ["armeabi-v7a", "x86", "x86_64", "arm64-v8a"]
+
+android.defaultConfig.externalNativeBuild.cmake.abiFilters(*abis)

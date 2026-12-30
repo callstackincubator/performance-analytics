@@ -14,7 +14,7 @@ corepack yarn install --immutable
 cd apps/example-nitro-ui
 bun run prepare:nitro
 cd android
-./gradlew :app:assembleRelease :app:assembleReleaseAndroidTest -PnitroUIAbis=arm64-v8a -PreactNativeArchitectures=arm64-v8a
+./gradlew :app:assembleRelease :app:assembleReleaseAndroidTest -PnitroUIAbis=arm64-v8a
 adb install -r app/build/outputs/apk/release/app-release.apk
 adb install -r app/build/outputs/apk/androidTest/release/app-release-androidTest.apk
 adb shell am instrument -w -r -e workerBlocks 32 \

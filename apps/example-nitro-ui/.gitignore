@@ -1,2 +1,8 @@
 .nitro/
 *.tsbuildinfo
+.perf/
+.e2e/
+performance/reports/
+performance/generated/startup.perf.ts
+performance/generated/__bundle__.js
+e2e.perf-device-*.config.ts
