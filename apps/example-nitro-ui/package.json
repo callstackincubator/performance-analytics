@@ -6,6 +6,8 @@
     "start": "bun ./node_modules/.bin/nitro-ui start",
     "ios": "bun ./node_modules/.bin/nitro-ui ios",
     "android": "bun ./node_modules/.bin/nitro-ui android",
+    "regression:build": "callstack regression build android --no-device",
+    "regression:compare": "callstack regression compare android",
     "typecheck": "bun ./node_modules/.bin/nitro-ui prepare && tsc --noEmit",
     "prepare:nitro": "bun ./node_modules/.bin/nitro-ui prepare"
   },
@@ -16,7 +18,11 @@
     "react": "19.3.0"
   },
   "devDependencies": {
+    "@callstack/cli": "0.3.0",
+    "@e2e-dev/core": "0.26.1",
+    "@e2e-dev/mobile": "0.13.1",
     "@types/react": "19.3.0",
+    "e2e": "0.26.1",
     "nitro-hermes": "0.3.0",
     "nitro-ui-bundler": "0.3.0",
     "typescript": "^6.0.3"

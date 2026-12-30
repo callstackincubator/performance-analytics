@@ -2,6 +2,7 @@ package com.margelo.nitro.callstack.analytics
 
 import android.content.Context
 import com.callstack.performanceanalytics.AnalyticsNativeConfig
+import com.callstack.performanceanalytics.AnalyticsNativeSdk
 import com.callstack.performanceanalytics.CallstackPerformanceAnalytics
 import com.margelo.nitroui.runtime.NitroActivity
 import com.margelo.nitroui.runtime.NitroActivityInitializer
@@ -33,7 +34,12 @@ class HybridPerformanceAnalytics : HybridPerformanceAnalyticsSpec() {
     private lateinit var context: Context
 
     override fun onCreate(activity: NitroActivity) {
+      if (::context.isInitialized) return
       context = activity.applicationContext
+      if (!AnalyticsNativeSdk.labEnabled(context)) return
+
+      // The lab streams locally and uses neither an ingest host nor credentials.
+      CallstackPerformanceAnalytics.setup(context, AnalyticsNativeConfig(host = "", apiKey = ""))
     }
 
     override fun constructor() = HybridPerformanceAnalytics()

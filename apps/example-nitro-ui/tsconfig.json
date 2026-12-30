@@ -1,4 +1,9 @@
 {
   "extends": "nitro-ui-cli/tsconfig.json",
-  "include": ["src", "benchmarks/hermes.ts"]
+  "include": [
+    "src",
+    "benchmarks/hermes.ts",
+    "e2e.config.ts",
+    "performance/*.perf.ts"
+  ]
 }

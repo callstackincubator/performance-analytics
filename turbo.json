@@ -12,6 +12,7 @@
         "!packages/react-native-sdk/android/build",
         "packages/react-native-sdk/src/*.ts",
         "packages/react-native-sdk/src/*.tsx",
+        "$TURBO_ROOT$/gradle/native-architectures.gradle",
         "packages/android-native-sdk/**",
         "packages/core-cpp/**",
         "apps/example-react-native/package.json",

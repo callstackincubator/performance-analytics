@@ -2,6 +2,7 @@ plugins {
   id("com.android.application")
   id("org.jetbrains.kotlin.android")
   id("com.margelo.nitroui")
+  id("com.callstack.regression") version "0.3.0"
 }
 
 val benchmarkAssets = layout.buildDirectory.dir("benchmark/assets")
